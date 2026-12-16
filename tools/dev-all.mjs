@@ -132,14 +132,30 @@ function attachPrefixedLogs(child, tag) {
  * Side Effects: Starts a child process in ROOT_DIR.
  */
 function spawnNpmScript(scriptName, tag) {
+  const nodeDir = path.dirname(process.execPath);
+  const currentPath = process.env.PATH ?? process.env.Path ?? '';
+  const childEnv = {
+    ...process.env,
+    PATH: currentPath.includes(nodeDir) ? currentPath : `${nodeDir}${path.delimiter}${currentPath}`,
+  };
+  if (IS_WIN) {
+    childEnv.Path = childEnv.PATH;
+    const pathext = childEnv.PATHEXT ?? '';
+    if (!pathext.toUpperCase().includes('.CMD')) {
+      childEnv.PATHEXT = '.COM;.EXE;.BAT;.CMD;.VBS;.JS;.MSC';
+    }
+  }
+
   const child = IS_WIN
     ? spawn('cmd.exe', ['/d', '/s', '/c', `${NPM_BIN} run ${scriptName}`], {
         cwd: ROOT_DIR,
+        env: childEnv,
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
       })
     : spawn(NPM_BIN, ['run', scriptName], {
         cwd: ROOT_DIR,
+        env: childEnv,
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
       });
