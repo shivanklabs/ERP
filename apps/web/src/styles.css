@@ -1361,6 +1361,22 @@ textarea.input {
   font-weight: 600;
 }
 
+.form-grid .field-full {
+  grid-column: 1 / -1;
+}
+
+.modal-section-label {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+  font-weight: 700;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-grid);
+  margin-top: 2px;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1372,7 +1388,9 @@ textarea.input {
 }
 
 .modal {
-  width: min(540px, 100%);
+  width: min(640px, 100%);
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
   background: var(--bg-surface);
   border: 1px solid var(--ink-primary);
   border-radius: var(--radius-sm);
