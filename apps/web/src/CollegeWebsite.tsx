@@ -1,80 +1,22 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { defaultWebsiteContent, type WebsiteContent } from '../../../modules/shivank-admin/shared/websiteContent';
 import { DialogModal, SwissIcon } from '../../../shared/components/src';
-import {
-  ACADEMIC_TRACKS,
-  ANNOUNCEMENT_TICKER,
-  CAMPUS_GALLERY,
-  COLLEGE_INFO,
-  ERP_PORTALS,
-  FOOTER_QUICK_LINKS,
-  FOOTER_USEFUL_LINKS,
-  HERO_METRICS,
-  MAIN_NAV_ITEMS,
-  NEWS_EVENTS,
-  NOTICES_CIRCULARS,
-  TESTIMONIALS,
-  UTILITY_LINKS,
-  type CampusCategory,
-  type CampusFacilityItem,
-  type NoticeItem,
-} from './data/collegeContent';
+import type { CampusCategory, CampusFacilityItem, NoticeItem } from './data/collegeContent';
 
 interface CollegeWebsiteProps {
   onNavigate: (path: string) => void;
 }
 
-const HERO_SLIDES: ReadonlyArray<{
-  id: string;
-  label: string;
-  title: string;
-  subtitle: string;
-  image: string;
-}> = [
-  {
-    id: 'campus',
-    label: '01 / Main Campus',
-    title: '23+ Acres of Lush Green Campus',
-    subtitle: 'Sector 34, Delhi-Jaipur Expressway, Gurugram',
-    image: '/images/campus/slider-1.jpg',
-  },
-  {
-    id: 'library',
-    label: '02 / Central Library',
-    title: 'Central Library & Digital Reading Hall',
-    subtitle: 'Departmental books, reference journals & e-library access',
-    image: '/images/campus/library.jpg',
-  },
-  {
-    id: 'classroom',
-    label: '03 / Smart Classrooms',
-    title: 'ICT-Enabled Lecture & Seminar Halls',
-    subtitle: 'Interactive projection & structured academic delivery',
-    image: '/images/campus/classroom-2.jpg',
-  },
-  {
-    id: 'sports',
-    label: '04 / Sports Arena',
-    title: 'Football Turf & Cricket Complex',
-    subtitle: 'All-weather outdoor grounds & NSS athletics meets',
-    image: '/images/campus/sports-1.jpg',
-  },
-];
-
-const GALLERY_FILTERS: ReadonlyArray<{ id: CampusCategory; label: string }> = [
-  { id: 'all', label: 'All Facilities' },
-  { id: 'campus', label: 'Campus & Transport' },
-  { id: 'academic', label: 'Library & Classrooms' },
-  { id: 'labs', label: 'Science & Computer Labs' },
-  { id: 'life', label: 'Hostel, Sports & Canteen' },
-];
-
 /**
- * Purpose: Render the public-facing DPG Degree College (Gurugram) institutional website using the Swiss Academic Design System.
- * Inputs: onNavigate callback for client-side navigation to /erp, /student, /parent, /library, and /admin.
- * Outputs: Full responsive institutional website JSX with interactive campus showcase, notice filter, and ERP portal gateway.
- * Side Effects: Triggers onNavigate on ERP portal clicks; manages local UI modal, filter, and slide states.
+ * Purpose: Render the public-facing DPG Degree College (Gurugram) institutional website using the Swiss Academic Design System and managed CMS content.
+ * Inputs: onNavigate callback for client-side navigation to /erp, /student, /parent, /library, /exam, /finance, and /admin.
+ * Outputs: Full responsive institutional website JSX with live CMS content fallback, interactive campus showcase, notice filter, and inquiry submission.
+ * Side Effects: Fetches /api/public/website-content on mount; posts admission inquiries to /api/public/admission-inquiries; triggers onNavigate on ERP clicks.
  */
 export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
+  const [content, setContent] = useState<WebsiteContent>(defaultWebsiteContent);
+  const [inquiryBusy, setInquiryBusy] = useState(false);
+  const [inquiryError, setInquiryError] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [heroIndex, setHeroIndex] = useState(0);
   const [tickerIndex, setTickerIndex] = useState(0);
@@ -85,15 +27,65 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
   const [inquiryOpen, setInquiryOpen] = useState(false);
   const [inquiryName, setInquiryName] = useState('');
   const [inquiryPhone, setInquiryPhone] = useState('');
-  const [inquiryProgram, setInquiryProgram] = useState('UG Degree (B.A. / B.Com. / B.Sc. / BCA / BBA)');
+  const [inquiryProgram, setInquiryProgram] = useState(defaultWebsiteContent.inquiry.programOptions[0]);
   const [inquirySubmitted, setInquirySubmitted] = useState(false);
+
+  const COLLEGE_INFO = content.identity;
+  const UTILITY_LINKS = content.header.utilityLinks;
+  const MAIN_NAV_ITEMS = content.header.navigation;
+  const ANNOUNCEMENT_TICKER = content.header.announcementTicker;
+  const HERO_SLIDES = content.hero.slides;
+  const HERO_METRICS = content.hero.metrics;
+  const NOTICES_CIRCULARS = content.notices.notices as NoticeItem[];
+  const NEWS_EVENTS = content.notices.events;
+  const ACADEMIC_TRACKS = content.academics.tracks;
+  const CAMPUS_GALLERY = content.campus.facilities as CampusFacilityItem[];
+  const GALLERY_FILTERS = content.campus.filters as ReadonlyArray<{ id: CampusCategory; label: string }>;
+  const ERP_PORTALS = content.portals.entries;
+  const TESTIMONIALS = content.testimonials.entries;
+  const FOOTER_QUICK_LINKS = content.footer.quickLinks;
+  const FOOTER_USEFUL_LINKS = content.footer.usefulLinks;
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/public/website-content')
+      .then(async (response) => {
+        if (!response.ok) return null;
+        const body = (await response.json()) as { data?: WebsiteContent };
+        return body.data ?? null;
+      })
+      .then((loaded) => {
+        if (!active || !loaded) return;
+        setContent(loaded);
+        if (loaded.inquiry?.programOptions?.length) {
+          setInquiryProgram((prev) =>
+            loaded.inquiry.programOptions.includes(prev) ? prev : loaded.inquiry.programOptions[0],
+          );
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  /**
+   * Purpose: Compute inline flex order and visibility styles for a CMS-controlled website section.
+   * Inputs: Section identifier matching WebsiteContent layout entries.
+   * Outputs: React CSSProperties object controlling display and order.
+   * Side Effects: None.
+   */
+  function sectionStyle(id: WebsiteContent['layout'][number]['id']) {
+    const item = content.layout.find((entry) => entry.id === id);
+    return { display: item?.visible === false ? 'none' : undefined, order: item?.order ?? 1 };
+  }
 
   const currentHero = HERO_SLIDES[heroIndex] ?? HERO_SLIDES[0];
 
   const filteredFacilities = useMemo(() => {
     if (galleryCategory === 'all') return CAMPUS_GALLERY;
     return CAMPUS_GALLERY.filter((item) => item.category === galleryCategory);
-  }, [galleryCategory]);
+  }, [galleryCategory, CAMPUS_GALLERY]);
 
   const filteredNotices = useMemo(() => {
     const query = noticeQuery.trim().toLowerCase();
@@ -104,7 +96,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
         item.category.toLowerCase().includes(query) ||
         item.summary.toLowerCase().includes(query),
     );
-  }, [noticeQuery]);
+  }, [noticeQuery, NOTICES_CIRCULARS]);
 
   /**
    * Purpose: Advance or rewind the hero campus image showcase safely with wrap-around bounds.
@@ -132,25 +124,47 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
   }
 
   /**
-   * Purpose: Handle local admission inquiry form submission preview without writing unapproved backend state.
+   * Purpose: Submit public admission inquiry form to the CMS inquiry API with validation feedback.
    * Inputs: FormEvent from the admission inquiry modal.
    * Outputs: None.
-   * Side Effects: Sets inquirySubmitted confirmation flag.
+   * Side Effects: Posts to /api/public/admission-inquiries and updates inquirySubmitted or inquiryError state.
    */
-  function handleInquirySubmit(event: FormEvent) {
+  async function handleInquirySubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!inquiryName.trim() || !inquiryPhone.trim()) return;
-    setInquirySubmitted(true);
+    if (!inquiryName.trim() || !inquiryPhone.trim() || inquiryBusy) return;
+    setInquiryBusy(true);
+    setInquiryError('');
+    try {
+      const response = await fetch('/api/public/admission-inquiries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: inquiryName,
+          phone: inquiryPhone,
+          programme: inquiryProgram,
+          company: '',
+        }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(payload.error || content.copy.inquiryError);
+      setInquirySubmitted(true);
+    } catch (error) {
+      setInquirySubmitted(false);
+      setInquiryError(error instanceof Error ? error.message : content.copy.inquiryError);
+    } finally {
+      setInquiryBusy(false);
+    }
   }
 
   /**
    * Purpose: Reset and open the admission inquiry dialog cleanly.
    * Inputs: None.
    * Outputs: None.
-   * Side Effects: Clears previous submission confirmation and opens the modal.
+   * Side Effects: Clears previous submission confirmation/error and opens the modal.
    */
   function openInquiryModal() {
     setInquirySubmitted(false);
+    setInquiryError('');
     setInquiryOpen(true);
   }
 
@@ -165,14 +179,16 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
             <span className="cw-utility-address">{COLLEGE_INFO.address}</span>
           </div>
           <div className="cw-utility-actions">
-            <nav className="cw-utility-links" aria-label="Institutional shortcuts">
+            <nav className="cw-utility-links" aria-label={content.copy.utilityNavLabel}>
               {UTILITY_LINKS.map((link) => (
                 <a
                   key={link.label}
                   href={link.href}
                   onClick={(e) => {
-                    e.preventDefault();
-                    handleAnchorJump(link.href);
+                    if (link.href.startsWith('#')) {
+                      e.preventDefault();
+                      handleAnchorJump(link.href);
+                    }
                   }}
                 >
                   {link.label}
@@ -185,7 +201,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
               onClick={() => onNavigate('/erp')}
             >
               <SwissIcon name="gatepass" size={14} />
-              <span>ERP Login</span>
+              <span>{content.copy.erpLoginLabel}</span>
             </button>
           </div>
         </div>
@@ -214,49 +230,54 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
           </a>
 
           <div className="cw-masthead-badges">
-            <button type="button" className="cw-badge-btn cw-badge-alert" onClick={openInquiryModal}>
-              <span className="cw-badge-eyebrow">Admissions</span>
-              <span className="cw-badge-val tabular-nums">Open 2026-27</span>
-            </button>
-            <a
-              href="#academics"
-              className="cw-badge-btn"
-              onClick={(e) => {
-                e.preventDefault();
-                handleAnchorJump('#academics');
-              }}
-            >
-              <span className="cw-badge-eyebrow">Doctoral</span>
-              <span className="cw-badge-val tabular-nums">Ph.D 2026-27</span>
-            </a>
-            <div className="cw-badge-static">
-              <span className="cw-badge-eyebrow">Partner Wing</span>
-              <span className="cw-badge-val">DPG STM &amp; NIRF Data</span>
-            </div>
+            {content.header.badges.map((badge) =>
+              badge.target ? (
+                <button
+                  key={badge.id}
+                  type="button"
+                  className={`cw-badge-btn${badge.target === 'inquiry' ? ' cw-badge-alert' : ''}`}
+                  onClick={() =>
+                    badge.target === 'inquiry'
+                      ? openInquiryModal()
+                      : handleAnchorJump(badge.target!.startsWith('#') ? badge.target! : '#academics')
+                  }
+                >
+                  <span className="cw-badge-eyebrow">{badge.eyebrow}</span>
+                  <span className="cw-badge-val tabular-nums">{badge.value}</span>
+                </button>
+              ) : (
+                <div key={badge.id} className="cw-badge-static">
+                  <span className="cw-badge-eyebrow">{badge.eyebrow}</span>
+                  <span className="cw-badge-val">{badge.value}</span>
+                </div>
+              ),
+            )}
             <button
               type="button"
               className="btn cw-mobile-toggle"
               onClick={() => setMobileMenuOpen((open) => !open)}
               aria-expanded={mobileMenuOpen}
-              aria-label="Toggle site navigation"
+              aria-label={content.copy.mobileMenuAria}
             >
               <SwissIcon name={mobileMenuOpen ? 'close' : 'menu'} size={16} />
-              <span>Menu</span>
+              <span>{content.copy.mobileMenuLabel}</span>
             </button>
           </div>
         </div>
 
         <div className={`cw-nav-wrap ${mobileMenuOpen ? 'open' : ''}`}>
           <div className="cw-container cw-nav-inner">
-            <nav className="cw-main-nav" aria-label="Primary website navigation">
+            <nav className="cw-main-nav" aria-label={content.copy.mainNavLabel}>
               {MAIN_NAV_ITEMS.map((item) => (
                 <a
                   key={item.label}
                   href={item.href}
                   className="cw-nav-link"
                   onClick={(e) => {
-                    e.preventDefault();
-                    handleAnchorJump(item.href);
+                    if (item.href.startsWith('#')) {
+                      e.preventDefault();
+                      handleAnchorJump(item.href);
+                    }
                   }}
                 >
                   {item.label}
@@ -264,24 +285,25 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
               ))}
             </nav>
             <div className="cw-nav-portals">
-              <button type="button" className="cw-portal-chip" onClick={() => onNavigate('/student')}>
-                Student ERP
-              </button>
-              <button type="button" className="cw-portal-chip" onClick={() => onNavigate('/parent')}>
-                Parent ERP
-              </button>
-              <button type="button" className="cw-portal-chip" onClick={() => onNavigate('/library')}>
-                Library
-              </button>
+              {content.header.portalShortcuts.map((shortcut) => (
+                <button
+                  key={shortcut.href}
+                  type="button"
+                  className="cw-portal-chip"
+                  onClick={() => onNavigate(shortcut.href)}
+                >
+                  {shortcut.label}
+                </button>
+              ))}
             </div>
           </div>
         </div>
       </header>
 
       {/* Bulletin / Announcement Ticker Strip */}
-      <div className="cw-bulletin" role="region" aria-label="Latest college announcements">
+      <div className="cw-bulletin" role="region" aria-label={content.copy.tickerLabel}>
         <div className="cw-container cw-bulletin-inner">
-          <span className="cw-bulletin-tag">Bulletin</span>
+          <span className="cw-bulletin-tag">{content.copy.tickerBadge}</span>
           <div className="cw-bulletin-items">
             {ANNOUNCEMENT_TICKER.map((item, index) => (
               <button
@@ -300,29 +322,24 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
         </div>
       </div>
 
-      <main id="top">
+      <main id="top" style={{ display: 'flex', flexDirection: 'column' }}>
         {/* Swiss Asymmetric Editorial Hero */}
-        <section className="cw-hero">
+        <section className="cw-hero" style={sectionStyle('hero')}>
           <div className="cw-container">
             <div className="cw-hero-grid">
               <div className="cw-hero-copy">
-                <div className="eyebrow">NAAC GRADE &apos;A&apos; • UGC 2(F) • AUTONOMOUS INSTITUTION</div>
-                <h1 className="cw-hero-title">
-                  Academic Excellence &amp; Holistic Development in Gurugram
-                </h1>
-                <p className="cw-hero-lead">
-                  {COLLEGE_INFO.welcomeCopy} Situated along Delhi-Jaipur Expressway, Sector 34, DPG Degree College
-                  unites MDU Rohtak-affiliated programmes, modern research laboratories, and integrated CampusOS ERP workflows.
-                </p>
+                <div className="eyebrow">{content.hero.eyebrow}</div>
+                <h1 className="cw-hero-title">{content.hero.title}</h1>
+                <p className="cw-hero-lead">{content.hero.lead}</p>
 
                 <div className="cw-hero-actions">
                   <button type="button" className="btn btn-primary" onClick={openInquiryModal}>
-                    <span>Admission Inquiry 2026-27</span>
+                    <span>{content.hero.admissionCta}</span>
                     <SwissIcon name="arrowRight" size={14} />
                   </button>
                   <button type="button" className="btn" onClick={() => onNavigate('/erp')}>
                     <SwissIcon name="gatepass" size={14} />
-                    <span>Sign in to CampusOS ERP</span>
+                    <span>{content.hero.erpCta}</span>
                   </button>
                   <a
                     href="#infrastructure"
@@ -332,7 +349,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                       handleAnchorJump('#infrastructure');
                     }}
                   >
-                    <span>Explore Campus</span>
+                    <span>{content.hero.exploreCta}</span>
                   </a>
                 </div>
               </div>
@@ -405,42 +422,35 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
         </section>
 
         {/* Welcome & Institutional Identity */}
-        <section id="about" className="cw-section cw-section-surface">
+        <section id="about" className="cw-section cw-section-surface" style={sectionStyle('about')}>
           <div className="cw-container">
             <div className="cw-split-about">
               <div className="cw-about-photo-box">
                 <img
-                  src="/images/campus/welcome-campus.jpg"
-                  alt="DPG Degree College Faculty and Conference Delegation"
+                  src={content.about.image}
+                  alt={content.copy.aboutImageAlt}
                   className="cw-about-img"
                 />
                 <div className="cw-about-photo-foot">
-                  <span>DPG Degree College, Gurugram — Faculty &amp; Academic Leadership</span>
+                  <span>{COLLEGE_INFO.shortName}, Gurugram — Faculty &amp; Academic Leadership</span>
                   <span className="tabular-nums">NAAC &apos;A&apos;</span>
                 </div>
               </div>
 
               <div className="cw-about-body">
-                <div className="eyebrow">{COLLEGE_INFO.welcomeEyebrow}</div>
-                <h2 className="cw-section-title">{COLLEGE_INFO.welcomeHeading}</h2>
-                <p className="cw-body-copy">{COLLEGE_INFO.welcomeCopy}</p>
-                <p className="cw-body-copy">
-                  Approved by AICTE and NCTE, recognized under Section 2(f) by UGC, and affiliated to Maharshi Dayanand
-                  University (MDU), Rohtak, the college delivers disciplined undergraduate, postgraduate, integrated
-                  teacher education (ITEP), and doctoral pathways alongside the DPG School of Technology &amp; Management.
-                </p>
+                <div className="eyebrow">{content.about.eyebrow}</div>
+                <h2 className="cw-section-title">{content.about.title}</h2>
+                <p className="cw-body-copy">{content.about.copy}</p>
+                <p className="cw-body-copy">{content.about.details}</p>
 
                 <div className="cw-pillar-grid">
-                  <div className="cw-pillar">
-                    <div className="cw-pillar-kicker">01 / GOVERNANCE</div>
-                    <div className="cw-pillar-title">Autonomous &amp; IQAC Driven</div>
-                    <p>Academic Calendar, Statutory Committees, Annual Reports &amp; NIRF Data transparency.</p>
-                  </div>
-                  <div className="cw-pillar">
-                    <div className="cw-pillar-kicker">02 / INDUSTRY &amp; SKILLS</div>
-                    <div className="cw-pillar-title">Global Language &amp; Market Visits</div>
-                    <p>SEBI NISM Trade Fair visits, A1 German/Spanish/French courses &amp; 100+ placement partners.</p>
-                  </div>
+                  {content.about.pillars.map((pillar) => (
+                    <div className="cw-pillar" key={pillar.id}>
+                      <div className="cw-pillar-kicker">{pillar.kicker}</div>
+                      <div className="cw-pillar-title">{pillar.title}</div>
+                      <p>{pillar.copy}</p>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
@@ -448,22 +458,22 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
         </section>
 
         {/* Notices, Circulars & Latest News (Swiss 7 / 5 Split) */}
-        <section id="notices" className="cw-section">
+        <section id="notices" className="cw-section" style={sectionStyle('notices')}>
           <div className="cw-container">
             <div className="cw-section-head">
               <div>
-                <div className="eyebrow">INFORMATION CORNER • 2025–2026</div>
-                <h2 className="cw-section-title">Notices, Circulars &amp; Campus Highlights</h2>
+                <div className="eyebrow">{content.notices.eyebrow}</div>
+                <h2 className="cw-section-title">{content.notices.title}</h2>
               </div>
               <div className="cw-notice-search">
                 <SwissIcon name="search" size={14} />
                 <input
                   type="search"
                   className="input"
-                  placeholder="Filter notices (fee, PTM, MDU, merit)…"
+                  placeholder={content.copy.noticeSearchPlaceholder}
                   value={noticeQuery}
                   onChange={(e) => setNoticeQuery(e.target.value)}
-                  aria-label="Filter notices and circulars"
+                  aria-label={content.copy.noticeSearchLabel}
                 />
               </div>
             </div>
@@ -473,7 +483,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
               <div className="section-block cw-notices-panel">
                 <div className="section-head">
                   <div>
-                    <h3 className="section-title">Notices &amp; Circulars</h3>
+                    <h3 className="section-title">{content.notices.noticesTitle}</h3>
                     <div className="section-caption">Official announcements, merit lists &amp; examination deadlines</div>
                   </div>
                   <span className="cw-count-tag tabular-nums">{filteredNotices.length} items</span>
@@ -481,8 +491,8 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                 <div className="cw-notice-list">
                   {filteredNotices.length === 0 ? (
                     <div className="empty-state">
-                      <div className="empty-title">No matching notices</div>
-                      <div className="empty-detail">Try clearing the filter or searching for fee, PTM, MDU, or ITEP.</div>
+                      <div className="empty-title">{content.copy.noNoticesTitle}</div>
+                      <div className="empty-detail">{content.copy.noNoticesCopy}</div>
                     </div>
                   ) : (
                     filteredNotices.map((notice) => (
@@ -514,7 +524,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                 <div className="section-block">
                   <div className="section-head">
                     <div>
-                      <h3 className="section-title">Latest News &amp; Events</h3>
+                      <h3 className="section-title">{content.notices.eventsTitle}</h3>
                       <div className="section-caption">Student activities, NSS drives &amp; national seminars</div>
                     </div>
                   </div>
@@ -534,34 +544,25 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
 
                 {/* Quick Resources Strip replacing old icon tiles */}
                 <div className="cw-quick-tiles">
-                  <a
-                    href="#academics"
-                    className="cw-quick-tile"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      handleAnchorJump('#academics');
-                    }}
-                  >
-                    <SwissIcon name="download" size={18} />
-                    <div>
-                      <div className="cw-tile-title">Downloads &amp; Brochure</div>
-                      <div className="cw-tile-sub">Admission Brochure 2026 &amp; Syllabi</div>
-                    </div>
-                  </a>
-                  <a
-                    href="#infrastructure"
-                    className="cw-quick-tile"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      handleAnchorJump('#infrastructure');
-                    }}
-                  >
-                    <SwissIcon name="academics" size={18} />
-                    <div>
-                      <div className="cw-tile-title">Photo Gallery</div>
-                      <div className="cw-tile-sub">Campus, Labs, Library &amp; Sports</div>
-                    </div>
-                  </a>
+                  {content.notices.quickResources.map((res) => (
+                    <a
+                      key={res.id}
+                      href={res.href}
+                      className="cw-quick-tile"
+                      onClick={(e) => {
+                        if (res.href.startsWith('#')) {
+                          e.preventDefault();
+                          handleAnchorJump(res.href);
+                        }
+                      }}
+                    >
+                      <SwissIcon name={res.icon} size={18} />
+                      <div>
+                        <div className="cw-tile-title">{res.title}</div>
+                        <div className="cw-tile-sub">{res.subtitle}</div>
+                      </div>
+                    </a>
+                  ))}
                 </div>
               </div>
             </div>
@@ -569,15 +570,15 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
         </section>
 
         {/* Academic Programmes & Admissions 2026-27 */}
-        <section id="academics" className="cw-section cw-section-surface">
+        <section id="academics" className="cw-section cw-section-surface" style={sectionStyle('academics')}>
           <div className="cw-container">
             <div className="cw-section-head">
               <div>
-                <div className="eyebrow">ACADEMIC PROGRAMMES • ADMISSIONS 2026–27</div>
-                <h2 className="cw-section-title">Programmes &amp; Research Pathways</h2>
+                <div className="eyebrow">{content.academics.eyebrow}</div>
+                <h2 className="cw-section-title">{content.academics.title}</h2>
               </div>
               <button type="button" className="btn btn-primary" onClick={openInquiryModal}>
-                <span>Request Admission Counseling</span>
+                <span>{content.academics.admissionCta}</span>
               </button>
             </div>
 
@@ -606,14 +607,14 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
         </section>
 
         {/* Campus & Infrastructure Showcase */}
-        <section id="infrastructure" className="cw-section">
+        <section id="infrastructure" className="cw-section" style={sectionStyle('campus')}>
           <div id="campus-life" className="cw-container">
             <div className="cw-section-head">
               <div>
-                <div className="eyebrow">INFRASTRUCTURE &amp; CAMPUS LIFE</div>
-                <h2 className="cw-section-title">Inside DPG Degree College, Sector 34</h2>
+                <div className="eyebrow">{content.campus.eyebrow}</div>
+                <h2 className="cw-section-title">{content.campus.title}</h2>
               </div>
-              <div className="cw-filter-tabs" role="tablist" aria-label="Filter campus facilities">
+              <div className="cw-filter-tabs" role="tablist" aria-label={content.copy.galleryFilterLabel}>
                 {GALLERY_FILTERS.map((tab) => (
                   <button
                     key={tab.id}
@@ -665,16 +666,16 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
         </section>
 
         {/* Integrated CampusOS ERP Gateway */}
-        <section id="erp-portals" className="cw-section cw-section-ink">
+        <section id="erp-portals" className="cw-section cw-section-ink" style={sectionStyle('portals')}>
           <div className="cw-container">
             <div className="cw-section-head">
               <div>
-                <div className="eyebrow cw-eyebrow-light">DIGITAL CAMPUS • CAMPUSOS ERP</div>
-                <h2 className="cw-section-title cw-title-light">Unified College ERP Portals</h2>
+                <div className="eyebrow cw-eyebrow-light">{content.portals.eyebrow}</div>
+                <h2 className="cw-section-title cw-title-light">{content.portals.title}</h2>
               </div>
               <button type="button" className="btn btn-primary" onClick={() => onNavigate('/erp')}>
                 <SwissIcon name="gatepass" size={14} />
-                <span>Unified ERP Sign In</span>
+                <span>{content.portals.signInCta}</span>
               </button>
             </div>
 
@@ -699,12 +700,12 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
         </section>
 
         {/* Student Testimonials */}
-        <section id="testimonials" className="cw-section cw-section-surface">
+        <section id="testimonials" className="cw-section cw-section-surface" style={sectionStyle('testimonials')}>
           <div className="cw-container">
             <div className="cw-section-head">
               <div>
-                <div className="eyebrow">STUDENT VOICES &amp; PLACEMENTS</div>
-                <h2 className="cw-section-title">Student Testimonials</h2>
+                <div className="eyebrow">{content.testimonials.eyebrow}</div>
+                <h2 className="cw-section-title">{content.testimonials.title}</h2>
               </div>
             </div>
 
@@ -732,26 +733,26 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
           <div className="cw-footer-grid">
             {/* Contact Us */}
             <div className="cw-footer-col">
-              <h3 className="cw-footer-heading">Contact Us</h3>
+              <h3 className="cw-footer-heading">{content.footer.contactTitle}</h3>
               <div className="cw-footer-address">
                 <strong>D.P.G. Degree College</strong>
                 <span>{COLLEGE_INFO.address}</span>
               </div>
               <dl className="cw-contact-list">
                 <div>
-                  <dt>Admission Inquiry</dt>
+                  <dt>{content.footer.admissionLabel}</dt>
                   <dd className="tabular-nums">
                     <a href={`tel:${COLLEGE_INFO.admissionPhone}`}>{COLLEGE_INFO.admissionPhone}</a>
                   </dd>
                 </div>
                 <div>
-                  <dt>Admin / IGNOU</dt>
+                  <dt>{content.footer.adminLabel}</dt>
                   <dd className="tabular-nums">
                     <a href={`tel:${COLLEGE_INFO.adminIgnouPhone}`}>{COLLEGE_INFO.adminIgnouPhone}</a>
                   </dd>
                 </div>
                 <div>
-                  <dt>General Helpline</dt>
+                  <dt>{content.footer.generalLabel}</dt>
                   <dd className="tabular-nums">
                     <a href={`tel:${COLLEGE_INFO.generalPhone}`}>{COLLEGE_INFO.generalPhone}</a>
                   </dd>
@@ -761,7 +762,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
 
             {/* Quick Links */}
             <div className="cw-footer-col">
-              <h3 className="cw-footer-heading">Quick Links</h3>
+              <h3 className="cw-footer-heading">{content.footer.quickLinksTitle}</h3>
               <ul className="cw-footer-links">
                 {FOOTER_QUICK_LINKS.map((link) => (
                   <li key={link.label}>
@@ -787,7 +788,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
 
             {/* Useful Links */}
             <div className="cw-footer-col">
-              <h3 className="cw-footer-heading">Useful Links</h3>
+              <h3 className="cw-footer-heading">{content.footer.usefulLinksTitle}</h3>
               <ul className="cw-footer-links">
                 {FOOTER_USEFUL_LINKS.map((link) => (
                   <li key={link.label}>
@@ -830,7 +831,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
           </div>
 
           <div className="cw-footer-bottom">
-            <span>Copyright &copy; 2026 D.P.G. Degree College, Gurugram. All Rights Reserved.</span>
+            <span>{content.footer.copyright}</span>
             <span>Swiss Academic Design System • Integrated with CampusOS ERP</span>
           </div>
         </div>
@@ -893,62 +894,70 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
 
       {/* Admission Inquiry Modal */}
       {inquiryOpen && (
-        <DialogModal title="Admission Inquiry — Session 2026-27" onClose={() => setInquiryOpen(false)}>
+        <DialogModal title={content.inquiry.title} onClose={() => setInquiryOpen(false)}>
           {inquirySubmitted ? (
             <div className="cw-modal-notice">
-              <div className="cw-tag-pill cw-tag-success">Inquiry Recorded (Preview)</div>
+              <div className="cw-tag-pill cw-tag-success">{content.inquiry.successTitle}</div>
               <p className="cw-body-copy">
-                Thank you, <strong>{inquiryName}</strong>. For immediate counseling on <strong>{inquiryProgram}</strong>,
-                please call the Admissions Desk directly at <strong className="tabular-nums">{COLLEGE_INFO.admissionPhone}</strong>.
+                {content.inquiry.successPrefix}{' '}
+                <strong className="tabular-nums">{COLLEGE_INFO.admissionPhone}</strong>
+                {content.inquiry.successSuffix}
               </p>
               <div className="cw-modal-actions">
                 <button type="button" className="btn btn-primary" onClick={() => setInquiryOpen(false)}>
-                  Done
+                  {content.inquiry.doneLabel}
                 </button>
               </div>
             </div>
           ) : (
             <form className="cw-inquiry-form" onSubmit={handleInquirySubmit}>
+              {inquiryError && (
+                <div className="login-error" role="alert">
+                  {inquiryError}
+                </div>
+              )}
               <div className="field">
-                <label htmlFor="cw-inq-name">Applicant Name</label>
+                <label htmlFor="cw-inq-name">{content.inquiry.nameLabel}</label>
                 <input
                   id="cw-inq-name"
                   className="input"
                   value={inquiryName}
                   onChange={(e) => setInquiryName(e.target.value)}
-                  placeholder="Enter full name"
+                  placeholder={content.inquiry.namePlaceholder}
                   required
                 />
               </div>
               <div className="field">
-                <label htmlFor="cw-inq-phone">Contact Number</label>
+                <label htmlFor="cw-inq-phone">{content.inquiry.phoneLabel}</label>
                 <input
                   id="cw-inq-phone"
                   className="input"
                   value={inquiryPhone}
                   onChange={(e) => setInquiryPhone(e.target.value)}
-                  placeholder="+91-XXXXXXXXXX"
+                  placeholder={content.inquiry.phonePlaceholder}
                   required
                 />
               </div>
               <div className="field">
-                <label htmlFor="cw-inq-program">Programme Interest</label>
+                <label htmlFor="cw-inq-program">{content.inquiry.programLabel}</label>
                 <select
                   id="cw-inq-program"
                   className="input"
                   value={inquiryProgram}
                   onChange={(e) => setInquiryProgram(e.target.value)}
                 >
-                  <option>UG Degree (B.A. / B.Com. / B.Sc. / BCA / BBA)</option>
-                  <option>PG Degree Programme</option>
-                  <option>Integrated B.Sc. B.Ed. / B.A. B.Ed. (ITEP)</option>
-                  <option>Ph.D. Admission 2026-27</option>
-                  <option>A1 Language Certification (German / Spanish / French)</option>
+                  {content.inquiry.programOptions.map((option) => (
+                    <option key={option}>{option}</option>
+                  ))}
                 </select>
               </div>
               <div className="cw-modal-actions">
-                <button type="submit" className="btn btn-primary">Submit Inquiry</button>
-                <button type="button" className="btn" onClick={() => setInquiryOpen(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={inquiryBusy}>
+                  {inquiryBusy ? content.copy.inquiryPending : content.inquiry.submitLabel}
+                </button>
+                <button type="button" className="btn" onClick={() => setInquiryOpen(false)}>
+                  {content.inquiry.cancelLabel}
+                </button>
               </div>
             </form>
           )}

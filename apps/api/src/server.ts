@@ -8,6 +8,7 @@ import MongoStore from 'connect-mongo';
 import helmet from 'helmet';
 import mongoose from 'mongoose';
 import { authRouter } from './routes/auth.js';
+import { websitePublicRouter } from '../../../modules/shivank-admin/backend/src/websitePublicRoutes.js';
 import { adminRouter } from '../../../modules/shivank-admin/backend/src/routes.js';
 import { studentRouter } from '../../../modules/dev-student/backend/src/routes.js';
 import { libraryRouter } from '../../../modules/saurabh-library/backend/src/routes.js';
@@ -31,7 +32,7 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', process.env.NODE_ENV === 'production' ? 1 : false);
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-app.use(cors({ origin: webOrigin, credentials: true, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'X-CSRF-Token'] }));
+app.use(cors({ origin: webOrigin, credentials: true, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-File-Name'] }));
 app.use(express.json({ limit: '32kb' }));
 app.use(session({
   name: 'college_erp.sid',
@@ -49,6 +50,7 @@ initExamContractProvider();
 
 app.get('/api/health', (_req, res) => res.json({ data: { status: 'ok' } }));
 app.use('/api/auth', authRouter);
+app.use('/api/public', websitePublicRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/student', studentRouter);
 app.use('/api/library', libraryRouter);

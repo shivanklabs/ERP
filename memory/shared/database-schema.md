@@ -15,3 +15,8 @@ The application connects to one MongoDB database selected by `MONGODB_URI` (exam
 ## Ownership boundary
 
 Student login records carry a stable `studentId` reference only. Canonical student profiles/admissions remain owned by the Student Portal. Finance, examinations, timetable, attendance, parent links and other module schemas/services are not implemented here. No database-backed integration was verified in this environment.
+
+## Website CMS models
+- **WebsiteContent** (`websitecontents`): singleton key `public-site`, mixed validated section content, revision, updater reference, timestamps. Content includes website identity, header, hero, about, notices/events, academics, campus/gallery, portals, testimonials, footer, inquiry options, visibility/order, and copy.
+- **AdmissionInquiry** (`admissioninquiries`): name, phone, programme, status (`new|contacted|resolved`), status audit actor/time, archive actor/time, timestamps. Indexed by status, deletion, and creation time.
+- **websiteMedia.files/chunks**: MongoDB GridFS bucket `websiteMedia`, metadata includes MIME type, original name, uploader, archive marker; accepts JPEG/PNG/WebP up to 5 MiB after signature validation.
