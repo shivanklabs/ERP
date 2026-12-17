@@ -18,9 +18,11 @@ import { GuardianStudentLink } from '../../../shivank-parent/database/models/Gua
 import { ParentNotification } from '../../../shivank-parent/database/models/ParentNotification.js';
 import {
   adminRequestHasValidCsrf,
+  buildDefaultAcademicWindow,
   canAccessStudentScope,
   canManageTarget as canManageAssignments,
   canPublishAnnouncementScope,
+  studentDetailsAllowedForRole,
   studentIdAllowedForRole,
 } from './securityPolicy.js';
 
@@ -34,6 +36,39 @@ const defaults: Record<string, string[]> = {
   CLASS_MENTOR: ['STUDENT'],
 };
 const idSchema = z.string().regex(/^[a-f\d]{24}$/i);
+const studentProfileDetailsSchema = z.object({
+  rollNumber: z.string().trim().min(1).max(60).optional(),
+  program: z.string().trim().min(1).max(80).optional(),
+  semester: z.coerce.number().int().min(1).max(12).optional(),
+  academicYear: z.string().trim().min(4).max(32).optional(),
+  admissionBatch: z.string().trim().min(2).max(32).optional(),
+  mentorName: z.string().trim().max(120).optional(),
+  phone: z.string().trim().max(30).optional(),
+  alternateEmail: z.string().trim().email().max(254).optional(),
+  guardianContactName: z.string().trim().max(120).optional(),
+  guardianPhone: z.string().trim().max(30).optional(),
+  currentAddress: z.string().trim().max(300).optional(),
+  status: z.enum(['active', 'inactive', 'graduated']).optional(),
+});
+const studentProfileUpsertSchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  rollNumber: z.string().trim().min(1).max(60),
+  departmentId: idSchema,
+  classId: z.string().trim().min(1).max(80),
+  program: z.string().trim().min(1).max(80).default('B.Tech'),
+  semester: z.coerce.number().int().min(1).max(12),
+  academicYear: z.string().trim().min(4).max(32),
+  admissionBatch: z.string().trim().min(2).max(32),
+  mentorName: z.string().trim().max(120).optional().default(''),
+  collegeEmail: z.string().trim().email().max(254).optional().or(z.literal('')).default(''),
+  phone: z.string().trim().max(30).optional().default(''),
+  alternateEmail: z.string().trim().email().max(254).optional().or(z.literal('')).default(''),
+  guardianContactName: z.string().trim().max(120).optional().default(''),
+  guardianPhone: z.string().trim().max(30).optional().default(''),
+  currentAddress: z.string().trim().max(300).optional().default(''),
+  status: z.enum(['active', 'inactive', 'graduated']).default('active'),
+});
+const studentIdParamSchema = z.string().trim().min(1).max(80);
 const userSchema = z.object({
   displayName: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(254).optional(),
@@ -41,6 +76,7 @@ const userSchema = z.object({
   departmentId: idSchema.optional(),
   classId: z.string().trim().min(1).max(80).optional(),
   studentId: z.string().trim().min(1).max(80).optional(),
+  studentDetails: studentProfileDetailsSchema.optional(),
 });
 const paginationSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), page: z.coerce.number().int().min(1).max(10000).default(1) });
 const departmentSchema = z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{2,12}$/), name: z.string().trim().min(2).max(100), description: z.string().trim().max(400).optional() });
@@ -251,24 +287,422 @@ adminRouter.get('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (
   } catch (error) { next(error); }
 });
 
+/**
+ * Purpose: Escape regex metacharacters before running an exact case-insensitive Student ID query on User records.
+ * Inputs: Raw string value.
+ * Outputs: Regex-safe string.
+ * Side Effects: None.
+ */
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Purpose: Provision a user account (and canonical StudentProfile when creating a STUDENT with a department).
+ * Inputs: HTTP request containing userSchema fields and optional studentDetails.
+ * Outputs: HTTP 201 JSON with generated loginId and one-time temporary password.
+ * Side Effects: Creates User, optionally creates/links StudentProfile, and writes ACCOUNT_CREATED audit log.
+ */
 adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
   try {
     const input = userSchema.parse(req.body); const actor = actorFrom(res);
     if (!studentIdAllowedForRole(input.role, input.studentId)) { res.status(400).json({ error: 'Student ID may only be set on a student account.' }); return; }
-    if (input.role === 'STUDENT' && (!input.studentId || !input.classId)) { res.status(400).json({ error: 'Student ID and assigned class are required. The Student Portal remains the owner of the student profile.' }); return; }
+    if (!studentDetailsAllowedForRole(input.role, input.studentDetails)) { res.status(400).json({ error: 'Student profile details may only be set on a student account.' }); return; }
+    if (input.role === 'STUDENT' && (!input.studentId || !input.classId)) { res.status(400).json({ error: 'Student ID and assigned class are required.' }); return; }
     if (input.role === 'CLASS_MENTOR' && !input.classId) { res.status(400).json({ error: 'An assigned class is required for a Class Mentor account.' }); return; }
     if (input.role === 'PARENT') { res.status(400).json({ error: 'Parent accounts must be provisioned with a verified guardian-student link via the Guardian Links desk (/parent).' }); return; }
     if (input.role === 'IT_CELL_ADMIN') { res.status(403).json({ error: 'IT Cell administrator role assignment must use a separately approved system provisioning process.' }); return; }
     if (!await mayAssign(actor, input.role, input.departmentId, input.classId)) { res.status(403).json({ error: 'You cannot assign this role or scope.' }); return; }
-    if (input.departmentId && !await Department.exists({ _id: input.departmentId, status: 'active', deletedAt: null })) { res.status(400).json({ error: 'Select an active department.' }); return; }
+
+    const fallbackMentorDeptId = input.role === 'STUDENT' && !input.departmentId
+      ? actor.assignments.find((entry) => entry.role === 'CLASS_MENTOR' && entry.departmentId)?.departmentId
+      : undefined;
+    const effectiveDeptId = input.departmentId ?? fallbackMentorDeptId;
+    const department = effectiveDeptId
+      ? await Department.findOne({ _id: effectiveDeptId, status: 'active', deletedAt: null }).select('_id code name').lean()
+      : null;
+    if (input.departmentId && !department) { res.status(400).json({ error: 'Select an active department.' }); return; }
+    if (input.role === 'STUDENT' && input.studentDetails && !department) {
+      res.status(400).json({ error: 'Select an active department to save student profile details.' });
+      return;
+    }
+
+    const normalizedStudentId = input.studentId ? input.studentId.trim().toUpperCase() : undefined;
+    const normalizedClassId = input.classId ? input.classId.trim().toUpperCase() : undefined;
+    const existingStudentProfile = input.role === 'STUDENT' && normalizedStudentId
+      ? await StudentProfile.findOne({ studentId: normalizedStudentId, deletedAt: null }).lean()
+      : null;
+    const requestedRoll = input.studentDetails?.rollNumber?.trim().toUpperCase();
+    const effectiveRoll = requestedRoll ?? existingStudentProfile?.rollNumber ?? normalizedStudentId;
+
+    if (input.role === 'STUDENT' && department && normalizedStudentId && effectiveRoll) {
+      const rollConflict = await StudentProfile.exists({
+        rollNumber: effectiveRoll,
+        studentId: { $ne: normalizedStudentId },
+        deletedAt: null,
+      });
+      if (rollConflict) {
+        res.status(409).json({ error: 'This roll number is already assigned to another student.' });
+        return;
+      }
+    }
+
     const loginId = await uniqueLoginId(input.role);
     const temporaryPassword = randomBytes(18).toString('base64url');
     const passwordHash = await bcrypt.hash(temporaryPassword, 12);
-    const account = await User.create({ loginId, displayName: input.displayName, email: input.email, studentId: input.studentId, passwordHash, status: 'active', mustChangePassword: true, assignments: [{ role: input.role, departmentId: input.departmentId ? new mongoose.Types.ObjectId(input.departmentId) : undefined, classId: input.classId, permissions: [] }] });
-    try { await audit(actor, 'ACCOUNT_CREATED', `Created ${input.role.replaceAll('_', ' ')} account.`, String(account._id), account.loginId, { role: input.role, departmentId: input.departmentId }); }
-    catch (error) { await User.updateOne({ _id: account._id }, { $set: { status: 'inactive', deletedAt: new Date(), deletedBy: actor.id, deletionReason: 'Audit record could not be written.' } }); throw error; }
+    const account = await User.create({
+      loginId,
+      displayName: input.displayName,
+      email: input.email,
+      studentId: normalizedStudentId,
+      passwordHash,
+      status: 'active',
+      mustChangePassword: true,
+      assignments: [{
+        role: input.role,
+        departmentId: department ? new mongoose.Types.ObjectId(String(department._id)) : undefined,
+        classId: input.classId,
+        permissions: [],
+      }],
+    });
+
+    let createdProfileId: mongoose.Types.ObjectId | null = null;
+    if (input.role === 'STUDENT' && department && normalizedStudentId && normalizedClassId && effectiveRoll) {
+      const academicWindow = buildDefaultAcademicWindow();
+      const details = input.studentDetails;
+      try {
+        if (!existingStudentProfile) {
+          const createdProfile = await StudentProfile.create({
+            studentId: normalizedStudentId,
+            userId: account._id,
+            rollNumber: effectiveRoll,
+            fullName: input.displayName,
+            departmentId: new mongoose.Types.ObjectId(String(department._id)),
+            departmentCode: department.code,
+            departmentName: department.name,
+            classId: normalizedClassId,
+            semester: details?.semester ?? 1,
+            academicYear: details?.academicYear || academicWindow.academicYear,
+            admissionBatch: details?.admissionBatch || academicWindow.admissionBatch,
+            program: details?.program || 'B.Tech',
+            mentorName: details?.mentorName ?? '',
+            collegeEmail: input.email ?? '',
+            phone: details?.phone ?? '',
+            alternateEmail: details?.alternateEmail ?? '',
+            guardianContactName: details?.guardianContactName ?? '',
+            guardianPhone: details?.guardianPhone ?? '',
+            currentAddress: details?.currentAddress ?? '',
+            status: details?.status ?? 'active',
+            deletedAt: null,
+          });
+          createdProfileId = createdProfile._id;
+        } else {
+          const profileUpdates: Record<string, unknown> = {
+            userId: account._id,
+            fullName: input.displayName,
+            departmentId: new mongoose.Types.ObjectId(String(department._id)),
+            departmentCode: department.code,
+            departmentName: department.name,
+            classId: normalizedClassId,
+          };
+          if (input.email) profileUpdates.collegeEmail = input.email;
+          if (details?.rollNumber) profileUpdates.rollNumber = details.rollNumber.trim().toUpperCase();
+          if (details?.program) profileUpdates.program = details.program;
+          if (details?.semester !== undefined) profileUpdates.semester = details.semester;
+          if (details?.academicYear) profileUpdates.academicYear = details.academicYear;
+          if (details?.admissionBatch) profileUpdates.admissionBatch = details.admissionBatch;
+          if (details?.mentorName !== undefined) profileUpdates.mentorName = details.mentorName;
+          if (details?.phone !== undefined) profileUpdates.phone = details.phone;
+          if (details?.alternateEmail !== undefined) profileUpdates.alternateEmail = details.alternateEmail;
+          if (details?.guardianContactName !== undefined) profileUpdates.guardianContactName = details.guardianContactName;
+          if (details?.guardianPhone !== undefined) profileUpdates.guardianPhone = details.guardianPhone;
+          if (details?.currentAddress !== undefined) profileUpdates.currentAddress = details.currentAddress;
+          if (details?.status) profileUpdates.status = details.status;
+          await StudentProfile.updateOne({ _id: existingStudentProfile._id }, { $set: profileUpdates }, { runValidators: true });
+        }
+      } catch (error) {
+        await User.deleteOne({ _id: account._id });
+        throw error;
+      }
+    }
+
+    try {
+      await audit(actor, 'ACCOUNT_CREATED', `Created ${input.role.replaceAll('_', ' ')} account.`, String(account._id), account.loginId, {
+        role: input.role,
+        departmentId: department ? String(department._id) : undefined,
+        studentProfileProvisioned: Boolean(input.role === 'STUDENT' && department && normalizedStudentId),
+      });
+    } catch (error) {
+      if (createdProfileId) await StudentProfile.deleteOne({ _id: createdProfileId });
+      await User.updateOne({ _id: account._id }, { $set: { status: 'inactive', deletedAt: new Date(), deletedBy: actor.id, deletionReason: 'Audit record could not be written.' } });
+      throw error;
+    }
     res.setHeader('Cache-Control', 'no-store');
     res.status(201).json({ data: { loginId: account.loginId, initialPassword: temporaryPassword } });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Read a student's canonical StudentProfile (or account defaults if profile is not yet provisioned) within actor scope.
+ * Inputs: Path parameter studentId and authenticated admin or class mentor actor.
+ * Outputs: JSON response containing student profile fields and existence flag.
+ * Side Effects: None.
+ */
+adminRouter.get('/students/:studentId/profile', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
+  try {
+    const parsedStudentId = studentIdParamSchema.safeParse(req.params.studentId);
+    if (!parsedStudentId.success) { res.status(400).json({ error: 'Invalid Student ID.' }); return; }
+
+    const studentId = parsedStudentId.data.toUpperCase();
+    const actor = actorFrom(res);
+    const [profile, studentUser] = await Promise.all([
+      StudentProfile.findOne({ studentId, deletedAt: null }).lean(),
+      User.findOne({ studentId: new RegExp(`^${escapeRegex(studentId)}$`, 'i'), deletedAt: null })
+        .select('_id loginId displayName email studentId assignments')
+        .lean(),
+    ]);
+
+    if (!profile && !studentUser) {
+      res.status(404).json({ error: 'Student account or profile not found.' });
+      return;
+    }
+
+    if (profile) {
+      if (!canAccessStudentScope(actor, String(profile.departmentId), profile.classId)) {
+        res.status(403).json({ error: 'You do not have scope to view this student profile.' });
+        return;
+      }
+      res.json({
+        data: {
+          exists: true,
+          studentId: profile.studentId,
+          loginId: studentUser?.loginId ?? '',
+          fullName: profile.fullName,
+          rollNumber: profile.rollNumber,
+          departmentId: String(profile.departmentId),
+          departmentCode: profile.departmentCode,
+          departmentName: profile.departmentName,
+          classId: profile.classId,
+          program: profile.program,
+          semester: profile.semester,
+          academicYear: profile.academicYear,
+          admissionBatch: profile.admissionBatch,
+          mentorName: profile.mentorName ?? '',
+          collegeEmail: profile.collegeEmail ?? studentUser?.email ?? '',
+          phone: profile.phone ?? '',
+          alternateEmail: profile.alternateEmail ?? '',
+          guardianContactName: profile.guardianContactName ?? '',
+          guardianPhone: profile.guardianPhone ?? '',
+          currentAddress: profile.currentAddress ?? '',
+          status: profile.status,
+        },
+      });
+      return;
+    }
+
+    const userAssignments = (studentUser?.assignments ?? []).map((entry) => ({
+      role: entry.role,
+      departmentId: entry.departmentId,
+      classId: entry.classId,
+    }));
+    if (!await canManageTarget(actor, userAssignments)) {
+      res.status(403).json({ error: 'You do not have scope to view this student profile.' });
+      return;
+    }
+
+    const primaryAssignment = studentUser?.assignments.find((entry) => entry.role === 'STUDENT') ?? studentUser?.assignments[0];
+    const academicWindow = buildDefaultAcademicWindow();
+    const department = primaryAssignment?.departmentId
+      ? await Department.findOne({ _id: primaryAssignment.departmentId, deletedAt: null }).select('_id code name').lean()
+      : null;
+
+    res.json({
+      data: {
+        exists: false,
+        studentId,
+        loginId: studentUser?.loginId ?? '',
+        fullName: studentUser?.displayName ?? '',
+        rollNumber: studentId,
+        departmentId: department ? String(department._id) : '',
+        departmentCode: department?.code ?? '',
+        departmentName: department?.name ?? '',
+        classId: (primaryAssignment?.classId ?? '').toUpperCase(),
+        program: 'B.Tech',
+        semester: 1,
+        academicYear: academicWindow.academicYear,
+        admissionBatch: academicWindow.admissionBatch,
+        mentorName: '',
+        collegeEmail: studentUser?.email ?? '',
+        phone: '',
+        alternateEmail: '',
+        guardianContactName: '',
+        guardianPhone: '',
+        currentAddress: '',
+        status: 'active' as const,
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Create or update a student's canonical StudentProfile and keep the linked User directory entry synchronized.
+ * Inputs: Path parameter studentId and studentProfileUpsertSchema JSON payload.
+ * Outputs: JSON response containing the saved student profile fields.
+ * Side Effects: Upserts StudentProfile, updates linked User displayName/email/departmentId/classId if present, and writes STUDENT_PROFILE_UPDATED audit log.
+ */
+adminRouter.put('/students/:studentId/profile', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
+  try {
+    const parsedStudentId = studentIdParamSchema.safeParse(req.params.studentId);
+    if (!parsedStudentId.success) { res.status(400).json({ error: 'Invalid Student ID.' }); return; }
+
+    const studentId = parsedStudentId.data.toUpperCase();
+    const input = studentProfileUpsertSchema.parse(req.body);
+    const actor = actorFrom(res);
+    const normalizedClassId = input.classId.trim().toUpperCase();
+    const normalizedRoll = input.rollNumber.trim().toUpperCase();
+
+    const [existingProfile, studentUser, department] = await Promise.all([
+      StudentProfile.findOne({ studentId, deletedAt: null }),
+      User.findOne({ studentId: new RegExp(`^${escapeRegex(studentId)}$`, 'i'), deletedAt: null }),
+      Department.findOne({ _id: input.departmentId, status: 'active', deletedAt: null }).select('_id code name').lean(),
+    ]);
+
+    if (!existingProfile && !studentUser) {
+      res.status(404).json({ error: 'Student account or profile not found.' });
+      return;
+    }
+
+    if (existingProfile) {
+      if (!canAccessStudentScope(actor, String(existingProfile.departmentId), existingProfile.classId)) {
+        res.status(403).json({ error: 'You do not have scope to edit this student profile.' });
+        return;
+      }
+    } else if (studentUser) {
+      const userAssignments = studentUser.assignments.map((entry) => ({
+        role: entry.role,
+        departmentId: entry.departmentId,
+        classId: entry.classId,
+      }));
+      if (!await canManageTarget(actor, userAssignments)) {
+        res.status(403).json({ error: 'You do not have scope to edit this student profile.' });
+        return;
+      }
+    }
+
+    if (!canAccessStudentScope(actor, input.departmentId, normalizedClassId)) {
+      res.status(403).json({ error: 'You cannot assign a student outside your authorized department or class scope.' });
+      return;
+    }
+    if (!department) {
+      res.status(400).json({ error: 'Select an active department.' });
+      return;
+    }
+
+    const rollConflict = await StudentProfile.exists({
+      rollNumber: normalizedRoll,
+      studentId: { $ne: studentId },
+      deletedAt: null,
+    });
+    if (rollConflict) {
+      res.status(409).json({ error: 'This roll number is already assigned to another student.' });
+      return;
+    }
+    if (studentUser && input.collegeEmail) {
+      const emailConflict = await User.exists({
+        email: input.collegeEmail,
+        _id: { $ne: studentUser._id },
+        deletedAt: null,
+      });
+      if (emailConflict) {
+        res.status(409).json({ error: 'This college email is already used by another account.' });
+        return;
+      }
+    }
+
+    const saved = await StudentProfile.findOneAndUpdate(
+      { studentId, deletedAt: null },
+      {
+        $set: {
+          studentId,
+          userId: existingProfile?.userId ?? studentUser?._id,
+          rollNumber: normalizedRoll,
+          fullName: input.fullName,
+          departmentId: new mongoose.Types.ObjectId(String(department._id)),
+          departmentCode: department.code,
+          departmentName: department.name,
+          classId: normalizedClassId,
+          program: input.program,
+          semester: input.semester,
+          academicYear: input.academicYear,
+          admissionBatch: input.admissionBatch,
+          mentorName: input.mentorName,
+          collegeEmail: input.collegeEmail,
+          phone: input.phone,
+          alternateEmail: input.alternateEmail,
+          guardianContactName: input.guardianContactName,
+          guardianPhone: input.guardianPhone,
+          currentAddress: input.currentAddress,
+          status: input.status,
+          deletedAt: null,
+        },
+      },
+      { upsert: true, new: true, runValidators: true },
+    ).lean();
+
+    if (studentUser) {
+      studentUser.displayName = input.fullName;
+      if (input.collegeEmail) studentUser.email = input.collegeEmail;
+      if (!studentUser.studentId) studentUser.studentId = studentId;
+      for (const assignment of studentUser.assignments) {
+        if (assignment.role === 'STUDENT') {
+          assignment.departmentId = new mongoose.Types.ObjectId(String(department._id));
+          assignment.classId = normalizedClassId;
+        }
+      }
+      await studentUser.save();
+    }
+
+    await audit(
+      actor,
+      'STUDENT_PROFILE_UPDATED',
+      `Updated student profile details for ${studentId}.`,
+      saved ? String(saved._id) : undefined,
+      studentId,
+      {
+        studentId,
+        rollNumber: normalizedRoll,
+        departmentId: String(department._id),
+        classId: normalizedClassId,
+        program: input.program,
+        semester: input.semester,
+      },
+    );
+
+    res.json({
+      data: {
+        exists: true,
+        studentId: saved?.studentId ?? studentId,
+        loginId: studentUser?.loginId ?? '',
+        fullName: saved?.fullName ?? input.fullName,
+        rollNumber: saved?.rollNumber ?? normalizedRoll,
+        departmentId: String(saved?.departmentId ?? department._id),
+        departmentCode: saved?.departmentCode ?? department.code,
+        departmentName: saved?.departmentName ?? department.name,
+        classId: saved?.classId ?? normalizedClassId,
+        program: saved?.program ?? input.program,
+        semester: saved?.semester ?? input.semester,
+        academicYear: saved?.academicYear ?? input.academicYear,
+        admissionBatch: saved?.admissionBatch ?? input.admissionBatch,
+        mentorName: saved?.mentorName ?? input.mentorName,
+        collegeEmail: saved?.collegeEmail ?? input.collegeEmail,
+        phone: saved?.phone ?? input.phone,
+        alternateEmail: saved?.alternateEmail ?? input.alternateEmail,
+        guardianContactName: saved?.guardianContactName ?? input.guardianContactName,
+        guardianPhone: saved?.guardianPhone ?? input.guardianPhone,
+        currentAddress: saved?.currentAddress ?? input.currentAddress,
+        status: saved?.status ?? input.status,
+      },
+    });
   } catch (error) { next(error); }
 });
 
