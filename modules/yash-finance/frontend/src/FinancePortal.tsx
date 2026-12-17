@@ -131,7 +131,7 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
     {change ? <form className="login-form" onSubmit={submit}>
       <h1>Change temporary password</h1>
       <Field label="Current password" name="currentPassword" type="password" />
-      <Field label="New password · 12+ characters, upper and lower case, and a number" name="newPassword" type="password" minLength={12} />
+      <Field label="New password · 6+ characters" name="newPassword" type="password" minLength={6} />
       <button disabled={busy} className="btn btn-primary">Update password</button>
     </form> : !error && <p>Loading Finance…</p>}
     {(change || error) && <><a href="/erp">Return to ERP</a> <button className="btn" onClick={logout}>Sign out</button></>}

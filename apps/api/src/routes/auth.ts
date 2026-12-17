@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
@@ -21,7 +21,7 @@ const loginIdLimiter = rateLimit({
   message: { error: 'Too many sign-in attempts. Try again later.' },
 });
 const credentialsSchema = z.object({ loginId: z.string().trim().min(1).max(40), password: z.string().min(1).max(200) });
-const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(12).max(200).regex(/[a-z]/).regex(/[A-Z]/).regex(/[0-9]/) });
+const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(6).max(200) });
 
 authRouter.get('/csrf', (req, res) => {
   if (!req.session.csrfToken) req.session.csrfToken = createCsrfToken();
@@ -29,13 +29,21 @@ authRouter.get('/csrf', (req, res) => {
   res.json({ data: { token: req.session.csrfToken } });
 });
 
+/**
+ * Purpose: Authenticate user credentials and return specific errors for unknown ID, deactivated account, or wrong password.
+ * Inputs: Request body { loginId, password } and X-CSRF-Token header.
+ * Outputs: JSON { data: { signedIn: true } } on success, or 401/403 with exact failure reason.
+ * Side Effects: Regenerates session, sets userId and csrfToken in session store.
+ */
 authRouter.post('/login', loginLimiter, loginIdLimiter, async (req, res, next) => {
   try {
     if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) { res.status(403).json({ error: 'Security token expired. Refresh and try again.' }); return; }
     const input = credentialsSchema.parse(req.body);
-    const account = await User.findOne({ loginId: input.loginId.toUpperCase(), status: 'active', deletedAt: null }).select('+passwordHash');
-    const valid = account ? await bcrypt.compare(input.password, account.passwordHash) : false;
-    if (!account || !valid) { res.status(401).json({ error: 'Login ID or password is incorrect.' }); return; }
+    const account = await User.findOne({ loginId: input.loginId.toUpperCase(), deletedAt: null }).select('+passwordHash');
+    if (!account) { res.status(401).json({ error: 'Login ID is incorrect or does not exist.' }); return; }
+    if (account.status !== 'active') { res.status(403).json({ error: 'This account is deactivated. Contact the administrator.' }); return; }
+    const valid = await bcrypt.compare(input.password, account.passwordHash);
+    if (!valid) { res.status(401).json({ error: 'Password is incorrect.' }); return; }
     await new Promise<void>((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
     req.session.userId = String(account._id);
     req.session.csrfToken = createCsrfToken();
@@ -79,4 +87,17 @@ authRouter.post('/logout', requireAuthenticated, (req, res) => {
   });
 });
 
-export function generateTemporaryPassword() { return randomBytes(18).toString('base64url'); }
+/**
+ * Purpose: Generate a random 6-character alphanumeric password for new or reset accounts.
+ * Inputs: None.
+ * Outputs: 6-character string from an unambiguous alphanumeric alphabet.
+ * Side Effects: None.
+ */
+export function generateTemporaryPassword() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  let result = '';
+  for (let i = 0; i < 6; i += 1) {
+    result += alphabet[randomInt(alphabet.length)];
+  }
+  return result;
+}

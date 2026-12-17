@@ -402,8 +402,8 @@ function PasswordChange({ csrf, onChanged, onSignOut }: { csrf: string; onChange
           <input className="input" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required />
         </FormField>
         <FormField label="New password">
-          <input className="input" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required />
-          <span className="helper">Use at least 12 characters, including upper- and lower-case letters and a number.</span>
+          <input className="input" type="password" autoComplete="new-password" minLength={6} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required />
+          <span className="helper">Use at least 6 characters.</span>
         </FormField>
         <FormField label="Confirm new password">
           <input className="input" type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required />
@@ -1577,7 +1577,7 @@ function Users({
               )}
             </div>
             <div className="helper">
-              The system generates a login ID and random temporary password. The password is shown once and must be changed at first sign in.
+              The system generates a login ID and a 6-character password. Student accounts receive a permanent password directly; staff accounts must change it at first sign in.
             </div>
             <div className="modal-actions">
               <button type="button" className="btn" onClick={() => setModal(false)}>Cancel</button>

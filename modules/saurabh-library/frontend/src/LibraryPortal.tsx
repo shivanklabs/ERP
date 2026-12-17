@@ -533,12 +533,12 @@ function LibraryPasswordChange({
             className="input"
             type="password"
             autoComplete="new-password"
-            minLength={12}
+            minLength={6}
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             required
           />
-          <span className="helper">Use at least 12 characters with upper-case, lower-case, and a number.</span>
+          <span className="helper">Use at least 6 characters.</span>
         </LibraryField>
         <LibraryField label="Confirm new password">
           <input

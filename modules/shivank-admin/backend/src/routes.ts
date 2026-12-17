@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import mongoose from 'mongoose';
@@ -28,6 +28,21 @@ import {
 } from './securityPolicy.js';
 
 export const adminRouter = Router();
+
+/**
+ * Purpose: Generate a 6-character alphanumeric password for newly created or reset user accounts.
+ * Inputs: None.
+ * Outputs: 6-character password string.
+ * Side Effects: None.
+ */
+function generateSixCharPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  let result = '';
+  for (let i = 0; i < 6; i += 1) {
+    result += alphabet[randomInt(alphabet.length)];
+  }
+  return result;
+}
 const adminRoles = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD'];
 const defaults: Record<string, string[]> = {
   IT_CELL_ADMIN: ['PRINCIPAL', 'DEAN', 'HOD', 'EXAM_ADMIN', 'FACULTY', 'CLASS_MENTOR', 'STUDENT', 'PARENT', 'STAFF'],
@@ -340,8 +355,9 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
     }
 
     const loginId = await uniqueLoginId(input.role);
-    const temporaryPassword = randomBytes(18).toString('base64url');
+    const temporaryPassword = generateSixCharPassword();
     const passwordHash = await bcrypt.hash(temporaryPassword, 12);
+    const isStudent = input.role === 'STUDENT';
     const account = await User.create({
       loginId,
       displayName: input.displayName,
@@ -349,7 +365,7 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
       studentId: normalizedStudentId,
       passwordHash,
       status: 'active',
-      mustChangePassword: true,
+      mustChangePassword: !isStudent,
       assignments: [{
         role: input.role,
         departmentId: department ? new mongoose.Types.ObjectId(String(department._id)) : undefined,
@@ -719,9 +735,14 @@ adminRouter.post('/users/:id/reset-password', requireAnyRole(...adminRoles, 'CLA
     if (actor.id === req.params.id) { res.status(403).json({ error: 'Use the password change screen to update your own password.' }); return; }
     const account = await User.findOne({ _id: req.params.id, deletedAt: null }).select('+passwordHash');
     if (!account || !await canManageTarget(actor, account.assignments.map((entry) => ({ role: entry.role, departmentId: entry.departmentId, classId: entry.classId })))) { res.status(404).json({ error: 'Account not found in your authorized scope.' }); return; }
-    const oldHash = account.passwordHash; const oldMustChangePassword = account.mustChangePassword; const temporaryPassword = randomBytes(18).toString('base64url');
-    account.passwordHash = await bcrypt.hash(temporaryPassword, 12); account.mustChangePassword = true; await account.save();
-    try { await audit(actor, 'PASSWORD_RESET', 'Generated a one-time temporary password.', String(account._id), account.loginId); }
+    const oldHash = account.passwordHash;
+    const oldMustChangePassword = account.mustChangePassword;
+    const temporaryPassword = generateSixCharPassword();
+    const isStudent = account.assignments.some((entry) => entry.role === 'STUDENT');
+    account.passwordHash = await bcrypt.hash(temporaryPassword, 12);
+    account.mustChangePassword = !isStudent;
+    await account.save();
+    try { await audit(actor, 'PASSWORD_RESET', isStudent ? 'Generated a 6-character permanent password for student.' : 'Generated a 6-character one-time temporary password.', String(account._id), account.loginId); }
     catch (error) { account.passwordHash = oldHash; account.mustChangePassword = oldMustChangePassword; await account.save(); throw error; }
     await deleteUserSessions(String(account._id));
     res.setHeader('Cache-Control', 'no-store');
