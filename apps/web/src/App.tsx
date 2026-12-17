@@ -1,31 +1,27 @@
 import { useEffect, useState } from 'react';
 import AdminPortal from '../../../modules/shivank-admin/frontend/src/AdminPortal';
-import StudentPortal from '../../../modules/dev-student/frontend/src/StudentPortal';
-import LibraryPortal from '../../../modules/saurabh-library/frontend/src/LibraryPortal';
 import ParentPortal from '../../../modules/shivank-parent/frontend/src/ParentPortal';
 import type { PortalSwitchOption } from '../../../shared/components/src';
 
-type PortalMode = 'admin' | 'student' | 'library' | 'parent';
+type PortalMode = 'admin' | 'parent';
 const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR']);
 
 /**
  * Purpose: Resolve explicit portal selection from browser pathname or URL hash.
  * Inputs: None.
- * Outputs: PortalMode when explicitly targeted (/admin, /student, /library, /parent, or hash), otherwise null.
+ * Outputs: PortalMode when explicitly targeted (/admin, /parent, or hash), otherwise null.
  * Side Effects: Reads window.location.pathname and window.location.hash.
  */
 function readExplicitPortal(): PortalMode | null {
   const pathname = window.location.pathname.toLowerCase();
   const hash = window.location.hash.toLowerCase();
-  if (pathname === '/student' || pathname.startsWith('/student/') || hash.includes('student')) return 'student';
-  if (pathname === '/library' || pathname.startsWith('/library/') || hash.includes('library')) return 'library';
   if (pathname === '/parent' || pathname.startsWith('/parent/') || hash.includes('parent')) return 'parent';
   if (pathname === '/admin' || pathname.startsWith('/admin/') || hash.includes('admin')) return 'admin';
   return null;
 }
 
 /**
- * Purpose: Root ERP portal shell routing users across Administration, Student, Library, and Parent portals using one unified topbar switcher.
+ * Purpose: Root ERP portal shell routing users across Administration and Parent portals using one unified topbar switcher.
  * Inputs: None.
  * Outputs: Active portal React element with role-scoped portalSwitcher.
  * Side Effects: Checks /api/auth/me for role-scoped switching and updates URL on portal switches.
@@ -57,9 +53,7 @@ export default function App() {
           const userRoles = (payload?.data?.assignments ?? []).map((entry) => entry.role);
           setRoles(userRoles);
           if (!readExplicitPortal() && userRoles.length > 0 && !userRoles.some((role) => ADMIN_ROLES.has(role))) {
-            if (userRoles.includes('STUDENT')) setPortal('student');
-            else if (userRoles.includes('PARENT')) setPortal('parent');
-            else setPortal('library');
+            if (userRoles.includes('PARENT')) setPortal('parent');
           }
         })
         .catch(() => undefined);
@@ -79,11 +73,7 @@ export default function App() {
    * Side Effects: Updates React state and browser history.
    */
   function switchPortal(next: PortalMode) {
-    if (next === 'student') {
-      window.history.pushState(null, '', '/student');
-    } else if (next === 'library') {
-      window.history.pushState(null, '', '/library');
-    } else if (next === 'parent') {
+    if (next === 'parent') {
       window.history.pushState(null, '', '/parent');
     } else {
       window.history.pushState(null, '', '/admin');
@@ -92,38 +82,16 @@ export default function App() {
   }
 
   const isAdmin = roles.some((role) => ADMIN_ROLES.has(role));
-  const isStudent = roles.includes('STUDENT');
-  const isParent = roles.includes('PARENT');
 
   const portalSwitcher: PortalSwitchOption[] = [];
   if (isAdmin) {
     portalSwitcher.push(
       { id: 'admin', label: 'Admin', active: portal === 'admin', onClick: () => switchPortal('admin') },
-      { id: 'student', label: 'Student', active: portal === 'student', onClick: () => switchPortal('student') },
-      { id: 'library', label: 'Library', active: portal === 'library', onClick: () => switchPortal('library') },
       { id: 'parent', label: 'Parent', active: portal === 'parent', onClick: () => switchPortal('parent') },
-    );
-  } else if (isStudent) {
-    portalSwitcher.push(
-      { id: 'student', label: 'Student', active: portal === 'student', onClick: () => switchPortal('student') },
-      { id: 'library', label: 'Library', active: portal === 'library', onClick: () => switchPortal('library') },
-    );
-  } else if (isParent && roles.some((r) => ['FACULTY', 'STAFF'].includes(r))) {
-    portalSwitcher.push(
-      { id: 'parent', label: 'Parent', active: portal === 'parent', onClick: () => switchPortal('parent') },
-      { id: 'library', label: 'Library', active: portal === 'library', onClick: () => switchPortal('library') },
     );
   }
 
   const switcherProp = portalSwitcher.length > 1 ? portalSwitcher : undefined;
-
-  if (portal === 'student') {
-    return <StudentPortal portalSwitcher={switcherProp} />;
-  }
-
-  if (portal === 'library') {
-    return <LibraryPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />;
-  }
 
   if (portal === 'parent') {
     return <ParentPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />;

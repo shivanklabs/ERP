@@ -17,12 +17,10 @@
     "src/**/*.ts",
     "../../modules/shivank-admin/backend/**/*.ts",
     "../../modules/shivank-admin/database/**/*.ts",
-    "../../modules/dev-student/backend/**/*.ts",
-    "../../modules/dev-student/database/**/*.ts",
-    "../../modules/saurabh-library/backend/**/*.ts",
-    "../../modules/saurabh-library/database/**/*.ts",
     "../../modules/shivank-parent/backend/**/*.ts",
     "../../modules/shivank-parent/database/**/*.ts",
-    "../../shared/auth/backend/**/*.ts"
+    "../../shared/auth/backend/**/*.ts",
+    "../../shared/contracts/**/*.ts",
+    "../../shared/database/**/*.ts"
   ]
 }

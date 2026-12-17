@@ -8,7 +8,6 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/apps/api/src/server.js",
     "bootstrap-admin": "tsx ../../modules/shivank-admin/backend/scripts/bootstrapAdmin.ts",
-    "seed:student": "tsx ../../modules/dev-student/backend/scripts/seed-dev-student.ts",
     "seed:parent": "tsx ../../modules/shivank-parent/backend/scripts/seed-shivank-parent.ts"
   },
   "dependencies": {

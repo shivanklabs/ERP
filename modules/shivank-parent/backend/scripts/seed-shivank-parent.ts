@@ -3,7 +3,7 @@ import { loadEnvFile } from 'node:process';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { User } from '../../../shivank-admin/database/models/User.js';
-import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
+import { StudentProfile } from '../../../../shared/database/models/StudentProfile.js';
 import { GuardianStudentLink } from '../../database/models/GuardianStudentLink.js';
 import { ParentNotification } from '../../database/models/ParentNotification.js';
 import { ParentProfile } from '../../database/models/ParentProfile.js';

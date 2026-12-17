@@ -8,11 +8,11 @@ import { AdminSetting } from '../../database/models/AdminSetting.js';
 import { AuditLog } from '../../database/models/AuditLog.js';
 import { Department } from '../../database/models/Department.js';
 import { USER_ROLES, User, type UserRole } from '../../database/models/User.js';
-import { AttendanceRecord } from '../../../dev-student/database/models/AttendanceRecord.js';
-import { CourseOffering } from '../../../dev-student/database/models/CourseOffering.js';
-import { GatepassRequest } from '../../../dev-student/database/models/GatepassRequest.js';
-import { StudentAnnouncement } from '../../../dev-student/database/models/StudentAnnouncement.js';
-import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
+import { AttendanceRecord } from '../../../../shared/database/models/AttendanceRecord.js';
+import { CourseOffering } from '../../../../shared/database/models/CourseOffering.js';
+import { GatepassRequest } from '../../../../shared/database/models/GatepassRequest.js';
+import { StudentAnnouncement } from '../../../../shared/database/models/StudentAnnouncement.js';
+import { StudentProfile } from '../../../../shared/database/models/StudentProfile.js';
 import { GuardianStudentLink } from '../../../shivank-parent/database/models/GuardianStudentLink.js';
 import { ParentNotification } from '../../../shivank-parent/database/models/ParentNotification.js';
 import {
@@ -638,7 +638,7 @@ adminRouter.get('/reports', requireAnyRole(...adminRoles), async (_req, res, nex
         moduleConnections: [
           { module: 'Admin & Identity (shivank-admin)', status: 'connected', note: 'Accounts, departments, HODs, delegation, and audit logs live.' },
           { module: 'Parent Portal (shivank-parent)', status: 'connected', note: 'Verified guardian-student links and parent notifications live.' },
-          { module: 'Student Operations (dev-student)', status: 'connected', note: 'Scoped StudentProfile, CourseOffering, AttendanceRecord, and GatepassRequest summaries connected.' },
+          { module: 'Student Operations (dev-student)', status: 'unavailable', note: 'Shared student schema models active; Student Portal module is decoupled on core_website.' },
           { module: 'Finance Portal (yash-finance)', status: 'unavailable', note: 'College-wide fee collection and reconciliation APIs pending Finance module integration.' },
           { module: 'Examination Portal (nishta-exam)', status: 'unavailable', note: 'College-wide exam schedules and result analytics pending Examination module integration.' },
         ],
