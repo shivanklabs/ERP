@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
@@ -21,7 +21,7 @@ const loginIdLimiter = rateLimit({
   message: { error: 'Too many sign-in attempts. Try again later.' },
 });
 const credentialsSchema = z.object({ loginId: z.string().trim().min(1).max(40), password: z.string().min(1).max(200) });
-const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(12).max(200).regex(/[a-z]/).regex(/[A-Z]/).regex(/[0-9]/) });
+const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(6).max(200) });
 
 authRouter.get('/csrf', (req, res) => {
   if (!req.session.csrfToken) req.session.csrfToken = createCsrfToken();
@@ -79,4 +79,17 @@ authRouter.post('/logout', requireAuthenticated, (req, res) => {
   });
 });
 
-export function generateTemporaryPassword() { return randomBytes(18).toString('base64url'); }
+/**
+ * Purpose: Generate a random 6-character alphanumeric password for new or reset accounts.
+ * Inputs: None.
+ * Outputs: 6-character string from an unambiguous alphanumeric alphabet.
+ * Side Effects: None.
+ */
+export function generateTemporaryPassword() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  let result = '';
+  for (let i = 0; i < 6; i += 1) {
+    result += alphabet[randomInt(alphabet.length)];
+  }
+  return result;
+}

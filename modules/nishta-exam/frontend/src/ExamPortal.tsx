@@ -288,7 +288,7 @@ export default function ExamPortal({
               className="input"
               type="password"
               required
-              minLength={12}
+              minLength={6}
               value={passwordForm.newPassword}
               onChange={(e) => setPasswordForm((p) => ({ ...p, newPassword: e.target.value }))}
             />
@@ -298,7 +298,7 @@ export default function ExamPortal({
               className="input"
               type="password"
               required
-              minLength={12}
+              minLength={6}
               value={passwordForm.confirmPassword}
               onChange={(e) => setPasswordForm((p) => ({ ...p, confirmPassword: e.target.value }))}
             />

@@ -630,8 +630,8 @@ function StudentPasswordChange({
           <input className="input" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
         </FormField>
         <FormField label="New password">
-          <input className="input" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
-          <span className="helper">Use at least 12 characters, including upper- and lower-case letters and a number.</span>
+          <input className="input" type="password" autoComplete="new-password" minLength={6} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+          <span className="helper">Use at least 6 characters.</span>
         </FormField>
         <FormField label="Confirm new password">
           <input className="input" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
