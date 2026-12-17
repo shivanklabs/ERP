@@ -326,7 +326,7 @@ async function runSeed(): Promise<void> {
         bookDocs.push(bookDoc);
       }
 
-      const courseDocs = [];
+      const courseDocs: Array<{ _id: mongoose.Types.ObjectId; courseCode: string; title: string; classId: string }> = [];
       for (const c of deptCfg.courses) {
         for (const cls of deptCfg.classes) {
           const courseDoc = await CourseOffering.findOneAndUpdate(
