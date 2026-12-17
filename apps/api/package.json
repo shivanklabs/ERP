@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node -e \"import('node:fs').then((fs)=>fs.cpSync('../../shared/auth/backend/csrf.js','dist/shared/auth/backend/csrf.js'))\"",
     "start": "node dist/apps/api/src/server.js",
     "bootstrap-admin": "tsx ../../modules/shivank-admin/backend/scripts/bootstrapAdmin.ts",
     "seed:website": "tsx ../../modules/shivank-admin/backend/scripts/seed-website-content.ts",
