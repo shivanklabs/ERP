@@ -8,7 +8,7 @@
     "dev": "node tools/dev-all.mjs",
     "dev:web": "npm run dev --workspace college-erp-web",
     "dev:api": "npm run dev --workspace college-erp-api",
-    "build": "npm run build --workspace college-erp-web && npm run build --workspace college-erp-api",
+    "build": "node tools/ensure-linux-build-deps.mjs && npm run build --workspace college-erp-web && npm run build --workspace college-erp-api",
     "start": "npm run start --workspace college-erp-api",
     "bootstrap-admin": "npm run bootstrap-admin --workspace college-erp-api",
     "seed:website": "npm run seed:website --workspace college-erp-api",
