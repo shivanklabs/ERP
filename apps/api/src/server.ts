@@ -14,6 +14,8 @@ import { libraryRouter } from '../../../modules/saurabh-library/backend/src/rout
 import { registerGuardianLinkVerifier, registerSaurabhLibraryContracts } from '../../../modules/saurabh-library/backend/src/contracts.js';
 import { parentRouter } from '../../../modules/shivank-parent/backend/src/routes.js';
 import { isVerifiedLibraryGuardian } from '../../../modules/shivank-parent/backend/src/services/parentService.js';
+import { examRouter } from '../../../modules/nishta-exam/backend/src/routes.js';
+import { initExamContractProvider } from '../../../modules/nishta-exam/backend/src/examContractProvider.js';
 
 const port = Number(process.env.PORT ?? 3000);
 const mongoUri = process.env.MONGODB_URI;
@@ -39,6 +41,7 @@ app.use(session({
 
 registerSaurabhLibraryContracts();
 registerGuardianLinkVerifier({ isVerifiedGuardian: isVerifiedLibraryGuardian });
+initExamContractProvider();
 
 app.get('/api/health', (_req, res) => res.json({ data: { status: 'ok' } }));
 app.use('/api/auth', authRouter);
@@ -46,6 +49,7 @@ app.use('/api/admin', adminRouter);
 app.use('/api/student', studentRouter);
 app.use('/api/library', libraryRouter);
 app.use('/api/parent', parentRouter);
+app.use('/api/exam', examRouter);
 app.use((_req, res) => res.status(404).json({ error: 'Route not found.' }));
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (error instanceof mongoose.Error.ValidationError) { res.status(400).json({ error: 'The submitted data is invalid.' }); return; }

@@ -23,6 +23,8 @@
     "../../modules/saurabh-library/database/**/*.ts",
     "../../modules/shivank-parent/backend/**/*.ts",
     "../../modules/shivank-parent/database/**/*.ts",
+    "../../modules/nishta-exam/backend/**/*.ts",
+    "../../modules/nishta-exam/database/**/*.ts",
     "../../shared/auth/backend/**/*.ts"
   ]
 }

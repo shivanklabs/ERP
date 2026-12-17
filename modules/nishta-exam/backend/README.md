@@ -1,3 +1,3 @@
 # modules/nishta-exam/backend
 
-Reserved for this part of the integrated College ERP. No application implementation exists yet. Technology choices and module integration conventions are pending team decisions.
+Examination Cell Portal Express router (`/api/exam`), Zod validators, grading/SGPA services, CSV/Excel report export, cross-module `ExamContractProvider` registration, and synthetic seed script (`npm run seed:exam`).

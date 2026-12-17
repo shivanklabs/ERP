@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "workspaces": ["apps/web", "apps/api", "modules/shivank-admin", "modules/shivank-parent", "modules/dev-student", "modules/saurabh-library", "shared/auth"],
+  "workspaces": ["apps/web", "apps/api", "modules/shivank-admin", "modules/shivank-parent", "modules/dev-student", "modules/saurabh-library", "modules/nishta-exam", "shared/auth"],
   "scripts": {
     "dev": "node tools/dev-all.mjs",
     "dev:web": "npm run dev --workspace college-erp-web",
@@ -12,8 +12,10 @@
     "bootstrap-admin": "npm run bootstrap-admin --workspace college-erp-api",
     "seed:student": "npm run seed:student --workspace college-erp-api",
     "seed:parent": "npm run seed:parent --workspace college-erp-api",
+    "seed:exam": "npm run seed:exam --workspace college-erp-api",
     "test:admin": "node --test modules/shivank-admin/backend/test/*.test.mjs",
     "test:admin:http": "npm exec --workspace college-erp-api -- tsx --test test/adminHttp.test.ts",
-    "test:parent": "node --test modules/shivank-parent/backend/test/*.test.mjs"
+    "test:parent": "node --test modules/shivank-parent/backend/test/*.test.mjs",
+    "test:exam": "node --test modules/nishta-exam/backend/test/*.test.mjs"
   }
 }

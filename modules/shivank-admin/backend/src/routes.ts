@@ -26,8 +26,8 @@ import {
 export const adminRouter = Router();
 const adminRoles = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD'];
 const defaults: Record<string, string[]> = {
-  IT_CELL_ADMIN: ['PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR', 'STUDENT', 'PARENT', 'STAFF'],
-  PRINCIPAL: ['DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR', 'STAFF'],
+  IT_CELL_ADMIN: ['PRINCIPAL', 'DEAN', 'HOD', 'EXAM_ADMIN', 'FACULTY', 'CLASS_MENTOR', 'STUDENT', 'PARENT', 'STAFF'],
+  PRINCIPAL: ['DEAN', 'HOD', 'EXAM_ADMIN', 'FACULTY', 'CLASS_MENTOR', 'STAFF'],
   DEAN: ['HOD', 'FACULTY', 'CLASS_MENTOR', 'STAFF'],
   HOD: ['FACULTY', 'CLASS_MENTOR', 'STAFF'],
   CLASS_MENTOR: ['STUDENT'],
@@ -108,7 +108,7 @@ async function audit(actor: Actor, action: string, summary: string, targetId?: s
   await AuditLog.create({ action, actorId: actor.id, actorLabel: actor.loginId, targetId, targetLabel, summary, metadata });
 }
 async function uniqueLoginId(role: UserRole) {
-  const prefix: Record<UserRole, string> = { IT_CELL_ADMIN: 'IT', PRINCIPAL: 'PRI', DEAN: 'DEA', HOD: 'HOD', FACULTY: 'FAC', CLASS_MENTOR: 'MEN', STUDENT: 'STU', PARENT: 'PAR', STAFF: 'STF' };
+  const prefix: Record<UserRole, string> = { IT_CELL_ADMIN: 'IT', PRINCIPAL: 'PRI', DEAN: 'DEA', HOD: 'HOD', EXAM_ADMIN: 'EXA', FACULTY: 'FAC', CLASS_MENTOR: 'MEN', STUDENT: 'STU', PARENT: 'PAR', STAFF: 'STF' };
   for (let attempt = 0; attempt < 8; attempt++) {
     const candidate = `${prefix[role]}-${randomBytes(4).toString('hex').toUpperCase()}`;
     if (!(await User.exists({ loginId: candidate }))) return candidate;
