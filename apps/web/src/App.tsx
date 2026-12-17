@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
+import FinancePortal from '../../../modules/yash-finance/frontend/src/FinancePortal';
 import AdminPortal from '../../../modules/shivank-admin/frontend/src/AdminPortal';
 import StudentPortal from '../../../modules/dev-student/frontend/src/StudentPortal';
 import LibraryPortal from '../../../modules/saurabh-library/frontend/src/LibraryPortal';
 import ParentPortal from '../../../modules/shivank-parent/frontend/src/ParentPortal';
 import type { PortalSwitchOption } from '../../../shared/components/src';
 
-type PortalMode = 'admin' | 'student' | 'library' | 'parent';
+type PortalMode = 'admin' | 'student' | 'library' | 'parent' | 'finance';
 const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR']);
 
 /**
@@ -17,6 +18,7 @@ const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS
 function readExplicitPortal(): PortalMode | null {
   const pathname = window.location.pathname.toLowerCase();
   const hash = window.location.hash.toLowerCase();
+  if (pathname === '/finance' || pathname.startsWith('/finance/')) return 'finance';
   if (pathname === '/student' || pathname.startsWith('/student/') || hash.includes('student')) return 'student';
   if (pathname === '/library' || pathname.startsWith('/library/') || hash.includes('library')) return 'library';
   if (pathname === '/parent' || pathname.startsWith('/parent/') || hash.includes('parent')) return 'parent';
@@ -79,7 +81,9 @@ export default function App() {
    * Side Effects: Updates React state and browser history.
    */
   function switchPortal(next: PortalMode) {
-    if (next === 'student') {
+    if (next === 'finance') {
+      window.history.pushState(null, '', '/finance');
+    } else if (next === 'student') {
       window.history.pushState(null, '', '/student');
     } else if (next === 'library') {
       window.history.pushState(null, '', '/library');
@@ -115,7 +119,13 @@ export default function App() {
     );
   }
 
+  if (roles.includes('IT_CELL_ADMIN') || (portal === 'finance' && roles.includes('STAFF'))) {
+    if (!portalSwitcher.length) portalSwitcher.push({ id: 'library', label: 'Library', onClick: () => switchPortal('library') });
+    portalSwitcher.push({ id: 'finance', label: 'Finance', active: portal === 'finance', onClick: () => switchPortal('finance') });
+  }
   const switcherProp = portalSwitcher.length > 1 ? portalSwitcher : undefined;
+
+  if (portal === 'finance') return <FinancePortal portalSwitcher={switcherProp} />;
 
   if (portal === 'student') {
     return <StudentPortal portalSwitcher={switcherProp} />;

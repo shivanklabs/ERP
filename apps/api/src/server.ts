@@ -15,6 +15,9 @@ import { registerGuardianLinkVerifier, registerSaurabhLibraryContracts } from '.
 import { parentRouter } from '../../../modules/shivank-parent/backend/src/routes.js';
 import { isVerifiedLibraryGuardian } from '../../../modules/shivank-parent/backend/src/services/parentService.js';
 
+import { financeRouter } from '../../../modules/yash-finance/backend/routes.js';
+import { initFinance } from '../../../modules/yash-finance/backend/contracts.js';
+
 const port = Number(process.env.PORT ?? 3000);
 const mongoUri = process.env.MONGODB_URI;
 const sessionSecret = process.env.SESSION_SECRET;
@@ -38,6 +41,7 @@ app.use(session({
 }));
 
 registerSaurabhLibraryContracts();
+initFinance();
 registerGuardianLinkVerifier({ isVerifiedGuardian: isVerifiedLibraryGuardian });
 
 app.get('/api/health', (_req, res) => res.json({ data: { status: 'ok' } }));
@@ -46,6 +50,7 @@ app.use('/api/admin', adminRouter);
 app.use('/api/student', studentRouter);
 app.use('/api/library', libraryRouter);
 app.use('/api/parent', parentRouter);
+app.use('/api/finance', financeRouter);
 app.use((_req, res) => res.status(404).json({ error: 'Route not found.' }));
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (error instanceof mongoose.Error.ValidationError) { res.status(400).json({ error: 'The submitted data is invalid.' }); return; }
