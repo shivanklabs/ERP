@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireAuthenticated } from '../../../../shared/auth/backend/sessionAuth.js';
+import { actorFrom, requireAuthenticated } from '../../../../shared/auth/backend/sessionAuth.js';
 import { AcademicHoliday } from '../../database/models/AcademicHoliday.js';
 import { AssignmentSubmission } from '../../database/models/AssignmentSubmission.js';
 import { AttendanceRecord } from '../../database/models/AttendanceRecord.js';
@@ -92,7 +92,57 @@ const placementApplySchema = z.object({
   coverNote: z.string().trim().max(800).optional(),
 }).strict();
 
-studentRouter.use(requireAuthenticated, requireStudentCsrf, requireStudentAccess);
+studentRouter.use(requireAuthenticated, requireStudentCsrf);
+
+/**
+ * Purpose: List active StudentProfile records for IT_CELL_ADMIN inspection switching on the Student Portal.
+ * Inputs: Optional query parameter q matching studentId, rollNumber, fullName, classId, or departmentCode.
+ * Outputs: JSON { data: { items } } with student summary records, or 403 for non-IT_CELL_ADMIN callers.
+ * Side Effects: Queries StudentProfile collection.
+ */
+studentRouter.get('/admin/inspect-students', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    if (!actor.assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')) {
+      res.status(403).json({ error: 'Only IT Cell Administrators can list students for portal inspection.' });
+      return;
+    }
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const filter: Record<string, unknown> = { status: 'active', deletedAt: null };
+    if (q) {
+      const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.$or = [
+        { studentId: { $regex: escaped, $options: 'i' } },
+        { rollNumber: { $regex: escaped, $options: 'i' } },
+        { fullName: { $regex: escaped, $options: 'i' } },
+        { classId: { $regex: escaped, $options: 'i' } },
+        { departmentCode: { $regex: escaped, $options: 'i' } },
+      ];
+    }
+    const rows = await StudentProfile.find(filter)
+      .sort({ studentId: 1 })
+      .limit(100)
+      .select('studentId rollNumber fullName departmentCode classId program semester')
+      .lean();
+    res.json({
+      data: {
+        items: rows.map((row) => ({
+          studentId: row.studentId,
+          rollNumber: row.rollNumber,
+          fullName: row.fullName,
+          departmentCode: row.departmentCode,
+          classId: row.classId,
+          program: row.program ?? 'B.Tech',
+          semester: row.semester,
+        })),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+studentRouter.use(requireStudentAccess);
 
 function todayWeekdayCode(): (typeof WEEK_DAYS)[number] {
   const dayIndex = new Date().getDay();

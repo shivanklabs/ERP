@@ -356,6 +356,28 @@ export type ComplaintItem = {
   createdAt: string;
 };
 
+export type InspectStudentSummary = {
+  studentId: string;
+  rollNumber: string;
+  fullName: string;
+  departmentCode: string;
+  classId: string;
+  program: string;
+  semester: number;
+};
+
+let activeInspectStudentId = '';
+
+/**
+ * Purpose: Store the currently inspected studentId for IT_CELL_ADMIN Student Portal read requests.
+ * Inputs: studentId string or empty string to clear.
+ * Outputs: None.
+ * Side Effects: Updates module-level activeInspectStudentId appended to Student GET requests.
+ */
+export function setStudentInspectId(studentId: string): void {
+  activeInspectStudentId = studentId.trim().toUpperCase();
+}
+
 export class ApiHttpError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -370,7 +392,19 @@ export async function studentRequest<T>(path: string, csrf: string, init: Reques
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrf) headers.set('X-CSRF-Token', csrf);
 
-  const response = await fetch(`/api${path}`, { ...init, method, headers, credentials: 'include' });
+  let resolvedPath = path;
+  if (
+    activeInspectStudentId &&
+    method === 'GET' &&
+    path.startsWith('/student/') &&
+    !path.startsWith('/student/admin/') &&
+    !/([?&])studentId=/.test(path)
+  ) {
+    const separator = path.includes('?') ? '&' : '?';
+    resolvedPath = `${path}${separator}studentId=${encodeURIComponent(activeInspectStudentId)}`;
+  }
+
+  const response = await fetch(`/api${resolvedPath}`, { ...init, method, headers, credentials: 'include' });
   const body = (await response.json().catch(() => ({}))) as { data?: T; error?: string; message?: string };
   if (!response.ok) {
     throw new ApiHttpError(response.status, body.error || body.message || `Request failed (${response.status})`);
