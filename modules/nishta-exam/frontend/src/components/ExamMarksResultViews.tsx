@@ -73,13 +73,13 @@ export function MarksManagementView({
       ]);
       setExams(examRows);
       setSubjects(subjectRows);
-      if (!selectedExamId && examRows[0]) setSelectedExamId(examRows[0]._id);
-      if (!selectedSubjectId && subjectRows[0]) setSelectedSubjectId(subjectRows[0]._id);
+      setSelectedExamId((prev) => prev || examRows[0]?._id || '');
+      setSelectedSubjectId((prev) => prev || subjectRows[0]?._id || '');
     } catch (err) {
       onAuthError(err);
       onToast(err instanceof Error ? err.message : 'Unable to load exams or subjects.');
     }
-  }, [csrf, selectedExamId, selectedSubjectId, onAuthError, onToast]);
+  }, [csrf, onAuthError, onToast]);
 
   useEffect(() => {
     void loadMeta();
@@ -1037,6 +1037,17 @@ export function NotificationsView({
     }
   }
 
+  async function removeNotice(id: string) {
+    try {
+      await examRequest(`/exam/notifications/${id}`, csrf, { method: 'DELETE' });
+      onToast('Examination notice deleted.');
+      await loadNotices();
+    } catch (err) {
+      onAuthError(err);
+      onToast(err instanceof Error ? err.message : 'Failed to delete notice.');
+    }
+  }
+
   return (
     <div className="view-grid">
       <div className="page-heading">
@@ -1063,9 +1074,20 @@ export function NotificationsView({
               <div key={n._id} className="notice">
                 <div className="notice-mark"><SwissIcon name="bell" size={14} /></div>
                 <div style={{ flex: 1 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                     <div className="notice-title">{n.title}</div>
-                    <span className="exam-badge">{n.category.replace('_', ' ')}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span className="exam-badge">{n.category.replace('_', ' ')}</span>
+                      {context.capabilities.isExamAdmin && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => void removeNotice(n._id)}
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="notice-copy" style={{ fontSize: 11, color: '#4d5d73' }}>{n.message}</div>
                   <div className="activity-time">

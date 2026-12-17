@@ -17,4 +17,6 @@ Transform `modules/nishta-exam` into a complete Examination Cell Management Syst
 
 - `node --test modules/nishta-exam/backend/test/examPolicy.test.mjs`: 4/4 passed.
 - `node --test modules/shivank-admin/backend/test/securityPolicy.test.mjs modules/shivank-parent/backend/test/parentPolicy.test.mjs`: 23/23 passed.
-- `npm run build` / runtime MongoDB checks pending local `npm ci` (installation of `node_modules` from root `package-lock.json`) and `MONGODB_URI` availability.
+- `npm run test:admin:http` (MongoDB-backed): 9/9 passed.
+- `npm run build` (`college-erp-web` `tsc --noEmit && vite build` + `college-erp-api` `tsc -p tsconfig.json`): passed.
+- Live localhost verification (`http://localhost:5173/exam` + `http://127.0.0.1:3000`): verified invalid login handling, `EXA-CELL-001`, `HOD-CSE-001`, `FAC-CSE-001`, `STU24CSE001` logins, all Examination Cell modules (A–J), notification create/delete, and cross-portal switching to `/student` (`ExamContractProvider` live data) and `/library`; fixed stale section state across sign-out/role-switch, `MarksManagementView` `loadMeta` re-fetch loop, and added UI `Delete` button for notices.

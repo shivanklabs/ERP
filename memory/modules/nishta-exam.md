@@ -2,7 +2,7 @@
 
 **Path:** `modules/nishta-exam`  
 **Owner:** Nistha  
-**Status:** Implemented locally; production build verification in progress / pending local MongoDB runtime verification.
+**Status:** Implemented and verified locally against MongoDB (`college_erp`), `npm run build`, unit/HTTP tests, and live localhost browser QA across all roles (`EXAM_ADMIN`, `HOD`, `FACULTY`, `STUDENT`).
 
 ## Implemented Models (`database/models/`)
 

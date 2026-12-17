@@ -181,6 +181,11 @@ export default function ExamPortal({
       setActor(null);
       setContext(null);
       setDashboard(null);
+      setSection('Dashboard');
+      setLoginId('');
+      setPassword('');
+      setLoginError('');
+      setTopSearch('');
       window.dispatchEvent(new Event('campusos:auth-changed'));
     }
   }
@@ -213,6 +218,12 @@ export default function ExamPortal({
     }
     return items;
   }, [context]);
+
+  useEffect(() => {
+    if (navItems.length > 0 && !navItems.some((item) => item.section === section)) {
+      setSection('Dashboard');
+    }
+  }, [navItems, section]);
 
   const roleBadgeLabel = useMemo(() => {
     if (!context) return 'Portal User';
