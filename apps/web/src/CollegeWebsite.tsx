@@ -39,6 +39,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
   const NOTICES_CIRCULARS = content.notices.notices as NoticeItem[];
   const NEWS_EVENTS = content.notices.events;
   const ACADEMIC_TRACKS = content.academics.tracks;
+  const ADMISSIONS_SECTION = content.admissions ?? defaultWebsiteContent.admissions;
   const CAMPUS_GALLERY = content.campus.facilities as CampusFacilityItem[];
   const GALLERY_FILTERS = content.campus.filters as ReadonlyArray<{ id: CampusCategory; label: string }>;
   const ERP_PORTALS = content.portals.entries;
@@ -575,7 +576,44 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
           </div>
         </section>
 
-        {/* Academic Programmes & Admissions 2026-27 */}
+        {/* Admissions Process & Intake Guidelines */}
+        <section id="admissions" className="cw-section" style={sectionStyle('admissions')}>
+          <div className="cw-container">
+            <div className="cw-section-head">
+              <div>
+                <div className="eyebrow">{ADMISSIONS_SECTION.eyebrow}</div>
+                <h2 className="cw-section-title">{ADMISSIONS_SECTION.title}</h2>
+              </div>
+              <button type="button" className="btn btn-primary" onClick={openInquiryModal}>
+                <span>{ADMISSIONS_SECTION.ctaLabel}</span>
+                <SwissIcon name="arrowRight" size={14} />
+              </button>
+            </div>
+
+            <div className="cw-program-grid">
+              {ADMISSIONS_SECTION.steps.map((item) => (
+                <article key={item.id} className="cw-program-card">
+                  <div className="cw-program-top">
+                    <span className="cw-program-level">{item.step}</span>
+                    <span className="cw-tag-pill cw-tag-accent tabular-nums">{item.timeline}</span>
+                  </div>
+                  <h3 className="cw-program-title">{item.title}</h3>
+                  <p className="cw-program-desc">{item.description}</p>
+                  <ul className="cw-program-list">
+                    {item.checklist.map((line) => (
+                      <li key={line}>
+                        <SwissIcon name="check" size={13} />
+                        <span>{line}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Academic Programmes & Departments */}
         <section id="academics" className="cw-section cw-section-surface" style={sectionStyle('academics')}>
           <div className="cw-container">
             <div className="cw-section-head">
@@ -583,9 +621,16 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                 <div className="eyebrow">{content.academics.eyebrow}</div>
                 <h2 className="cw-section-title">{content.academics.title}</h2>
               </div>
-              <button type="button" className="btn btn-primary" onClick={openInquiryModal}>
+              <a
+                href="#erp-portals"
+                className="btn"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleAnchorJump('#erp-portals');
+                }}
+              >
                 <span>{content.academics.admissionCta}</span>
-              </button>
+              </a>
             </div>
 
             <div className="cw-program-grid">

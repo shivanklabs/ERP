@@ -10,6 +10,7 @@ test('defaultWebsiteContent includes all required sections with unique layout ID
     'hero',
     'about',
     'notices',
+    'admissions',
     'academics',
     'campus',
     'portals',
@@ -22,9 +23,9 @@ test('defaultWebsiteContent includes all required sections with unique layout ID
   for (const key of expectedSections) {
     assert.ok(key in defaultWebsiteContent, `Missing defaultWebsiteContent section: ${key}`);
   }
-  assert.equal(defaultWebsiteContent.layout.length, 7);
-  assert.equal(new Set(defaultWebsiteContent.layout.map((entry) => entry.id)).size, 7);
-  assert.equal(new Set(defaultWebsiteContent.layout.map((entry) => entry.order)).size, 7);
+  assert.equal(defaultWebsiteContent.layout.length, 8);
+  assert.equal(new Set(defaultWebsiteContent.layout.map((entry) => entry.id)).size, 8);
+  assert.equal(new Set(defaultWebsiteContent.layout.map((entry) => entry.order)).size, 8);
 });
 
 test('isSafeWebsiteHref allows safe destinations and blocks XSS or insecure URLs', () => {

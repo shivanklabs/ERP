@@ -64,8 +64,17 @@ export type WebsiteTestimonial = {
   initials: string;
 };
 
+export type WebsiteAdmissionStep = {
+  id: string;
+  step: string;
+  title: string;
+  timeline: string;
+  description: string;
+  checklist: string[];
+};
+
 export type WebsiteSectionLayout = {
-  id: 'hero' | 'about' | 'notices' | 'academics' | 'campus' | 'portals' | 'testimonials';
+  id: 'hero' | 'about' | 'notices' | 'admissions' | 'academics' | 'campus' | 'portals' | 'testimonials';
   visible: boolean;
   order: number;
 };
@@ -101,14 +110,13 @@ export const defaultWebsiteContent = {
     ] as WebsiteLink[],
     navigation: [
       { label: 'About Us', href: '#about' },
-      { label: 'Admission', href: '#academics' },
+      { label: 'Admissions', href: '#admissions' },
       { label: 'Academics', href: '#academics' },
-      { label: 'Infrastructure', href: '#infrastructure' },
-      { label: 'Campus Life', href: '#campus-life' },
       { label: 'Notices', href: '#notices' },
-      { label: 'Placement', href: '#testimonials' },
-      { label: 'IQAC & NAAC', href: '#about' },
+      { label: 'Campus & Labs', href: '#infrastructure' },
+      { label: 'Placements', href: '#testimonials' },
       { label: 'ERP Portals', href: '#erp-portals' },
+      { label: 'Contact', href: '#contact' },
     ] as WebsiteLink[],
     announcementTicker: [
       'Admission Open 2026-27 & Ph.D Admission 2026-27',
@@ -299,10 +307,69 @@ export const defaultWebsiteContent = {
       },
     ],
   },
+  admissions: {
+    eyebrow: 'ADMISSIONS 2026–27 • ELIGIBILITY, DATES & PROCESS',
+    title: 'Admission Process & Intake Guidelines',
+    ctaLabel: 'Start Admission Inquiry',
+    steps: [
+      {
+        id: 'step-inquiry',
+        step: 'Step 01',
+        title: 'Online Inquiry & Course Counseling',
+        timeline: 'May – July 2026',
+        description:
+          'Submit your preferred stream and contact details online or visit the Sector 34 Admissions Desk for subject-combination guidance.',
+        checklist: [
+          'Minimum 10+2 pass from recognized board for UG / ITEP tracks',
+          'Graduation degree in relevant discipline for PG programmes',
+          'Admissions Helpline: +91-92500-08494',
+        ],
+      },
+      {
+        id: 'step-merit',
+        step: 'Step 02',
+        title: 'Merit Screening & Document Verification',
+        timeline: 'Merit Rounds',
+        description:
+          'Provisional merit lists are published in the Notices Corner. Shortlisted candidates complete in-person document verification.',
+        checklist: [
+          '10th & 12th marksheets (plus graduation marksheet for PG)',
+          'Transfer / Migration Certificate & Character Certificate',
+          'Passport-size photographs & valid government photo ID',
+        ],
+      },
+      {
+        id: 'step-fee',
+        step: 'Step 03',
+        title: 'Seat Confirmation & Fee Submission',
+        timeline: 'Within 48 Hours of Merit',
+        description:
+          'Confirm admission by submitting the prescribed institutional semester fee and collecting the official fee receipt.',
+        checklist: [
+          'MDU Rohtak university registration & eligibility check',
+          'Scholarship & reserved-category fee concession verification',
+          'Official receipt generated in Finance & Accounts ledger',
+        ],
+      },
+      {
+        id: 'step-erp',
+        step: 'Step 04',
+        title: 'ERP Onboarding & Class Allocation',
+        timeline: 'Session Commencement',
+        description:
+          'Receive your CampusOS ERP credentials, library card activation, class timetable, and Class Mentor assignment.',
+        checklist: [
+          'Student Login ID & temporary password issued',
+          'Department & class section timetable published',
+          'Central Library membership & ID card activation',
+        ],
+      },
+    ] as WebsiteAdmissionStep[],
+  },
   academics: {
-    eyebrow: 'ACADEMIC PROGRAMMES • ADMISSIONS 2026–27',
+    eyebrow: 'ACADEMIC PROGRAMMES • MDU ROHTAK AFFILIATION',
     title: 'Programmes & Research Pathways',
-    admissionCta: 'Request Admission Counseling',
+    admissionCta: 'Explore Department Tracks',
     tracks: [
       {
         id: 'ug-degrees',
@@ -595,10 +662,11 @@ export const defaultWebsiteContent = {
     { id: 'hero', visible: true, order: 1 },
     { id: 'about', visible: true, order: 2 },
     { id: 'notices', visible: true, order: 3 },
-    { id: 'academics', visible: true, order: 4 },
-    { id: 'campus', visible: true, order: 5 },
-    { id: 'portals', visible: true, order: 6 },
-    { id: 'testimonials', visible: true, order: 7 },
+    { id: 'admissions', visible: true, order: 4 },
+    { id: 'academics', visible: true, order: 5 },
+    { id: 'campus', visible: true, order: 6 },
+    { id: 'portals', visible: true, order: 7 },
+    { id: 'testimonials', visible: true, order: 8 },
   ] as WebsiteSectionLayout[],
   copy: {
     utilityNavLabel: 'Institutional shortcuts',

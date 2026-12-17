@@ -37,6 +37,13 @@ const uniqueItems = <T extends { id: string }>(schema: z.ZodType<T>, max = 300) 
       });
     });
 
+const admissionStep = identified({
+  step: shortText,
+  title: shortText,
+  timeline: shortText,
+  description: text,
+  checklist: z.array(shortText).max(12),
+}).strict();
 const link = z.object({ label: shortText, href, external: z.boolean().optional() }).strict();
 const notice = identified({ title: shortText, category: shortText, session: shortText, summary: text }).strict();
 const event = identified({ title: shortText, tag: shortText, dateLabel: shortText, summary: text, image: imageRef.optional() }).strict();
@@ -139,6 +146,14 @@ export const websiteContentSchema = z
           .max(20),
       })
       .strict(),
+    admissions: z
+      .object({
+        eyebrow: shortText,
+        title: shortText,
+        ctaLabel: shortText,
+        steps: uniqueItems(admissionStep, 20),
+      })
+      .strict(),
     academics: z
       .object({
         eyebrow: shortText,
@@ -204,15 +219,15 @@ export const websiteContentSchema = z
       .array(
         z
           .object({
-            id: z.enum(['hero', 'about', 'notices', 'academics', 'campus', 'portals', 'testimonials']),
+            id: z.enum(['hero', 'about', 'notices', 'admissions', 'academics', 'campus', 'portals', 'testimonials']),
             visible: z.boolean(),
             order: z.number().int().min(1).max(100),
           })
           .strict(),
       )
-      .length(7)
+      .length(8)
       .superRefine((items, ctx) => {
-        if (new Set(items.map((item) => item.id)).size !== 7 || new Set(items.map((item) => item.order)).size !== 7) {
+        if (new Set(items.map((item) => item.id)).size !== 8 || new Set(items.map((item) => item.order)).size !== 8) {
           ctx.addIssue({ code: 'custom', message: 'Every website section must have a unique ID and display order.' });
         }
       }),
@@ -226,6 +241,7 @@ export const websiteSectionSchemas = {
   hero: websiteContentSchema.shape.hero,
   about: websiteContentSchema.shape.about,
   notices: websiteContentSchema.shape.notices,
+  admissions: websiteContentSchema.shape.admissions,
   academics: websiteContentSchema.shape.academics,
   campus: websiteContentSchema.shape.campus,
   portals: websiteContentSchema.shape.portals,
