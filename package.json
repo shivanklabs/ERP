@@ -9,7 +9,7 @@
     "dev:web": "npm run dev --workspace college-erp-web",
     "dev:api": "npm run dev --workspace college-erp-api",
     "build": "npm run build --workspace college-erp-web && npm run build --workspace college-erp-api",
-    "start": "node dist/apps/api/src/server.js",
+    "start": "npm run start --workspace college-erp-api",
     "bootstrap-admin": "npm run bootstrap-admin --workspace college-erp-api",
     "seed:website": "npm run seed:website --workspace college-erp-api",
     "seed:student": "npm run seed:student --workspace college-erp-api",

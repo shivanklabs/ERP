@@ -54,6 +54,7 @@ function resolveAllowedOrigins(): string[] {
  */
 function resolveWebDistDir(): string | null {
   const candidates = [
+    path.resolve(__dirname, '../../../../../apps/web/dist'),
     path.resolve(__dirname, '../../../../apps/web/dist'),
     path.resolve(__dirname, '../../../apps/web/dist'),
     path.resolve(process.cwd(), 'apps/web/dist'),
