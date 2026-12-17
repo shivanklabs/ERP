@@ -18,6 +18,7 @@ import {
   type PortalSwitchOption,
   type SwissIconName,
 } from '../../../../shared/components/src';
+import { AdminAcademicsView, AdminAttendanceView, AdminTimetableView } from './AdminAcademicViews';
 import { AdminNotificationsView, AdminReportsView, GatePassesView } from './AdminIntegrationViews';
 import WebsiteContentEditor from './WebsiteContentEditor';
 
@@ -258,7 +259,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
     canUseAdminPortal
       ? (item.section !== 'System settings' && item.section !== 'Website content') ||
         assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')
-      : isClassMentor && ['Users & Roles', 'Students', 'Gate passes', 'Notifications'].includes(item.section),
+      : isClassMentor && ['Users & Roles', 'Students', 'Timetable', 'Attendance', 'Gate passes', 'Notifications'].includes(item.section),
   );
 
   if (!canUseAdminPortal && !isClassMentor) {
@@ -331,6 +332,15 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
         <WebsiteContentEditor csrf={csrf} refresh={() => setDataRefresh((value) => value + 1)} />
       )}
       {section === 'System settings' && <Settings csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
+      {section === 'Academics' && canUseAdminPortal && (
+        <AdminAcademicsView csrf={csrf} query={query} refresh={dataRefresh} canManage={canUseAdminPortal} onChanged={afterChange} />
+      )}
+      {section === 'Timetable' && (
+        <AdminTimetableView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+      )}
+      {section === 'Attendance' && (
+        <AdminAttendanceView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+      )}
       {section === 'Gate passes' && <GatePassesView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />}
       {section === 'Notifications' && <AdminNotificationsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
       {section === 'Reports' && canUseAdminPortal && <AdminReportsView csrf={csrf} refresh={dataRefresh} />}
@@ -342,6 +352,9 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
         section !== 'Audit logs' &&
         section !== 'Website content' &&
         section !== 'System settings' &&
+        (section !== 'Academics' || !canUseAdminPortal) &&
+        section !== 'Timetable' &&
+        section !== 'Attendance' &&
         section !== 'Gate passes' &&
         section !== 'Notifications' &&
         (section !== 'Reports' || !canUseAdminPortal) && <IntegrationView section={section} />}
