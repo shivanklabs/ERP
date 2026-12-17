@@ -264,18 +264,25 @@ async function main() {
   let webProc = null;
   let shuttingDown = false;
 
+  const cleanupProcesses = () => {
+    killProcessTree(webProc);
+    killProcessTree(apiProc);
+    killProcessTree(mongodProc);
+  };
+
   const shutdown = (exitCode = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log('\n[ERP] Shutting down Web, API, and managed DB processes...');
-    killProcessTree(webProc);
-    killProcessTree(apiProc);
-    killProcessTree(mongodProc);
+    cleanupProcesses();
     process.exit(exitCode);
   };
 
   process.on('SIGINT', () => shutdown(0));
   process.on('SIGTERM', () => shutdown(0));
+  process.on('SIGHUP', () => shutdown(0));
+  process.on('SIGBREAK', () => shutdown(0));
+  process.on('exit', cleanupProcesses);
 
   try {
     if (await isTcpOpen('127.0.0.1', port, 400)) {
@@ -318,7 +325,7 @@ async function main() {
       console.log('------------------------------------------------------------');
       console.log(' College Website : http://127.0.0.1:5173/');
       console.log(' Unified ERP     : http://127.0.0.1:5173/erp');
-      console.log(' Direct Portals  : /admin | /student | /library | /parent');
+      console.log(' Direct Portals  : /admin | /student | /library | /exam | /finance');
       console.log(` API Health      : http://127.0.0.1:${port}/api/health`);
       console.log(' Press Ctrl+C to stop cleanly.');
       console.log('============================================================');

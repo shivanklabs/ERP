@@ -922,7 +922,27 @@ function Users({
 
   useEffect(() => {
     setPage(1);
+    setNewRole(section === 'Students' ? 'STUDENT' : 'FACULTY');
   }, [query, role, status, section]);
+
+  const lockedRole = section === 'Students' ? 'STUDENT' : section === 'Faculty' ? 'FACULTY' : null;
+  const effectiveRole = lockedRole ?? newRole;
+
+  /**
+   * Purpose: Reset account creation form fields and open the modal with role scoped to the active directory tab.
+   * Inputs: None.
+   * Outputs: None.
+   * Side Effects: Clears previous form inputs, sets default role for the active tab, and opens the modal.
+   */
+  function openCreateModal() {
+    setDisplayName('');
+    setEmail('');
+    setDepartmentId('');
+    setClassId('');
+    setStudentId('');
+    setNewRole(lockedRole ?? 'FACULTY');
+    setModal(true);
+  }
 
   const roleFilter = section === 'Students' ? 'STUDENT' : section === 'Faculty' ? 'FACULTY' : role;
   const visible = useMemo(
@@ -939,7 +959,7 @@ function Users({
         body: JSON.stringify({
           displayName,
           email: email || undefined,
-          role: newRole,
+          role: effectiveRole,
           departmentId: departmentId || undefined,
           classId: classId || undefined,
           studentId: studentId || undefined,
@@ -1005,9 +1025,9 @@ function Users({
               <SwissIcon name="arrowRight" size={13} />
             </a>
             */}
-            <button type="button" className="btn btn-primary" onClick={() => setModal(true)}>
+            <button type="button" className="btn btn-primary" onClick={openCreateModal}>
               <SwissIcon name="plus" size={14} />
-              Create account
+              {section === 'Students' ? 'Create student' : section === 'Faculty' ? 'Create faculty' : 'Create account'}
             </button>
           </>
         }
@@ -1113,7 +1133,10 @@ function Users({
       </SectionBlock>
 
       {modal && (
-        <DialogModal title="Create account" onClose={() => setModal(false)}>
+        <DialogModal
+          title={section === 'Students' ? 'Create student account' : section === 'Faculty' ? 'Create faculty account' : 'Create account'}
+          onClose={() => setModal(false)}
+        >
           <form onSubmit={create}>
             <div className="form-grid">
               <FormField label="Full name">
@@ -1123,18 +1146,22 @@ function Users({
                 <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} autoComplete="email" />
               </FormField>
               <FormField label="Role">
-                <select className="input" value={newRole} onChange={(e) => setNewRole(e.target.value)}>
-                  {allowedRoles
-                    .filter(
-                      (roleOption) =>
-                        roleOption !== 'IT_CELL_ADMIN' &&
-                        roleOption !== 'PARENT' &&
-                        (roleOption !== 'STUDENT' || mayCreateStudents || assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')),
-                    )
-                    .map((roleOption) => (
-                      <option key={roleOption} value={roleOption}>{roleOption.replaceAll('_', ' ')}</option>
-                    ))}
-                </select>
+                {lockedRole ? (
+                  <input className="input" readOnly value={lockedRole} aria-label="Role" />
+                ) : (
+                  <select className="input" value={newRole} onChange={(e) => setNewRole(e.target.value)}>
+                    {allowedRoles
+                      .filter(
+                        (roleOption) =>
+                          roleOption !== 'IT_CELL_ADMIN' &&
+                          roleOption !== 'PARENT' &&
+                          (roleOption !== 'STUDENT' || mayCreateStudents || assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')),
+                      )
+                      .map((roleOption) => (
+                        <option key={roleOption} value={roleOption}>{roleOption.replaceAll('_', ' ')}</option>
+                      ))}
+                  </select>
+                )}
               </FormField>
               <FormField label="Department">
                 <select className="input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
@@ -1144,12 +1171,12 @@ function Users({
                   ))}
                 </select>
               </FormField>
-              {newRole === 'STUDENT' && (
+              {effectiveRole === 'STUDENT' && (
                 <FormField label="Student ID">
                   <input className="input" value={studentId} onChange={(e) => setStudentId(e.target.value)} required maxLength={80} />
                 </FormField>
               )}
-              {(newRole === 'CLASS_MENTOR' || newRole === 'STUDENT') && (
+              {(effectiveRole === 'CLASS_MENTOR' || effectiveRole === 'STUDENT') && (
                 <FormField label="Assigned class ID">
                   <input className="input" value={classId} onChange={(e) => setClassId(e.target.value)} required maxLength={80} />
                 </FormField>
