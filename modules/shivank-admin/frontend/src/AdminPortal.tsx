@@ -18,6 +18,7 @@ import {
   type PortalSwitchOption,
   type SwissIconName,
 } from '../../../../shared/components/src';
+import { AdminAcademicsView, AdminAttendanceView, AdminTimetableView } from './AdminAcademicViews';
 import { AdminNotificationsView, AdminReportsView, GatePassesView } from './AdminIntegrationViews';
 import WebsiteContentEditor from './WebsiteContentEditor';
 
@@ -258,7 +259,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
     canUseAdminPortal
       ? (item.section !== 'System settings' && item.section !== 'Website content') ||
         assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')
-      : isClassMentor && ['Users & Roles', 'Students', 'Gate passes', 'Notifications'].includes(item.section),
+      : isClassMentor && ['Users & Roles', 'Students', 'Timetable', 'Attendance', 'Gate passes', 'Notifications'].includes(item.section),
   );
 
   if (!canUseAdminPortal && !isClassMentor) {
@@ -331,6 +332,15 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
         <WebsiteContentEditor csrf={csrf} refresh={() => setDataRefresh((value) => value + 1)} />
       )}
       {section === 'System settings' && <Settings csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
+      {section === 'Academics' && canUseAdminPortal && (
+        <AdminAcademicsView csrf={csrf} query={query} refresh={dataRefresh} canManage={canUseAdminPortal} onChanged={afterChange} />
+      )}
+      {section === 'Timetable' && (
+        <AdminTimetableView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+      )}
+      {section === 'Attendance' && (
+        <AdminAttendanceView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+      )}
       {section === 'Gate passes' && <GatePassesView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />}
       {section === 'Notifications' && <AdminNotificationsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
       {section === 'Reports' && canUseAdminPortal && <AdminReportsView csrf={csrf} refresh={dataRefresh} />}
@@ -342,6 +352,9 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
         section !== 'Audit logs' &&
         section !== 'Website content' &&
         section !== 'System settings' &&
+        (section !== 'Academics' || !canUseAdminPortal) &&
+        section !== 'Timetable' &&
+        section !== 'Attendance' &&
         section !== 'Gate passes' &&
         section !== 'Notifications' &&
         (section !== 'Reports' || !canUseAdminPortal) && <IntegrationView section={section} />}
@@ -1045,6 +1058,28 @@ function StudentDetailFields({
 }
 
 /**
+ * Purpose: Compute the creatable account roles shown in the Create Account modal for the active management tab.
+ * Inputs: allowedRoles list, active Section, mayCreateStudents flag, and isItCellAdmin flag.
+ * Outputs: Filtered array of assignable role strings (excluding IT_CELL_ADMIN, PARENT, and STUDENT on Faculty tab).
+ * Side Effects: None.
+ */
+function creatableRolesForSection(
+  allowedRoles: readonly string[],
+  section: Section,
+  mayCreateStudents: boolean,
+  isItCellAdmin: boolean,
+): string[] {
+  return allowedRoles.filter((roleOption) => {
+    if (roleOption === 'IT_CELL_ADMIN' || roleOption === 'PARENT') return false;
+    if (roleOption === 'STUDENT') {
+      if (section === 'Faculty') return false;
+      return mayCreateStudents || isItCellAdmin;
+    }
+    return true;
+  });
+}
+
+/**
  * Purpose: Provision, search, filter, deactivate, and reset passwords for scoped institutional user accounts.
  * Inputs: CSRF token, search query, refresh counter, active section, current user, and onChanged callback.
  * Outputs: Users directory JSX element.
@@ -1131,7 +1166,7 @@ function Users({
     setPage(1);
   }, [query, role, status]);
 
-  const lockedRole = section === 'Students' ? 'STUDENT' : section === 'Faculty' ? 'FACULTY' : null;
+  const lockedRole = section === 'Students' ? 'STUDENT' : null;
   const effectiveRole = lockedRole ?? newRole;
 
   /**
@@ -1505,16 +1540,14 @@ function Users({
                   <input className="input" readOnly value={lockedRole} aria-label="Role" />
                 ) : (
                   <select className="input" value={newRole} onChange={(e) => setNewRole(e.target.value)}>
-                    {allowedRoles
-                      .filter(
-                        (roleOption) =>
-                          roleOption !== 'IT_CELL_ADMIN' &&
-                          roleOption !== 'PARENT' &&
-                          (roleOption !== 'STUDENT' || mayCreateStudents || assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')),
-                      )
-                      .map((roleOption) => (
-                        <option key={roleOption} value={roleOption}>{roleOption.replaceAll('_', ' ')}</option>
-                      ))}
+                    {creatableRolesForSection(
+                      allowedRoles,
+                      section,
+                      mayCreateStudents,
+                      assignments.some((entry) => entry.role === 'IT_CELL_ADMIN'),
+                    ).map((roleOption) => (
+                      <option key={roleOption} value={roleOption}>{roleOption.replaceAll('_', ' ')}</option>
+                    ))}
                   </select>
                 )}
               </FormField>

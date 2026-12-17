@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { actorFrom, deleteUserSessions, requireAnyRole, requireAuthenticated, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { AdminSetting } from '../../database/models/AdminSetting.js';
+import { academicAdminRouter } from './academicAdminRoutes.js';
 import { websiteAdminRouter } from './websiteAdminRoutes.js';
 import { AuditLog } from '../../database/models/AuditLog.js';
 import { Department } from '../../database/models/Department.js';
@@ -106,6 +107,7 @@ adminRouter.use((req, res, next) => {
   next();
 });
 adminRouter.use('/website', websiteAdminRouter);
+adminRouter.use(academicAdminRouter);
 
 function inRole(actor: Actor, ...roles: string[]) { return actor.assignments.some((entry) => roles.includes(entry.role)); }
 function departmentScopes(actor: Actor) { return actor.assignments.filter((entry) => ['DEAN', 'HOD'].includes(entry.role) && entry.departmentId).map((entry) => entry.departmentId!); }
