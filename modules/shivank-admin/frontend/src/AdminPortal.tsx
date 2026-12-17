@@ -922,8 +922,13 @@ function Users({
 
   useEffect(() => {
     setPage(1);
+    setRole('');
     setNewRole(section === 'Students' ? 'STUDENT' : 'FACULTY');
-  }, [query, role, status, section]);
+  }, [section]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query, role, status]);
 
   const lockedRole = section === 'Students' ? 'STUDENT' : section === 'Faculty' ? 'FACULTY' : null;
   const effectiveRole = lockedRole ?? newRole;
@@ -1044,12 +1049,14 @@ function Users({
         <FilterToolbar
           left={
             <>
-              <select className="input select-input" value={role} onChange={(e) => setRole(e.target.value)} aria-label="Filter by role">
-                <option value="">All roles</option>
-                {allowedRoles.map((item) => (
-                  <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>
-                ))}
-              </select>
+              {section === 'Users & Roles' && (
+                <select className="input select-input" value={role} onChange={(e) => setRole(e.target.value)} aria-label="Filter by role">
+                  <option value="">All roles</option>
+                  {allowedRoles.map((item) => (
+                    <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>
+                  ))}
+                </select>
+              )}
               <select className="input select-input" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status">
                 <option value="">All statuses</option>
                 <option value="active">Active</option>
