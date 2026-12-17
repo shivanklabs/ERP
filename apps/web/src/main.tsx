@@ -108,6 +108,10 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
       const token = await fetchJson<{ token: string }>('/auth/csrf', '');
       setCsrf(token.token);
       const actor = await fetchJson<PortalActor>('/auth/me', token.token);
+      if (window.location.pathname.split('/')[1] === 'finance') {
+        setDelegateToAdmin(true);
+        return;
+      }
       if (isStudentOnly(actor) && !actor.mustChangePassword) {
         onRoute('/student/dashboard');
         return;
@@ -198,6 +202,7 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
         <a href="/student" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/student</a>,{' '}
         <a href="/library" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/library</a>,{' '}
         <a href="/parent" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/parent</a>,{' '}
+        <a href="/finance" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/finance</a>,{' '}
         <a href="/admin" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/admin</a>.
       </div>
       {onBackToWebsite && (
@@ -241,7 +246,7 @@ function PortalRouter() {
   if (isAdminPath(pathname) || isStudentPath(pathname) || isLibraryPath(pathname) || isParentPath(pathname) || window.location.hash) {
     return <App />;
   }
-  if (isErpGatewayPath(pathname)) {
+  if (pathname === '/finance' || pathname.startsWith('/finance/') || isErpGatewayPath(pathname)) {
     return <RootGateway onRoute={navigate} onBackToWebsite={() => navigate('/')} />;
   }
   return <CollegeWebsite onNavigate={navigate} />;

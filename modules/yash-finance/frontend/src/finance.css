@@ -1,0 +1,15 @@
+.finance-desk { display: grid; gap: 20px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.finance-desk .section-block { min-width: 0; }
+.finance-desk .modal { max-height: 90vh; overflow: auto; overflow-wrap: anywhere; }
+.finance-desk .field { min-width: 0; }
+.finance-desk .toolbar .input { width: auto; max-width: 100%; }
+.finance-desk .finance-form { display: grid; gap: 16px; }
+.finance-desk .finance-total { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 14px 0; border-block: 1px solid var(--border-grid); }
+.finance-desk .amount { text-align: right; font-variant-numeric: tabular-nums; }
+.finance-desk .receipt { border-bottom: 1px solid var(--border-grid); padding: 12px 0; }
+@media print {
+  body:has(.finance-desk .modal) * { visibility: hidden; }
+  .finance-desk .modal, .finance-desk .modal * { visibility: visible !important; }
+  .finance-desk .modal { position: fixed; inset: 0; width: 100%; max-height: none; box-shadow: none; border: none; }
+  .finance-desk .modal button, .finance-desk .modal form { display: none; }
+}

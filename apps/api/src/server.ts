@@ -17,6 +17,9 @@ import { isVerifiedLibraryGuardian } from '../../../modules/shivank-parent/backe
 import { examRouter } from '../../../modules/nishta-exam/backend/src/routes.js';
 import { initExamContractProvider } from '../../../modules/nishta-exam/backend/src/examContractProvider.js';
 
+import { financeRouter } from '../../../modules/yash-finance/backend/routes.js';
+import { initFinance } from '../../../modules/yash-finance/backend/contracts.js';
+
 const port = Number(process.env.PORT ?? 3000);
 const mongoUri = process.env.MONGODB_URI;
 const sessionSecret = process.env.SESSION_SECRET;
@@ -40,6 +43,7 @@ app.use(session({
 }));
 
 registerSaurabhLibraryContracts();
+initFinance();
 registerGuardianLinkVerifier({ isVerifiedGuardian: isVerifiedLibraryGuardian });
 initExamContractProvider();
 
@@ -50,6 +54,7 @@ app.use('/api/student', studentRouter);
 app.use('/api/library', libraryRouter);
 app.use('/api/parent', parentRouter);
 app.use('/api/exam', examRouter);
+app.use('/api/finance', financeRouter);
 app.use((_req, res) => res.status(404).json({ error: 'Route not found.' }));
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (error instanceof mongoose.Error.ValidationError) { res.status(400).json({ error: 'The submitted data is invalid.' }); return; }
