@@ -26,14 +26,25 @@ function isLibraryPath(pathname: string): boolean {
   return pathname === '/library' || pathname.startsWith('/library/');
 }
 
+// Temporarily hidden from frontend:
+// /**
+//  * Purpose: Determine whether the current browser pathname targets the Parent Portal.
+//  * Inputs: Browser pathname string.
+//  * Outputs: Boolean true for /parent or /parent/*.
+//  * Side Effects: None.
+//  */
+// function isParentPath(pathname: string): boolean {
+//   return pathname === '/parent' || pathname.startsWith('/parent/');
+// }
+
 /**
- * Purpose: Determine whether the current browser pathname targets the Parent Portal.
+ * Purpose: Determine whether the current browser pathname targets the Examination Cell Portal.
  * Inputs: Browser pathname string.
- * Outputs: Boolean true for /parent or /parent/*.
+ * Outputs: Boolean true for /exam or /exam/*.
  * Side Effects: None.
  */
-function isParentPath(pathname: string): boolean {
-  return pathname === '/parent' || pathname.startsWith('/parent/');
+function isExamPath(pathname: string): boolean {
+  return pathname === '/exam' || pathname.startsWith('/exam/');
 }
 
 /**
@@ -52,28 +63,48 @@ function isStudentOnly(actor: PortalActor): boolean {
   return roles.includes('STUDENT') && Boolean(actor.studentId) && !hasAdminOrMentor;
 }
 
+// Temporarily hidden from frontend:
+// /**
+//  * Purpose: Determine whether an authenticated actor should route automatically to the Parent Portal.
+//  * Inputs: Hydrated PortalActor from /api/auth/me.
+//  * Outputs: Boolean true when user holds PARENT role without administrative, mentor, or student roles.
+//  * Side Effects: None.
+//  */
+// function isParentOnly(actor: PortalActor): boolean {
+//   const roles = actor.assignments.map((entry) => entry.role);
+//   const hasAdminOrMentor = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(role));
+//   return roles.includes('PARENT') && !hasAdminOrMentor && !roles.includes('STUDENT');
+// }
+
 /**
- * Purpose: Determine whether an authenticated actor should route automatically to the Parent Portal.
+ * Purpose: Determine whether an authenticated actor should route automatically to the Examination Cell Portal.
  * Inputs: Hydrated PortalActor from /api/auth/me.
- * Outputs: Boolean true when user holds PARENT role without administrative, mentor, or student roles.
+ * Outputs: Boolean true when user holds EXAM_ADMIN or FACULTY without administrative, mentor, student, or parent roles.
  * Side Effects: None.
  */
-function isParentOnly(actor: PortalActor): boolean {
+function isExamOnly(actor: PortalActor): boolean {
   const roles = actor.assignments.map((entry) => entry.role);
   const hasAdminOrMentor = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(role));
-  return roles.includes('PARENT') && !hasAdminOrMentor && !roles.includes('STUDENT');
+  return !hasAdminOrMentor && !roles.includes('STUDENT') && !roles.includes('PARENT') && roles.some((role) => ['EXAM_ADMIN', 'FACULTY'].includes(role));
 }
 
 /**
- * Purpose: Determine whether an authenticated non-admin faculty or staff user should route automatically to the Library Portal.
+ * Purpose: Determine whether an authenticated non-admin staff user should route automatically to the Library Portal.
  * Inputs: Hydrated PortalActor from /api/auth/me.
- * Outputs: Boolean true when user holds FACULTY or STAFF without admin, mentor, student, or parent roles.
+ * Outputs: Boolean true when user holds STAFF without admin, mentor, student, parent, exam, or faculty roles.
  * Side Effects: None.
  */
 function isLibraryOnly(actor: PortalActor): boolean {
   const roles = actor.assignments.map((entry) => entry.role);
   const hasAdminOrMentor = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(role));
-  return !hasAdminOrMentor && !roles.includes('STUDENT') && !roles.includes('PARENT') && roles.some((role) => ['FACULTY', 'STAFF'].includes(role));
+  return (
+    !hasAdminOrMentor &&
+    !roles.includes('STUDENT') &&
+    !roles.includes('PARENT') &&
+    !roles.includes('EXAM_ADMIN') &&
+    !roles.includes('FACULTY') &&
+    roles.includes('STAFF')
+  );
 }
 
 async function fetchJson<T>(path: string, csrf: string, init: RequestInit = {}): Promise<T> {
@@ -116,8 +147,13 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
         onRoute('/student/dashboard');
         return;
       }
-      if (isParentOnly(actor) && !actor.mustChangePassword) {
-        onRoute('/parent/overview');
+      // Temporarily hidden from frontend:
+      // if (isParentOnly(actor) && !actor.mustChangePassword) {
+      //   onRoute('/parent/overview');
+      //   return;
+      // }
+      if (isExamOnly(actor) && !actor.mustChangePassword) {
+        onRoute('/exam');
         return;
       }
       if (isLibraryOnly(actor) && !actor.mustChangePassword) {
@@ -201,7 +237,8 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
         Direct portals:{' '}
         <a href="/student" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/student</a>,{' '}
         <a href="/library" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/library</a>,{' '}
-        <a href="/parent" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/parent</a>,{' '}
+        {/* Temporarily hidden from frontend: <a href="/parent" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/parent</a>,{' '} */}
+        <a href="/exam" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/exam</a>,{' '}
         <a href="/finance" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/finance</a>,{' '}
         <a href="/admin" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/admin</a>.
       </div>
@@ -243,7 +280,7 @@ function PortalRouter() {
     window.scrollTo({ top: 0 });
   }, []);
 
-  if (isAdminPath(pathname) || isStudentPath(pathname) || isLibraryPath(pathname) || isParentPath(pathname) || window.location.hash) {
+  if (isAdminPath(pathname) || isStudentPath(pathname) || isLibraryPath(pathname) || /* isParentPath(pathname) || */ isExamPath(pathname) || window.location.hash) {
     return <App />;
   }
   if (pathname === '/finance' || pathname.startsWith('/finance/') || isErpGatewayPath(pathname)) {

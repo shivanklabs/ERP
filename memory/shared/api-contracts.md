@@ -31,3 +31,8 @@ All routes require an authenticated active account. Any non-GET/HEAD/OPTIONS req
 - `GET /settings/delegation` → `{ data: { delegationRules } }`; `PUT` with `{ delegationRules }` → `{ data: { delegationRules } }`; IT Cell only, configuration can narrow documented maximum grants.
 
 The `limit` query parameter is an integer from 1 to 100; `page` is an integer from 1 to 10,000. Cross-module administrative summary contracts are not implemented until owning portals expose APIs. Local MongoDB/API startup, bootstrap duplicate protection, health, login, dashboard, web loading/proxy, and the Department partial unique index were verified on 2026-12-13; comprehensive mutation/authorization flows and automated tests remain unverified.
+
+### Public website CMS
+- `GET /api/public/website-content` → `{ data: WebsiteContent }`; published content is MongoDB-backed. `POST /api/public/admission-inquiries` accepts `{ name, phone, programme, company? }` and returns `{ data: { submitted: true } }`; limited to five submissions per IP per 15 minutes and validates programme against published options. `GET /api/public/website-media/:id` streams only approved stored image types.
+- `/api/admin/website` is `IT_CELL_ADMIN`-only and inherits admin authentication/CSRF: `GET /content`, `PUT /content/:section` with `{ value }`, inquiry list/status/archive, and media list/upload/archive. Success responses use `{ data }`; errors use `{ error }`.
+- Pure CMS policy/default tests pass (`npm run test:admin`); MongoDB runtime seed, media round-trip, and inquiry persistence remain pending execution with installed workspace dependencies.

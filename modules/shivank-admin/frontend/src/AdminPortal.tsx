@@ -19,6 +19,7 @@ import {
   type SwissIconName,
 } from '../../../../shared/components/src';
 import { AdminNotificationsView, AdminReportsView, GatePassesView } from './AdminIntegrationViews';
+import WebsiteContentEditor from './WebsiteContentEditor';
 
 type Assignment = { role: string; departmentId?: string; classId?: string };
 type CurrentUser = { id: string; displayName: string; loginId: string; assignments: Assignment[]; mustChangePassword: boolean };
@@ -53,6 +54,7 @@ type Section =
   | 'Gate passes'
   | 'Notifications'
   | 'Reports'
+  | 'Website content'
   | 'System settings'
   | 'Audit logs';
 type ApiEnvelope<T> = { data: T; error?: string; message?: string };
@@ -71,6 +73,7 @@ const menu: { section: Section; icon: SwissIconName; group: 'overview' | 'manage
   { section: 'Gate passes', icon: 'gatepass', group: 'operations' },
   { section: 'Notifications', icon: 'bell', group: 'operations' },
   { section: 'Reports', icon: 'report', group: 'operations' },
+  { section: 'Website content', icon: 'settings', group: 'system' },
   { section: 'System settings', icon: 'settings', group: 'system' },
   { section: 'Audit logs', icon: 'audit', group: 'system' },
 ];
@@ -253,7 +256,8 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
   const isClassMentor = assignments.some((entry) => entry.role === 'CLASS_MENTOR');
   const visibleMenu = menu.filter((item) =>
     canUseAdminPortal
-      ? item.section !== 'System settings' || assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')
+      ? (item.section !== 'System settings' && item.section !== 'Website content') ||
+        assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')
       : isClassMentor && ['Users & Roles', 'Students', 'Gate passes', 'Notifications'].includes(item.section),
   );
 
@@ -323,6 +327,9 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
         <Users csrf={csrf} query={query} refresh={dataRefresh} section={section} user={user} onChanged={afterChange} />
       )}
       {section === 'Audit logs' && <AuditLogs csrf={csrf} query={query} refresh={dataRefresh} />}
+      {section === 'Website content' && assignments.some((entry) => entry.role === 'IT_CELL_ADMIN') && (
+        <WebsiteContentEditor csrf={csrf} refresh={() => setDataRefresh((value) => value + 1)} />
+      )}
       {section === 'System settings' && <Settings csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
       {section === 'Gate passes' && <GatePassesView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />}
       {section === 'Notifications' && <AdminNotificationsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
@@ -333,6 +340,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
         section !== 'Students' &&
         section !== 'Faculty' &&
         section !== 'Audit logs' &&
+        section !== 'Website content' &&
         section !== 'System settings' &&
         section !== 'Gate passes' &&
         section !== 'Notifications' &&
@@ -991,10 +999,12 @@ function Users({
         }
         actions={
           <>
+            {/* Temporarily hidden from frontend:
             <a className="btn" href="/parent">
               Guardian links
               <SwissIcon name="arrowRight" size={13} />
             </a>
+            */}
             <button type="button" className="btn btn-primary" onClick={() => setModal(true)}>
               <SwissIcon name="plus" size={14} />
               Create account

@@ -10,6 +10,7 @@
     "dev:api": "npm run dev --workspace college-erp-api",
     "build": "npm run build --workspace college-erp-web && npm run build --workspace college-erp-api",
     "bootstrap-admin": "npm run bootstrap-admin --workspace college-erp-api",
+    "seed:website": "npm run seed:website --workspace college-erp-api",
     "seed:student": "npm run seed:student --workspace college-erp-api",
     "seed:parent": "npm run seed:parent --workspace college-erp-api",
     "seed:exam": "npm run seed:exam --workspace college-erp-api",
