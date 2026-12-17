@@ -288,16 +288,6 @@ adminRouter.get('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (
 });
 
 /**
- * Purpose: Escape regex metacharacters before running an exact case-insensitive Student ID query on User records.
- * Inputs: Raw string value.
- * Outputs: Regex-safe string.
- * Side Effects: None.
- */
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
  * Purpose: Provision a user account (and canonical StudentProfile when creating a STUDENT with a department).
  * Inputs: HTTP request containing userSchema fields and optional studentDetails.
  * Outputs: HTTP 201 JSON with generated loginId and one-time temporary password.
