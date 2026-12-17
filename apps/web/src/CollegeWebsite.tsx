@@ -105,6 +105,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
    * Side Effects: Updates heroIndex state.
    */
   function stepHeroSlide(delta: number) {
+    if (HERO_SLIDES.length === 0) return;
     setHeroIndex((prev) => (prev + delta + HERO_SLIDES.length) % HERO_SLIDES.length);
   }
 
@@ -163,6 +164,11 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
    * Side Effects: Clears previous submission confirmation/error and opens the modal.
    */
   function openInquiryModal() {
+    if (inquirySubmitted) {
+      setInquiryName('');
+      setInquiryPhone('');
+      setInquiryProgram(content.inquiry.programOptions[0] ?? defaultWebsiteContent.inquiry.programOptions[0]);
+    }
     setInquirySubmitted(false);
     setInquiryError('');
     setInquiryOpen(true);
