@@ -271,9 +271,12 @@ export default function LibraryPortal({
   );
   const activeDept = managedDepartments.find((dept) => dept._id === activeDeptId) ?? managedDepartments[0] ?? null;
   const activeFacultyDept = facultyDepartments.find((dept) => dept._id === activeDeptId) ?? facultyDepartments[0] ?? null;
-  const topRole = context.capabilities.isLibrarian
-    ? 'FACULTY LIBRARIAN'
-    : (user.assignments[0]?.role?.replaceAll('_', ' ') ?? 'MEMBER');
+  const isItCellAdmin = user.assignments.some((entry) => entry.role === 'IT_CELL_ADMIN');
+  const topRole = isItCellAdmin
+    ? 'IT CELL ADMIN'
+    : context.capabilities.isLibrarian
+      ? 'FACULTY LIBRARIAN'
+      : (user.assignments[0]?.role?.replaceAll('_', ' ') ?? 'MEMBER');
 
   const navGroups: NavGroupSpec[] = [
     {

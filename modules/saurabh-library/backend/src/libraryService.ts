@@ -186,15 +186,18 @@ async function assertCanAppointLibrarian(actor: Actor, departmentId: string): Pr
  * Side Effects: Queries Department and DepartmentLibrarian collections.
  */
 export async function assertDepartmentLibrarian(actor: Actor, departmentId: string): Promise<void> {
+  const activeDept = await Department.exists({ _id: departmentId, status: 'active', deletedAt: null });
+  if (!activeDept) {
+    throw new LibraryError(404, 'Active department not found.');
+  }
+  if (hasRole(actor, 'IT_CELL_ADMIN')) {
+    return;
+  }
   const isDepartmentFaculty = actor.assignments.some(
     (entry) => entry.role === 'FACULTY' && entry.departmentId === departmentId,
   );
   if (!isDepartmentFaculty) {
     throw new LibraryError(403, 'Only the appointed Faculty Librarian of this department may manage its library.');
-  }
-  const activeDept = await Department.exists({ _id: departmentId, status: 'active', deletedAt: null });
-  if (!activeDept) {
-    throw new LibraryError(404, 'Active department not found.');
   }
   const assigned = await DepartmentLibrarian.exists({
     departmentId,
@@ -208,7 +211,7 @@ export async function assertDepartmentLibrarian(actor: Actor, departmentId: stri
 }
 
 /**
- * Purpose: Verify that the actor is either the appointed Faculty Librarian or an active FACULTY teacher in departmentId.
+ * Purpose: Verify that the actor is an IT Cell Admin, appointed Faculty Librarian, or active FACULTY teacher in departmentId.
  * Inputs: actor authenticated user, departmentId target department ObjectId string.
  * Outputs: Access mode ('librarian' | 'faculty'); throws LibraryError(403/404) otherwise.
  * Side Effects: Queries Department and DepartmentLibrarian collections.
@@ -217,15 +220,18 @@ export async function assertDepartmentResourcePublisher(
   actor: Actor,
   departmentId: string,
 ): Promise<'librarian' | 'faculty'> {
+  const activeDept = await Department.exists({ _id: departmentId, status: 'active', deletedAt: null });
+  if (!activeDept) {
+    throw new LibraryError(404, 'Active department not found.');
+  }
+  if (hasRole(actor, 'IT_CELL_ADMIN')) {
+    return 'librarian';
+  }
   const isDepartmentFaculty = actor.assignments.some(
     (entry) => entry.role === 'FACULTY' && entry.departmentId === departmentId,
   );
   if (!isDepartmentFaculty) {
     throw new LibraryError(403, 'Only department faculty or the appointed department librarian may manage resources here.');
-  }
-  const activeDept = await Department.exists({ _id: departmentId, status: 'active', deletedAt: null });
-  if (!activeDept) {
-    throw new LibraryError(404, 'Active department not found.');
   }
   const isLibrarian = await DepartmentLibrarian.exists({
     departmentId,
@@ -325,14 +331,16 @@ export async function getLibraryContext(actor: Actor) {
     DepartmentLibrarian.find({ status: 'active', deletedAt: null }).select('departmentId userId updatedAt').lean(),
   ]);
 
+  const isItCellAdmin = hasRole(actor, 'IT_CELL_ADMIN');
   const userMap = await loadUserMap(activeAssignments.map((entry) => entry.userId));
   const allDepartmentIds = departments.map((dept) => String(dept._id));
   const appointableDepartmentIds = resolveAppointableDepartments(actor, allDepartmentIds);
 
-  const managedDepartmentIds = activeAssignments
+  const assignedManagedIds = activeAssignments
     .filter((entry) => String(entry.userId) === actor.id && facultyDepartmentIds.includes(String(entry.departmentId)))
     .map((entry) => String(entry.departmentId))
     .filter((id) => allDepartmentIds.includes(id));
+  const managedDepartmentIds = isItCellAdmin ? allDepartmentIds : assignedManagedIds;
 
   const librarians = departments.map((dept) => {
     const deptId = String(dept._id);
@@ -353,7 +361,9 @@ export async function getLibraryContext(actor: Actor) {
     };
   });
 
-  const activeFacultyDepts = [...new Set(facultyDepartmentIds)].filter((id) => allDepartmentIds.includes(id));
+  const activeFacultyDepts = isItCellAdmin
+    ? allDepartmentIds
+    : [...new Set(facultyDepartmentIds)].filter((id) => allDepartmentIds.includes(id));
 
   return {
     policy: {
@@ -1129,10 +1139,13 @@ export async function softDeleteDepartmentBook(actor: Actor, bookId: string, rea
  * Side Effects: Queries DepartmentLibrarian, User, and Department collections.
  */
 export async function lookupEligibleBorrowers(actor: Actor, q: string) {
-  const isAnyLibrarian = await DepartmentLibrarian.exists({ userId: actor.id, status: 'active', deletedAt: null });
-  const hasFacultyRole = hasRole(actor, 'FACULTY');
-  if (!isAnyLibrarian || !hasFacultyRole) {
-    throw new LibraryError(403, 'Only an appointed Department Librarian can look up borrowers.');
+  const isItCellAdmin = hasRole(actor, 'IT_CELL_ADMIN');
+  if (!isItCellAdmin) {
+    const isAnyLibrarian = await DepartmentLibrarian.exists({ userId: actor.id, status: 'active', deletedAt: null });
+    const hasFacultyRole = hasRole(actor, 'FACULTY');
+    if (!isAnyLibrarian || !hasFacultyRole) {
+      throw new LibraryError(403, 'Only an appointed Department Librarian can look up borrowers.');
+    }
   }
 
   const safeQuery = escapeRegex(q);
