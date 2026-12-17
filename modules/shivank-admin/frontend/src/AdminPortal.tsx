@@ -1045,6 +1045,28 @@ function StudentDetailFields({
 }
 
 /**
+ * Purpose: Compute the creatable account roles shown in the Create Account modal for the active management tab.
+ * Inputs: allowedRoles list, active Section, mayCreateStudents flag, and isItCellAdmin flag.
+ * Outputs: Filtered array of assignable role strings (excluding IT_CELL_ADMIN, PARENT, and STUDENT on Faculty tab).
+ * Side Effects: None.
+ */
+function creatableRolesForSection(
+  allowedRoles: readonly string[],
+  section: Section,
+  mayCreateStudents: boolean,
+  isItCellAdmin: boolean,
+): string[] {
+  return allowedRoles.filter((roleOption) => {
+    if (roleOption === 'IT_CELL_ADMIN' || roleOption === 'PARENT') return false;
+    if (roleOption === 'STUDENT') {
+      if (section === 'Faculty') return false;
+      return mayCreateStudents || isItCellAdmin;
+    }
+    return true;
+  });
+}
+
+/**
  * Purpose: Provision, search, filter, deactivate, and reset passwords for scoped institutional user accounts.
  * Inputs: CSRF token, search query, refresh counter, active section, current user, and onChanged callback.
  * Outputs: Users directory JSX element.
@@ -1131,7 +1153,7 @@ function Users({
     setPage(1);
   }, [query, role, status]);
 
-  const lockedRole = section === 'Students' ? 'STUDENT' : section === 'Faculty' ? 'FACULTY' : null;
+  const lockedRole = section === 'Students' ? 'STUDENT' : null;
   const effectiveRole = lockedRole ?? newRole;
 
   /**
@@ -1505,16 +1527,14 @@ function Users({
                   <input className="input" readOnly value={lockedRole} aria-label="Role" />
                 ) : (
                   <select className="input" value={newRole} onChange={(e) => setNewRole(e.target.value)}>
-                    {allowedRoles
-                      .filter(
-                        (roleOption) =>
-                          roleOption !== 'IT_CELL_ADMIN' &&
-                          roleOption !== 'PARENT' &&
-                          (roleOption !== 'STUDENT' || mayCreateStudents || assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')),
-                      )
-                      .map((roleOption) => (
-                        <option key={roleOption} value={roleOption}>{roleOption.replaceAll('_', ' ')}</option>
-                      ))}
+                    {creatableRolesForSection(
+                      allowedRoles,
+                      section,
+                      mayCreateStudents,
+                      assignments.some((entry) => entry.role === 'IT_CELL_ADMIN'),
+                    ).map((roleOption) => (
+                      <option key={roleOption} value={roleOption}>{roleOption.replaceAll('_', ' ')}</option>
+                    ))}
                   </select>
                 )}
               </FormField>
