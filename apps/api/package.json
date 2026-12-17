@@ -9,6 +9,7 @@
     "start": "node dist/apps/api/src/server.js",
     "bootstrap-admin": "tsx ../../modules/shivank-admin/backend/scripts/bootstrapAdmin.ts",
     "seed:website": "tsx ../../modules/shivank-admin/backend/scripts/seed-website-content.ts",
+    "seed:50-students": "tsx ../../modules/shivank-admin/backend/scripts/seed-50-students.ts",
     "seed:student": "tsx ../../modules/dev-student/backend/scripts/seed-dev-student.ts",
     "seed:parent": "tsx ../../modules/shivank-parent/backend/scripts/seed-shivank-parent.ts",
     "seed:exam": "tsx ../../modules/nishta-exam/backend/scripts/seed-exam.ts"
