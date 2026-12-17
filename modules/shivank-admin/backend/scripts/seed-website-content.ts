@@ -1,10 +1,14 @@
-import dotenv from 'dotenv';
+import { existsSync } from 'node:fs';
+import { loadEnvFile } from 'node:process';
 import mongoose from 'mongoose';
 import { defaultWebsiteContent } from '../../shared/websiteContent.js';
 import { WebsiteContentModel } from '../../database/models/WebsiteContent.js';
 
-dotenv.config();
-dotenv.config({ path: '../../.env' });
+for (const candidate of ['../../.env', 'apps/api/.env', '.env']) {
+  if (!process.env.MONGODB_URI && existsSync(candidate)) {
+    loadEnvFile(candidate);
+  }
+}
 
 /**
  * Purpose: Idempotently insert the initial public college website content document into MongoDB if absent.

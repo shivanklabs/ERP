@@ -3,12 +3,13 @@ dotenv.config();
 dotenv.config({ path: '../../.env' });
 import cors from 'cors';
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import session from 'express-session';
 import MongoStore from 'connect-mongo';
 import helmet from 'helmet';
 import mongoose from 'mongoose';
 import { authRouter } from './routes/auth.js';
-import { websitePublicRouter } from '../../../modules/shivank-admin/backend/src/websitePublicRoutes.js';
+import { createWebsitePublicRouter } from '../../../modules/shivank-admin/backend/src/websitePublicRoutes.js';
 import { adminRouter } from '../../../modules/shivank-admin/backend/src/routes.js';
 import { studentRouter } from '../../../modules/dev-student/backend/src/routes.js';
 import { libraryRouter } from '../../../modules/saurabh-library/backend/src/routes.js';
@@ -48,9 +49,17 @@ initFinance();
 registerGuardianLinkVerifier({ isVerifiedGuardian: isVerifiedLibraryGuardian });
 initExamContractProvider();
 
+const publicInquiryLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many inquiry submissions. Try again later.' },
+});
+
 app.get('/api/health', (_req, res) => res.json({ data: { status: 'ok' } }));
 app.use('/api/auth', authRouter);
-app.use('/api/public', websitePublicRouter);
+app.use('/api/public', createWebsitePublicRouter(publicInquiryLimiter));
 app.use('/api/admin', adminRouter);
 app.use('/api/student', studentRouter);
 app.use('/api/library', libraryRouter);
