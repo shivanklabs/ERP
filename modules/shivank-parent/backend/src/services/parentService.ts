@@ -4,20 +4,20 @@ import mongoose from 'mongoose';
 import type { Actor } from '../../../../../shared/auth/backend/sessionAuth.js';
 import { AuditLog } from '../../../../shivank-admin/database/models/AuditLog.js';
 import { User } from '../../../../shivank-admin/database/models/User.js';
-import { AcademicHoliday } from '../../../../../shared/database/models/AcademicHoliday.js';
-import { AssignmentSubmission } from '../../../../../shared/database/models/AssignmentSubmission.js';
-import { AttendanceRecord } from '../../../../../shared/database/models/AttendanceRecord.js';
-import { CourseOffering } from '../../../../../shared/database/models/CourseOffering.js';
-import { StudentAnnouncement } from '../../../../../shared/database/models/StudentAnnouncement.js';
-import { StudentAssignment } from '../../../../../shared/database/models/StudentAssignment.js';
-import { StudentEnrollment } from '../../../../../shared/database/models/StudentEnrollment.js';
-import { StudentProfile } from '../../../../../shared/database/models/StudentProfile.js';
-import { TimetableSlot, WEEK_DAYS } from '../../../../../shared/database/models/TimetableSlot.js';
+import { AcademicHoliday } from '../../../../dev-student/database/models/AcademicHoliday.js';
+import { AssignmentSubmission } from '../../../../dev-student/database/models/AssignmentSubmission.js';
+import { AttendanceRecord } from '../../../../dev-student/database/models/AttendanceRecord.js';
+import { CourseOffering } from '../../../../dev-student/database/models/CourseOffering.js';
+import { StudentAnnouncement } from '../../../../dev-student/database/models/StudentAnnouncement.js';
+import { StudentAssignment } from '../../../../dev-student/database/models/StudentAssignment.js';
+import { StudentEnrollment } from '../../../../dev-student/database/models/StudentEnrollment.js';
+import { StudentProfile } from '../../../../dev-student/database/models/StudentProfile.js';
+import { TimetableSlot, WEEK_DAYS } from '../../../../dev-student/database/models/TimetableSlot.js';
 import {
   fetchStudentExamContract,
   fetchStudentFeeContract,
   fetchStudentLibraryContract,
-} from '../../../../../shared/contracts/crossModuleContracts.js';
+} from '../../../../dev-student/backend/src/contracts/crossModuleContracts.js';
 import {
   GuardianInquiry,
   type GuardianInquiryCategory,

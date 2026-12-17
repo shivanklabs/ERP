@@ -371,11 +371,25 @@ export const TESTIMONIALS: ReadonlyArray<TestimonialItem> = [
 
 export const ERP_PORTALS: ReadonlyArray<PortalEntryItem> = [
   {
+    id: 'student',
+    title: 'Student Portal',
+    roleLabel: 'STUDENTS',
+    href: '/student',
+    description: 'View attendance, class timetable, course offerings, exam schedules, library clearance, and fee status.',
+  },
+  {
     id: 'parent',
     title: 'Parent Portal',
     roleLabel: 'GUARDIANS',
     href: '/parent',
     description: 'Verified read-only access to ward attendance, published results, library summary, and official notices.',
+  },
+  {
+    id: 'library',
+    title: 'Library Portal',
+    roleLabel: 'LIBRARIANS & READERS',
+    href: '/library',
+    description: 'Search department catalogs, reserve books, manage issue/return circulation, and track No-Dues clearance.',
   },
   {
     id: 'admin',

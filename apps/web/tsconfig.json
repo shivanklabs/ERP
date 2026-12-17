@@ -19,6 +19,8 @@
     "src",
     "../../shared/components/src",
     "../../modules/shivank-admin/frontend/src",
+    "../../modules/dev-student/frontend/src",
+    "../../modules/saurabh-library/frontend/src",
     "../../modules/shivank-parent/frontend/src"
   ]
 }

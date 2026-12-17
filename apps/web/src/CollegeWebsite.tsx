@@ -70,7 +70,7 @@ const GALLERY_FILTERS: ReadonlyArray<{ id: CampusCategory; label: string }> = [
 
 /**
  * Purpose: Render the public-facing DPG Degree College (Gurugram) institutional website using the Swiss Academic Design System.
- * Inputs: onNavigate callback for client-side navigation to /erp, /parent, and /admin.
+ * Inputs: onNavigate callback for client-side navigation to /erp, /student, /parent, /library, and /admin.
  * Outputs: Full responsive institutional website JSX with interactive campus showcase, notice filter, and ERP portal gateway.
  * Side Effects: Triggers onNavigate on ERP portal clicks; manages local UI modal, filter, and slide states.
  */
@@ -264,11 +264,14 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
               ))}
             </nav>
             <div className="cw-nav-portals">
+              <button type="button" className="cw-portal-chip" onClick={() => onNavigate('/student')}>
+                Student ERP
+              </button>
               <button type="button" className="cw-portal-chip" onClick={() => onNavigate('/parent')}>
                 Parent ERP
               </button>
-              <button type="button" className="cw-portal-chip" onClick={() => onNavigate('/admin')}>
-                Admin ERP
+              <button type="button" className="cw-portal-chip" onClick={() => onNavigate('/library')}>
+                Library
               </button>
             </div>
           </div>

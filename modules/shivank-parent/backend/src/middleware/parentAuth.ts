@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { actorFrom } from '../../../../../shared/auth/backend/sessionAuth.js';
-import { StudentProfile } from '../../../../../shared/database/models/StudentProfile.js';
+import { StudentProfile } from '../../../../dev-student/database/models/StudentProfile.js';
 import { GuardianStudentLink, type GuardianRelationship } from '../../../database/models/GuardianStudentLink.js';
 import { ParentProfile } from '../../../database/models/ParentProfile.js';
 import {
