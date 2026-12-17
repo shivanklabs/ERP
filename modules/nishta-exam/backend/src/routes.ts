@@ -1,5 +1,5 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { actorFrom, csrfMatches, requireAuthenticated } from '../../../../shared/auth/backend/sessionAuth.js';
+import { actorFrom, csrfMatches, requireAnyRole, requireAuthenticated } from '../../../../shared/auth/backend/sessionAuth.js';
 import * as coreService from './examCoreService.js';
 import { ExamError } from './examHelpers.js';
 import * as marksResultService from './examMarksResultService.js';
@@ -25,6 +25,10 @@ import {
 } from './validators.js';
 
 export const examRouter = Router();
+
+const EXAM_ADMIN_ROLES = ['EXAM_ADMIN', 'IT_CELL_ADMIN', 'PRINCIPAL'] as const;
+const ADMIN_OR_HOD_ROLES = ['EXAM_ADMIN', 'IT_CELL_ADMIN', 'PRINCIPAL', 'HOD'] as const;
+const MARKS_WRITER_ROLES = ['EXAM_ADMIN', 'IT_CELL_ADMIN', 'PRINCIPAL', 'FACULTY', 'CLASS_MENTOR'] as const;
 
 function requirePasswordChanged(_req: Request, res: Response, next: NextFunction) {
   const actor = actorFrom(res);
@@ -77,7 +81,7 @@ examRouter.get('/semesters', async (_req, res, next) => {
   }
 });
 
-examRouter.post('/semesters', async (req, res, next) => {
+examRouter.post('/semesters', requireAnyRole(...EXAM_ADMIN_ROLES), async (req, res, next) => {
   try {
     const input = semesterCreateSchema.parse(req.body);
     res.status(201).json({ data: await coreService.createSemester(actorFrom(res), input) });
@@ -97,7 +101,7 @@ examRouter.get('/subjects', async (req, res, next) => {
   }
 });
 
-examRouter.post('/subjects', async (req, res, next) => {
+examRouter.post('/subjects', requireAnyRole(...EXAM_ADMIN_ROLES), async (req, res, next) => {
   try {
     const input = subjectCreateSchema.parse(req.body);
     res.status(201).json({ data: await coreService.createSubject(actorFrom(res), input) });
@@ -107,7 +111,7 @@ examRouter.post('/subjects', async (req, res, next) => {
 });
 
 // Faculty Examiners
-examRouter.get('/faculty', async (req, res, next) => {
+examRouter.get('/faculty', requireAnyRole(...ADMIN_OR_HOD_ROLES), async (req, res, next) => {
   try {
     const departmentId = typeof req.query.departmentId === 'string' && req.query.departmentId ? objectIdSchema.parse(req.query.departmentId) : undefined;
     res.json({ data: await coreService.listFacultyDirectory(actorFrom(res), departmentId) });
@@ -125,7 +129,7 @@ examRouter.get('/faculty-assignments', async (req, res, next) => {
   }
 });
 
-examRouter.post('/faculty-assignments', async (req, res, next) => {
+examRouter.post('/faculty-assignments', requireAnyRole(...ADMIN_OR_HOD_ROLES), async (req, res, next) => {
   try {
     const input = facultyAssignmentSchema.parse(req.body);
     res.status(201).json({ data: await coreService.assignFacultySubject(actorFrom(res), input) });
@@ -134,7 +138,7 @@ examRouter.post('/faculty-assignments', async (req, res, next) => {
   }
 });
 
-examRouter.delete('/faculty-assignments/:id', async (req, res, next) => {
+examRouter.delete('/faculty-assignments/:id', requireAnyRole(...ADMIN_OR_HOD_ROLES), async (req, res, next) => {
   try {
     const id = objectIdSchema.parse(req.params.id);
     res.json({ data: await coreService.removeFacultyAssignment(actorFrom(res), id) });
@@ -156,7 +160,7 @@ examRouter.get('/examinations', async (req, res, next) => {
   }
 });
 
-examRouter.post('/examinations', async (req, res, next) => {
+examRouter.post('/examinations', requireAnyRole(...EXAM_ADMIN_ROLES), async (req, res, next) => {
   try {
     const input = examCreateSchema.parse(req.body);
     res.status(201).json({ data: await coreService.createExamination(actorFrom(res), input) });
@@ -165,7 +169,7 @@ examRouter.post('/examinations', async (req, res, next) => {
   }
 });
 
-examRouter.patch('/examinations/:id', async (req, res, next) => {
+examRouter.patch('/examinations/:id', requireAnyRole(...EXAM_ADMIN_ROLES), async (req, res, next) => {
   try {
     const id = objectIdSchema.parse(req.params.id);
     const input = examUpdateSchema.parse(req.body);
@@ -175,7 +179,7 @@ examRouter.patch('/examinations/:id', async (req, res, next) => {
   }
 });
 
-examRouter.post('/examinations/:id/cancel', async (req, res, next) => {
+examRouter.post('/examinations/:id/cancel', requireAnyRole(...EXAM_ADMIN_ROLES), async (req, res, next) => {
   try {
     const id = objectIdSchema.parse(req.params.id);
     const input = examCancelSchema.parse(req.body);
@@ -186,7 +190,7 @@ examRouter.post('/examinations/:id/cancel', async (req, res, next) => {
 });
 
 // Student Exam Registrations & Eligibility
-examRouter.get('/students/candidates', async (req, res, next) => {
+examRouter.get('/students/candidates', requireAnyRole(...ADMIN_OR_HOD_ROLES), async (req, res, next) => {
   try {
     const departmentId = typeof req.query.departmentId === 'string' && req.query.departmentId ? objectIdSchema.parse(req.query.departmentId) : undefined;
     const semester = req.query.semester ? Number(req.query.semester) : undefined;
@@ -208,7 +212,7 @@ examRouter.get('/registrations', async (req, res, next) => {
   }
 });
 
-examRouter.post('/registrations', async (req, res, next) => {
+examRouter.post('/registrations', requireAnyRole(...EXAM_ADMIN_ROLES), async (req, res, next) => {
   try {
     const input = registerStudentsSchema.parse(req.body);
     res.status(201).json({ data: await coreService.registerStudentsForExam(actorFrom(res), input) });
@@ -217,7 +221,7 @@ examRouter.post('/registrations', async (req, res, next) => {
   }
 });
 
-examRouter.patch('/registrations/:id', async (req, res, next) => {
+examRouter.patch('/registrations/:id', requireAnyRole(...EXAM_ADMIN_ROLES), async (req, res, next) => {
   try {
     const id = objectIdSchema.parse(req.params.id);
     const input = registrationUpdateSchema.parse(req.body);
@@ -237,7 +241,7 @@ examRouter.get('/timetables', async (req, res, next) => {
   }
 });
 
-examRouter.post('/timetables', async (req, res, next) => {
+examRouter.post('/timetables', requireAnyRole(...EXAM_ADMIN_ROLES), async (req, res, next) => {
   try {
     const input = timetableUpsertSchema.parse(req.body);
     res.status(201).json({ data: await coreService.upsertTimetableSlot(actorFrom(res), input) });
@@ -246,7 +250,7 @@ examRouter.post('/timetables', async (req, res, next) => {
   }
 });
 
-examRouter.delete('/timetables/:id', async (req, res, next) => {
+examRouter.delete('/timetables/:id', requireAnyRole(...EXAM_ADMIN_ROLES), async (req, res, next) => {
   try {
     const id = objectIdSchema.parse(req.params.id);
     res.json({ data: await coreService.deleteTimetableSlot(actorFrom(res), id) });
@@ -255,7 +259,7 @@ examRouter.delete('/timetables/:id', async (req, res, next) => {
   }
 });
 
-examRouter.post('/timetables/:examinationId/publish', async (req, res, next) => {
+examRouter.post('/timetables/:examinationId/publish', requireAnyRole(...EXAM_ADMIN_ROLES), async (req, res, next) => {
   try {
     const examinationId = objectIdSchema.parse(req.params.examinationId);
     res.json({ data: await coreService.publishTimetable(actorFrom(res), examinationId) });
@@ -274,7 +278,7 @@ examRouter.get('/admit-cards', async (req, res, next) => {
   }
 });
 
-examRouter.post('/admit-cards/generate', async (req, res, next) => {
+examRouter.post('/admit-cards/generate', requireAnyRole(...EXAM_ADMIN_ROLES), async (req, res, next) => {
   try {
     const input = generateAdmitCardsSchema.parse(req.body);
     res.status(201).json({ data: await coreService.generateAdmitCards(actorFrom(res), input) });
@@ -283,7 +287,7 @@ examRouter.post('/admit-cards/generate', async (req, res, next) => {
   }
 });
 
-examRouter.post('/admit-cards/:id/revoke', async (req, res, next) => {
+examRouter.post('/admit-cards/:id/revoke', requireAnyRole(...EXAM_ADMIN_ROLES), async (req, res, next) => {
   try {
     const id = objectIdSchema.parse(req.params.id);
     const input = revokeAdmitCardSchema.parse(req.body);
@@ -306,7 +310,7 @@ examRouter.get('/marks', async (req, res, next) => {
   }
 });
 
-examRouter.post('/marks/batch', async (req, res, next) => {
+examRouter.post('/marks/batch', requireAnyRole(...MARKS_WRITER_ROLES), async (req, res, next) => {
   try {
     const input = marksBatchSchema.parse(req.body);
     res.json({ data: await marksResultService.upsertMarksBatch(actorFrom(res), input) });
@@ -315,7 +319,7 @@ examRouter.post('/marks/batch', async (req, res, next) => {
   }
 });
 
-examRouter.post('/marks/hod-review', async (req, res, next) => {
+examRouter.post('/marks/hod-review', requireAnyRole(...ADMIN_OR_HOD_ROLES), async (req, res, next) => {
   try {
     const input = hodReviewMarksSchema.parse(req.body);
     res.json({ data: await marksResultService.hodReviewMarks(actorFrom(res), input) });
@@ -337,7 +341,7 @@ examRouter.get('/results', async (req, res, next) => {
   }
 });
 
-examRouter.post('/results/compute', async (req, res, next) => {
+examRouter.post('/results/compute', requireAnyRole(...EXAM_ADMIN_ROLES), async (req, res, next) => {
   try {
     const input = computeResultsSchema.parse(req.body);
     res.json({ data: await marksResultService.computeResultsForExam(actorFrom(res), input) });
@@ -346,7 +350,7 @@ examRouter.post('/results/compute', async (req, res, next) => {
   }
 });
 
-examRouter.post('/results/:examinationId/publish', async (req, res, next) => {
+examRouter.post('/results/:examinationId/publish', requireAnyRole(...EXAM_ADMIN_ROLES), async (req, res, next) => {
   try {
     const examinationId = objectIdSchema.parse(req.params.examinationId);
     res.json({ data: await marksResultService.publishResults(actorFrom(res), examinationId) });
@@ -366,7 +370,7 @@ examRouter.get('/revaluations', async (req, res, next) => {
   }
 });
 
-examRouter.post('/revaluations', async (req, res, next) => {
+examRouter.post('/revaluations', requireAnyRole('STUDENT'), async (req, res, next) => {
   try {
     const input = revaluationCreateSchema.parse(req.body);
     res.status(201).json({ data: await marksResultService.submitRevaluationRequest(actorFrom(res), input) });
@@ -375,7 +379,7 @@ examRouter.post('/revaluations', async (req, res, next) => {
   }
 });
 
-examRouter.patch('/revaluations/:id', async (req, res, next) => {
+examRouter.patch('/revaluations/:id', requireAnyRole(...EXAM_ADMIN_ROLES), async (req, res, next) => {
   try {
     const id = objectIdSchema.parse(req.params.id);
     const input = revaluationReviewSchema.parse(req.body);
@@ -394,7 +398,7 @@ examRouter.get('/notifications', async (_req, res, next) => {
   }
 });
 
-examRouter.post('/notifications', async (req, res, next) => {
+examRouter.post('/notifications', requireAnyRole(...ADMIN_OR_HOD_ROLES), async (req, res, next) => {
   try {
     const input = notificationCreateSchema.parse(req.body);
     res.status(201).json({ data: await marksResultService.createNotification(actorFrom(res), input) });
@@ -403,7 +407,7 @@ examRouter.post('/notifications', async (req, res, next) => {
   }
 });
 
-examRouter.delete('/notifications/:id', async (req, res, next) => {
+examRouter.delete('/notifications/:id', requireAnyRole(...EXAM_ADMIN_ROLES), async (req, res, next) => {
   try {
     const id = objectIdSchema.parse(req.params.id);
     res.json({ data: await marksResultService.deleteNotification(actorFrom(res), id) });
@@ -413,7 +417,7 @@ examRouter.delete('/notifications/:id', async (req, res, next) => {
 });
 
 // Analytics & Exports
-examRouter.get('/analytics', async (req, res, next) => {
+examRouter.get('/analytics', requireAnyRole(...ADMIN_OR_HOD_ROLES), async (req, res, next) => {
   try {
     const examinationId = typeof req.query.examinationId === 'string' && req.query.examinationId ? objectIdSchema.parse(req.query.examinationId) : undefined;
     const departmentId = typeof req.query.departmentId === 'string' && req.query.departmentId ? objectIdSchema.parse(req.query.departmentId) : undefined;
@@ -424,7 +428,7 @@ examRouter.get('/analytics', async (req, res, next) => {
   }
 });
 
-examRouter.get('/reports/export', async (req, res, next) => {
+examRouter.get('/reports/export', requireAnyRole(...ADMIN_OR_HOD_ROLES), async (req, res, next) => {
   try {
     const examinationId = typeof req.query.examinationId === 'string' && req.query.examinationId ? objectIdSchema.parse(req.query.examinationId) : undefined;
     const departmentId = typeof req.query.departmentId === 'string' && req.query.departmentId ? objectIdSchema.parse(req.query.departmentId) : undefined;

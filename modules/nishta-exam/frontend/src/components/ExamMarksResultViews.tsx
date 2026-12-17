@@ -396,7 +396,6 @@ export function ResultsView({
       ]);
       setExams(examRows);
       setResults(resultRows);
-      if (!selectedExamId && examRows[0]) setSelectedExamId(examRows[0]._id);
     } catch (err) {
       onAuthError(err);
       onToast(err instanceof Error ? err.message : 'Unable to load examination results.');

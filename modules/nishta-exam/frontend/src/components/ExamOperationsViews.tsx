@@ -1068,7 +1068,6 @@ export function StudentRecordsView({
         examRequest<ExamRegistrationItem[]>(`/exam/registrations?${params.toString()}`, csrf),
       ]);
       setExams(examRows);
-      if (!selectedExamId && examRows[0]) setSelectedExamId(examRows[0]._id);
       setRegistrations(regRows);
     } catch (err) {
       onAuthError(err);
@@ -1298,7 +1297,6 @@ export function TimetableView({
       ]);
       setExams(examRows);
       setSlots(slotRows);
-      if (!selectedExamId && examRows[0]) setSelectedExamId(examRows[0]._id);
     } catch (err) {
       onAuthError(err);
       onToast(err instanceof Error ? err.message : 'Unable to load examination timetable.');
@@ -1604,7 +1602,6 @@ export function AdmitCardsView({
       ]);
       setExams(examRows);
       setCards(cardRows);
-      if (!selectedExamId && examRows[0]) setSelectedExamId(examRows[0]._id);
     } catch (err) {
       onAuthError(err);
       onToast(err instanceof Error ? err.message : 'Unable to load admit cards.');

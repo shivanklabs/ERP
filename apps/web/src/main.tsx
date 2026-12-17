@@ -36,6 +36,10 @@ function isParentPath(pathname: string): boolean {
   return pathname === '/parent' || pathname.startsWith('/parent/');
 }
 
+function isExamPath(pathname: string): boolean {
+  return pathname === '/exam' || pathname.startsWith('/exam/');
+}
+
 /**
  * Purpose: Determine whether the current browser pathname targets the unified ERP sign-in gateway.
  * Inputs: Browser pathname string.
@@ -120,6 +124,10 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
         onRoute('/library');
         return;
       }
+      if (actor.assignments.some((a) => a.role === 'EXAM_ADMIN') && !actor.mustChangePassword) {
+        onRoute('/exam');
+        return;
+      }
       setDelegateToAdmin(true);
     } catch {
       setDelegateToAdmin(false);
@@ -196,6 +204,7 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
       <div className="helper">
         Direct portals:{' '}
         <a href="/student" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/student</a>,{' '}
+        <a href="/exam" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/exam</a>,{' '}
         <a href="/library" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/library</a>,{' '}
         <a href="/parent" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/parent</a>,{' '}
         <a href="/admin" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/admin</a>.
@@ -238,7 +247,7 @@ function PortalRouter() {
     window.scrollTo({ top: 0 });
   }, []);
 
-  if (isAdminPath(pathname) || isStudentPath(pathname) || isLibraryPath(pathname) || isParentPath(pathname) || window.location.hash) {
+  if (isAdminPath(pathname) || isStudentPath(pathname) || isLibraryPath(pathname) || isParentPath(pathname) || isExamPath(pathname) || window.location.hash) {
     return <App />;
   }
   if (isErpGatewayPath(pathname)) {
