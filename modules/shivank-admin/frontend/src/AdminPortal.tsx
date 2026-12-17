@@ -999,10 +999,12 @@ function Users({
         }
         actions={
           <>
+            {/* Temporarily hidden from frontend:
             <a className="btn" href="/parent">
               Guardian links
               <SwissIcon name="arrowRight" size={13} />
             </a>
+            */}
             <button type="button" className="btn btn-primary" onClick={() => setModal(true)}>
               <SwissIcon name="plus" size={14} />
               Create account

@@ -123,7 +123,8 @@ export const defaultWebsiteContent = {
     ] as WebsiteBadge[],
     portalShortcuts: [
       { label: 'Student ERP', href: '/student' },
-      { label: 'Parent ERP', href: '/parent' },
+      // Temporarily hidden from frontend:
+      // { label: 'Parent ERP', href: '/parent' },
       { label: 'Library', href: '/library' },
       { label: 'Exam Cell', href: '/exam' },
       { label: 'Finance', href: '/finance' },
@@ -469,13 +470,14 @@ export const defaultWebsiteContent = {
         href: '/student',
         description: 'View attendance, class timetable, course offerings, exam schedules, library clearance, and fee status.',
       },
-      {
-        id: 'parent',
-        title: 'Parent Portal',
-        roleLabel: 'GUARDIANS',
-        href: '/parent',
-        description: 'Verified read-only access to ward attendance, published results, library summary, and official notices.',
-      },
+      // Temporarily hidden from frontend:
+      // {
+      //   id: 'parent',
+      //   title: 'Parent Portal',
+      //   roleLabel: 'GUARDIANS',
+      //   href: '/parent',
+      //   description: 'Verified read-only access to ward attendance, published results, library summary, and official notices.',
+      // },
       {
         id: 'library',
         title: 'Library Portal',
