@@ -9,10 +9,24 @@ const assignmentSchema = new Schema({
   permissions: { type: [String], default: [] },
 }, { _id: false });
 
+const staffDetailsSchema = new Schema({
+  employeeCode: { type: String, trim: true, uppercase: true, maxlength: 40, default: '' },
+  designation: { type: String, trim: true, maxlength: 100, default: '' },
+  qualification: { type: String, trim: true, maxlength: 160, default: '' },
+  specialization: { type: String, trim: true, maxlength: 160, default: '' },
+  experienceYears: { type: Number, min: 0, max: 60, default: 0 },
+  joiningDate: { type: String, trim: true, maxlength: 20, default: '' },
+  phone: { type: String, trim: true, maxlength: 30, default: '' },
+  alternateEmail: { type: String, trim: true, lowercase: true, maxlength: 254, default: '' },
+  currentAddress: { type: String, trim: true, maxlength: 300, default: '' },
+}, { _id: false });
+
 const userSchema = new Schema({
   loginId: { type: String, required: true, unique: true, trim: true, uppercase: true, maxlength: 40 },
   displayName: { type: String, required: true, trim: true, maxlength: 120 },
   email: { type: String, trim: true, lowercase: true, maxlength: 254, sparse: true },
+  avatarUrl: { type: String, trim: true, maxlength: 280000, default: '' },
+  staffDetails: { type: staffDetailsSchema, default: () => ({}) },
   passwordHash: { type: String, required: true, select: false },
   assignments: { type: [assignmentSchema], default: [] },
   status: { type: String, enum: ['active', 'inactive'], default: 'active', index: true },

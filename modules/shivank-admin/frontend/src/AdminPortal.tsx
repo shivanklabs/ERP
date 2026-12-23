@@ -23,6 +23,13 @@ import { AdminNotificationsView, AdminReportsView, GatePassesView } from './Admi
 import { ActiveSessionsView, PortalControlsPanel, SystemHealthView } from './SuperAdminViews';
 import { ErrorLogsView, EscalationsQueueView, RecoveryVaultView } from './IncidentRecoveryViews';
 import { FacultyPolicySettings } from './FacultyPolicySettings';
+import {
+  EMPTY_STAFF_DETAILS,
+  FacultyReplacementDesk,
+  PhotoPickerField,
+  StaffDetailFields,
+  type StaffDetailFormValues,
+} from './AdminRoleDetailsAndReplacements';
 import WebsiteContentEditor from './WebsiteContentEditor';
 
 type Assignment = { role: string; departmentId?: string; classId?: string };
@@ -41,7 +48,7 @@ type DashboardData = {
   notifications: Notice[];
 };
 type Department = { _id: string; code: string; name: string; description?: string; status: 'active' | 'inactive'; facultyCount?: number; hodName?: string };
-type UserRecord = { _id: string; loginId: string; displayName: string; email?: string; studentId?: string; assignments: Assignment[]; status: 'active' | 'inactive'; createdAt: string };
+type UserRecord = { _id: string; loginId: string; displayName: string; email?: string; avatarUrl?: string; studentId?: string; assignments: Assignment[]; status: 'active' | 'inactive'; createdAt: string };
 type AuditEntry = { _id: string; action: string; actorLabel: string; targetLabel?: string; createdAt: string; summary: string };
 type Notice = { title: string; message: string; tone: 'info' | 'warning' };
 type Section =
@@ -920,6 +927,7 @@ type StudentProfileModalState = StudentDetailsForm & {
   departmentId: string;
   classId: string;
   collegeEmail: string;
+  avatarUrl: string;
 };
 
 /**
@@ -1150,11 +1158,14 @@ function Users({
   const [departmentId, setDepartmentId] = useState('');
   const [classId, setClassId] = useState('');
   const [studentId, setStudentId] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState('');
+  const [staffDetails, setStaffDetails] = useState<StaffDetailFormValues>(EMPTY_STAFF_DETAILS);
   const [studentDetails, setStudentDetails] = useState<StudentDetailsForm>(() => createEmptyStudentDetails());
   const [departments, setDepartments] = useState<Department[]>([]);
   const [credentials, setCredentials] = useState<{ loginId: string; initialPassword: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [profileModal, setProfileModal] = useState<StudentProfileModalState | null>(null);
+  const [staffModal, setStaffModal] = useState<{ id: string; loginId: string; displayName: string; email: string; avatarUrl: string; details: StaffDetailFormValues } | null>(null);
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState('');
@@ -1215,6 +1226,8 @@ function Users({
     setDepartmentId('');
     setClassId('');
     setStudentId('');
+    setAvatarUrl('');
+    setStaffDetails(EMPTY_STAFF_DETAILS);
     setStudentDetails(createEmptyStudentDetails());
     setNewRole(lockedRole ?? 'FACULTY');
     setModal(true);
@@ -1244,6 +1257,7 @@ function Users({
         departmentId: departmentId || undefined,
         classId: classId || undefined,
         studentId: studentId || undefined,
+        avatarUrl,
       };
       if (effectiveRole === 'STUDENT') {
         payload.studentDetails = {
@@ -1252,12 +1266,25 @@ function Users({
           semester: studentDetails.semester ? Number(studentDetails.semester) : undefined,
           academicYear: studentDetails.academicYear.trim() || undefined,
           admissionBatch: studentDetails.admissionBatch.trim() || undefined,
+          avatarUrl,
           mentorName: studentDetails.mentorName.trim() || undefined,
           phone: studentDetails.phone.trim() || undefined,
           alternateEmail: studentDetails.alternateEmail.trim() || undefined,
           guardianContactName: studentDetails.guardianContactName.trim() || undefined,
           guardianPhone: studentDetails.guardianPhone.trim() || undefined,
           currentAddress: studentDetails.currentAddress.trim() || undefined,
+        };
+      } else {
+        payload.staffDetails = {
+          employeeCode: staffDetails.employeeCode.trim(),
+          designation: staffDetails.designation.trim(),
+          qualification: staffDetails.qualification.trim(),
+          specialization: staffDetails.specialization.trim(),
+          experienceYears: Number(staffDetails.experienceYears || 0),
+          joiningDate: staffDetails.joiningDate,
+          phone: staffDetails.phone.trim(),
+          alternateEmail: staffDetails.alternateEmail.trim(),
+          currentAddress: staffDetails.currentAddress.trim(),
         };
       }
       const result = await request<{ loginId: string; initialPassword: string }>('/admin/users', csrf, {
@@ -1295,6 +1322,7 @@ function Users({
         departmentId: string;
         classId: string;
         program: string;
+        avatarUrl?: string;
         semester: number;
         academicYear: string;
         admissionBatch: string;
@@ -1317,6 +1345,7 @@ function Users({
         departmentId: result.departmentId,
         classId: result.classId,
         program: result.program,
+        avatarUrl: result.avatarUrl ?? item.avatarUrl ?? '',
         semester: String(result.semester || 1),
         academicYear: result.academicYear,
         admissionBatch: result.admissionBatch,
@@ -1356,6 +1385,7 @@ function Users({
           departmentId: profileModal.departmentId,
           classId: profileModal.classId,
           program: profileModal.program.trim() || 'B.Tech',
+          avatarUrl: profileModal.avatarUrl,
           semester: Number(profileModal.semester) || 1,
           academicYear: profileModal.academicYear.trim(),
           admissionBatch: profileModal.admissionBatch.trim(),
@@ -1510,7 +1540,7 @@ function Users({
                   <td><StatusBadge status={item.status} /></td>
                   <td>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {item.studentId && (
+                      {item.studentId ? (
                         <button
                           type="button"
                           className="table-action"
@@ -1519,6 +1549,49 @@ function Users({
                           onClick={() => void openStudentProfile(item)}
                         >
                           <SwissIcon name="student" size={13} />
+                          Details
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="table-action"
+                          title="View or edit role details and photo"
+                          disabled={profileLoading}
+                          onClick={() => {
+                            setProfileLoading(true);
+                            void request<{
+                              _id: string;
+                              loginId: string;
+                              displayName: string;
+                              email: string;
+                              avatarUrl: string;
+                              staffDetails: Partial<StaffDetailFormValues> & { experienceYears?: number };
+                            }>(`/admin/users/${item._id}/details`, csrf)
+                              .then((res) => {
+                                setStaffModal({
+                                  id: res._id,
+                                  loginId: res.loginId,
+                                  displayName: res.displayName,
+                                  email: res.email ?? '',
+                                  avatarUrl: res.avatarUrl ?? '',
+                                  details: {
+                                    employeeCode: res.staffDetails?.employeeCode ?? '',
+                                    designation: res.staffDetails?.designation ?? '',
+                                    qualification: res.staffDetails?.qualification ?? '',
+                                    specialization: res.staffDetails?.specialization ?? '',
+                                    experienceYears: res.staffDetails?.experienceYears ? String(res.staffDetails.experienceYears) : '',
+                                    joiningDate: res.staffDetails?.joiningDate ?? '',
+                                    phone: res.staffDetails?.phone ?? '',
+                                    alternateEmail: res.staffDetails?.alternateEmail ?? '',
+                                    currentAddress: res.staffDetails?.currentAddress ?? '',
+                                  },
+                                });
+                              })
+                              .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load details.'))
+                              .finally(() => setProfileLoading(false));
+                          }}
+                        >
+                          <SwissIcon name="users" size={13} />
                           Details
                         </button>
                       )}
@@ -1554,6 +1627,14 @@ function Users({
         />
       </SectionBlock>
 
+      {section === 'Faculty' && user.assignments.some((entry) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD'].includes(entry.role)) && (
+        <FacultyReplacementDesk
+          csrf={csrf}
+          canApprove={user.assignments.some((entry) => ['IT_CELL_ADMIN', 'PRINCIPAL'].includes(entry.role))}
+          onAccountCreated={() => void load()}
+        />
+      )}
+
       {modal && (
         <DialogModal
           title={section === 'Students' ? 'Create student account' : section === 'Faculty' ? 'Create faculty account' : 'Create account'}
@@ -1562,6 +1643,7 @@ function Users({
           <form onSubmit={create}>
             {modalError && <InlineNotice tone="warning">{modalError}</InlineNotice>}
             <div className="form-grid">
+              <PhotoPickerField value={avatarUrl} onChange={setAvatarUrl} label={effectiveRole === 'STUDENT' ? 'Student photo' : 'Profile photo'} />
               <FormField label="Full name">
                 <input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} required maxLength={120} autoComplete="name" />
               </FormField>
@@ -1602,10 +1684,15 @@ function Users({
                   <input className="input" value={classId} onChange={(e) => setClassId(e.target.value)} required maxLength={80} placeholder="e.g. BCA-1A" />
                 </FormField>
               )}
-              {effectiveRole === 'STUDENT' && (
+              {effectiveRole === 'STUDENT' ? (
                 <>
                   <div className="modal-section-label">Academic & personal details</div>
                   <StudentDetailFields values={studentDetails} onChange={setStudentDetails} />
+                </>
+              ) : (
+                <>
+                  <div className="modal-section-label">Role, designation & contact details</div>
+                  <StaffDetailFields values={staffDetails} onChange={setStaffDetails} />
                 </>
               )}
             </div>
@@ -1633,6 +1720,7 @@ function Users({
               </InlineNotice>
             )}
             <div className="form-grid" style={{ marginTop: 10 }}>
+              <PhotoPickerField value={profileModal.avatarUrl} onChange={(nextUrl) => setProfileModal({ ...profileModal, avatarUrl: nextUrl })} label="Student photo" />
               <FormField label="Student ID">
                 <input className="input" readOnly value={profileModal.studentId} />
               </FormField>
@@ -1688,6 +1776,63 @@ function Users({
             </div>
             <div className="modal-actions">
               <button type="button" className="btn" onClick={() => setProfileModal(null)}>Cancel</button>
+              <button type="submit" className="btn btn-primary" disabled={profileBusy}>{profileBusy ? 'Saving…' : 'Save details'}</button>
+            </div>
+          </form>
+        </DialogModal>
+      )}
+
+      {staffModal && (
+        <DialogModal title={`Account details · ${staffModal.loginId}`} onClose={() => setStaffModal(null)}>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setProfileBusy(true);
+              setProfileError('');
+              try {
+                await request(`/admin/users/${staffModal.id}/details`, csrf, {
+                  method: 'PUT',
+                  body: JSON.stringify({
+                    displayName: staffModal.displayName,
+                    email: staffModal.email,
+                    avatarUrl: staffModal.avatarUrl,
+                    staffDetails: {
+                      employeeCode: staffModal.details.employeeCode,
+                      designation: staffModal.details.designation,
+                      qualification: staffModal.details.qualification,
+                      specialization: staffModal.details.specialization,
+                      experienceYears: Number(staffModal.details.experienceYears || 0),
+                      joiningDate: staffModal.details.joiningDate,
+                      phone: staffModal.details.phone,
+                      alternateEmail: staffModal.details.alternateEmail,
+                      currentAddress: staffModal.details.currentAddress,
+                    },
+                  }),
+                });
+                setStaffModal(null);
+                await load();
+                onChanged(`Updated details for ${staffModal.loginId}.`);
+              } catch (err) {
+                setProfileError(err instanceof Error ? err.message : 'Unable to save account details.');
+              } finally {
+                setProfileBusy(false);
+              }
+            }}
+          >
+            {profileError && <InlineNotice tone="warning">{profileError}</InlineNotice>}
+            <div className="form-grid">
+              <PhotoPickerField value={staffModal.avatarUrl} onChange={(nextUrl) => setStaffModal({ ...staffModal, avatarUrl: nextUrl })} label="Profile photo" />
+              <FormField label="Full name">
+                <input className="input" value={staffModal.displayName} onChange={(e) => setStaffModal({ ...staffModal, displayName: e.target.value })} required maxLength={120} />
+              </FormField>
+              <FormField label="Email (optional)">
+                <input className="input" type="email" value={staffModal.email} onChange={(e) => setStaffModal({ ...staffModal, email: e.target.value })} maxLength={254} />
+              </FormField>
+              <div className="modal-section-label">Role, designation & contact details</div>
+              <StaffDetailFields values={staffModal.details} onChange={(next) => setStaffModal({ ...staffModal, details: next })} />
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn" onClick={() => setStaffModal(null)}>Cancel</button>
               <button type="submit" className="btn btn-primary" disabled={profileBusy}>{profileBusy ? 'Saving…' : 'Save details'}</button>
             </div>
           </form>
