@@ -7,10 +7,12 @@ import {
   getDirectory,
   getThreadDetail,
   listThreads,
+  sendCommunicatorPing,
   sendMessage,
   updateThreadStatus,
 } from './service.js';
 import {
+  communicatorPingBodySchema,
   createThreadBodySchema,
   directoryQuerySchema,
   listThreadsQuerySchema,
@@ -142,6 +144,22 @@ export async function handleGetDirectory(req: Request, res: Response, next: Next
     const query = directoryQuerySchema.parse(req.query);
     const contacts = await getDirectory(actorFrom(res), query);
     res.json({ data: contacts });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Dispatch an instant live WebSocket summon/discussion ping to a colleague or leadership member.
+ * Inputs: Express Request with validated ping body, Response, NextFunction.
+ * Outputs: 200 JSON with delivery status and recipient online indicator.
+ * Side Effects: Emits WS event and logs audit record for urgent pings.
+ */
+export async function handleSendCommunicatorPing(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const body = communicatorPingBodySchema.parse(req.body);
+    const result = await sendCommunicatorPing(actorFrom(res), body);
+    res.json({ data: result });
   } catch (error) {
     handleError(error, res, next);
   }

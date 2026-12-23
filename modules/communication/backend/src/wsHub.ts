@@ -9,6 +9,17 @@ export type CommWsEvent =
   | { event: 'thread:created'; threadId: string; threadCode: string; subject: string; status: string; targetCell: string; timestamp: string }
   | { event: 'message:created'; threadId: string; message: Record<string, unknown>; timestamp: string }
   | { event: 'thread:status'; threadId: string; status: string; resolutionNote: string; updatedBy: string; timestamp: string }
+  | {
+      event: 'communicator:ping';
+      pingId: string;
+      fromUserId: string;
+      fromName: string;
+      fromRole: string;
+      location: string;
+      reason: string;
+      urgency: 'NORMAL' | 'URGENT';
+      timestamp: string;
+    }
   | { event: 'pong'; timestamp: string };
 
 interface AuthedSocket extends WebSocket {

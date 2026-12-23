@@ -146,6 +146,35 @@ test('Student is strictly isolated to own department HOD/Faculty', () => {
     }).allowed,
     false,
   );
+  // Student can send formal REQUEST directly to Principal, but not casual ISSUE.
+  assert.equal(
+    canCreateThread(student, {
+      type: 'ISSUE',
+      category: 'PRINCIPAL_REQUEST',
+      targetCell: 'PRINCIPAL',
+      originDepartmentId: DEPT_CSE,
+      targetDepartmentId: null,
+      recipientRoles: ['PRINCIPAL'],
+      recipientDepartmentIds: [null],
+      recipientIsFinance: false,
+      recipientIsLibrarian: false,
+    }).allowed,
+    false,
+  );
+  assert.equal(
+    canCreateThread(student, {
+      type: 'REQUEST',
+      category: 'PRINCIPAL_REQUEST',
+      targetCell: 'PRINCIPAL',
+      originDepartmentId: DEPT_CSE,
+      targetDepartmentId: null,
+      recipientRoles: ['PRINCIPAL'],
+      recipientDepartmentIds: [null],
+      recipientIsFinance: false,
+      recipientIsLibrarian: false,
+    }).allowed,
+    true,
+  );
 });
 
 test('HOD can read and process issues strictly within own department and not other departments', () => {

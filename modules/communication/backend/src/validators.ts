@@ -48,3 +48,10 @@ export const directoryQuerySchema = z.object({
   departmentId: objectIdSchema.optional(),
   role: z.string().trim().max(40).optional(),
 });
+
+export const communicatorPingBodySchema = z.object({
+  recipientId: objectIdSchema,
+  location: z.string().trim().min(2, 'Location or meeting point is required.').max(80),
+  reason: z.string().trim().min(3, 'Please enter a brief reason.').max(200),
+  urgency: z.enum(['NORMAL', 'URGENT']).default('NORMAL'),
+});

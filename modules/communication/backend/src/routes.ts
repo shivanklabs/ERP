@@ -6,6 +6,7 @@ import {
   handleGetMeta,
   handleGetThreadDetail,
   handleListThreads,
+  handleSendCommunicatorPing,
   handleSendMessage,
   handleUpdateStatus,
 } from './controller.js';
@@ -50,6 +51,7 @@ export function createCommunicationRouter(writeLimiter?: RequestHandler): Router
   router.get('/threads/:id', handleGetThreadDetail);
   router.post('/threads/:id/messages', limitMiddleware, handleSendMessage);
   router.patch('/threads/:id/status', limitMiddleware, handleUpdateStatus);
+  router.post('/communicator/ping', limitMiddleware, handleSendCommunicatorPing);
 
   return router;
 }

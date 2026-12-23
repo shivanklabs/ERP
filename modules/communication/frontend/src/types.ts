@@ -48,6 +48,7 @@ export interface CommActorMeta {
   isLibrarian: boolean;
   allowedTargets: CommTargetCell[];
   facultyCrossDeptRequestOnly: boolean;
+  studentPrincipalRequestOnly: boolean;
 }
 
 export interface CommMetaResponse {
@@ -138,4 +139,25 @@ export type CommWsIncoming =
   | { event: 'thread:created'; threadId: string; threadCode: string; subject: string; status: CommStatus; targetCell: CommTargetCell; timestamp: string }
   | { event: 'message:created'; threadId: string; message: CommMessageItem; timestamp: string }
   | { event: 'thread:status'; threadId: string; status: CommStatus; resolutionNote: string; updatedBy: string; timestamp: string }
+  | {
+      event: 'communicator:ping';
+      pingId: string;
+      fromUserId: string;
+      fromName: string;
+      fromRole: string;
+      location: string;
+      reason: string;
+      urgency: 'NORMAL' | 'URGENT';
+      timestamp: string;
+    }
   | { event: 'pong'; timestamp: string };
+
+export interface IncomingCommPing {
+  pingId: string;
+  fromName: string;
+  fromRole: string;
+  location: string;
+  reason: string;
+  urgency: 'NORMAL' | 'URGENT';
+  timestamp: string;
+}

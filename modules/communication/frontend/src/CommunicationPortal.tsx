@@ -26,6 +26,7 @@ import type {
   CommThreadType,
   CommWsIncoming,
   DirectoryContact,
+  IncomingCommPing,
 } from './types';
 
 const TARGET_LABELS: Record<CommTargetCell, string> = {
@@ -137,6 +138,16 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
   const [composeBody, setComposeBody] = useState('');
   const [submittingCompose, setSubmittingCompose] = useState(false);
 
+  const [incomingPing, setIncomingPing] = useState<IncomingCommPing | null>(null);
+  const [pingTarget, setPingTarget] = useState<DirectoryContact | null>(null);
+  const [pingLocation, setPingLocation] = useState('');
+  const [pingReason, setPingReason] = useState('');
+  const [pingUrgency, setPingUrgency] = useState<'NORMAL' | 'URGENT'>('NORMAL');
+  const [sendingPing, setSendingPing] = useState(false);
+  const [notifyPerm, setNotifyPerm] = useState<string>(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : 'unsupported',
+  );
+
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
 
@@ -242,7 +253,32 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
                 return { ...prev, messages: [...prev.messages, data.message as CommMessageItem] };
               });
             }
+            if (
+              typeof window !== 'undefined' &&
+              'Notification' in window &&
+              window.Notification.permission === 'granted' &&
+              data.message.senderId !== meta.actor.id
+            ) {
+              new window.Notification(`${data.message.senderName} (${data.message.senderRole})`, {
+                body: data.message.body.slice(0, 140),
+              });
+            }
             void loadThreads(csrf, statusFilter, searchFilter).catch(() => undefined);
+          } else if (data.event === 'communicator:ping') {
+            setIncomingPing({
+              pingId: data.pingId,
+              fromName: data.fromName,
+              fromRole: data.fromRole,
+              location: data.location,
+              reason: data.reason,
+              urgency: data.urgency,
+              timestamp: data.timestamp,
+            });
+            if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
+              new window.Notification(`${data.urgency === 'URGENT' ? 'URGENT CALL' : 'Quick Ping'} — ${data.fromName}`, {
+                body: `${data.location}: ${data.reason}`,
+              });
+            }
           } else if (data.event === 'thread:created') {
             void loadThreads(csrf, statusFilter, searchFilter).catch(() => undefined);
           } else if (data.event === 'thread:status') {
@@ -303,11 +339,17 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
       ['PRINCIPAL', 'IT_CELL', 'DEAN'].includes(composeTargetCell),
   );
 
+  const studentForcedRequest = Boolean(
+    meta?.actor.studentPrincipalRequestOnly && composeTargetCell === 'PRINCIPAL',
+  );
+
+  const forceRequestMode = facultyForcedRequest || studentForcedRequest;
+
   useEffect(() => {
-    if (facultyForcedRequest && composeType !== 'REQUEST') {
+    if (forceRequestMode && composeType !== 'REQUEST') {
       setComposeType('REQUEST');
     }
-  }, [facultyForcedRequest, composeType]);
+  }, [forceRequestMode, composeType]);
 
   const handleSelectThread = useCallback(
     async (threadId: string) => {
@@ -375,7 +417,7 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
       const created = await apiFetch<{ id: string; threadCode: string }>('/comm/threads', csrf, {
         method: 'POST',
         body: JSON.stringify({
-          type: facultyForcedRequest ? 'REQUEST' : composeType,
+          type: forceRequestMode ? 'REQUEST' : composeType,
           category: composeCategory,
           priority: composePriority,
           targetCell: composeTargetCell,
@@ -398,6 +440,49 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
       setSubmittingCompose(false);
     }
   };
+
+  const handleSendPing = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!pingTarget) return;
+    setSendingPing(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await apiFetch<{ recipientName: string; recipientOnline: boolean }>('/comm/communicator/ping', csrf, {
+        method: 'POST',
+        body: JSON.stringify({
+          recipientId: pingTarget.id,
+          location: pingLocation.trim(),
+          reason: pingReason.trim(),
+          urgency: pingUrgency,
+        }),
+      });
+      setNotice(
+        res.recipientOnline
+          ? `Live ping delivered immediately to ${res.recipientName}.`
+          : `Ping logged for ${res.recipientName} (currently offline).`,
+      );
+      setPingTarget(null);
+      setPingLocation('');
+      setPingReason('');
+      setPingUrgency('NORMAL');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to send live ping.');
+    } finally {
+      setSendingPing(false);
+    }
+  };
+
+  const handleEnableAlerts = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    const result = await window.Notification.requestPermission();
+    setNotifyPerm(result);
+    if (result === 'granted') {
+      setNotice('Live desktop/mobile browser alerts enabled.');
+    }
+  };
+
+  const canUseCommunicator = Boolean(meta && !meta.actor.studentPrincipalRequestOnly);
 
   const navGroups: NavGroupSpec[] = useMemo(
     () => [
@@ -459,11 +544,16 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
                 : 'Official real-time messaging scoped strictly by your role and department.'
         }
         actions={
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <StatusBadge
               status={liveStatusLabel}
               tone={wsState === 'live' ? 'success' : wsState === 'connecting' ? 'warning' : 'danger'}
             />
+            {notifyPerm === 'default' && (
+              <button type="button" className="btn btn-sm" onClick={() => void handleEnableAlerts()}>
+                Enable Alerts
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-primary"
@@ -475,6 +565,22 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
           </div>
         }
       />
+
+      {incomingPing && (
+        <InlineNotice tone={incomingPing.urgency === 'URGENT' ? 'error' : 'warning'}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <span>
+              <strong>
+                {incomingPing.urgency === 'URGENT' ? 'URGENT SUMMON' : 'Live Ping'} from {incomingPing.fromName} ({incomingPing.fromRole})
+              </strong>{' '}
+              — {incomingPing.location}: {incomingPing.reason}
+            </span>
+            <button type="button" className="btn btn-sm" onClick={() => setIncomingPing(null)}>
+              Acknowledge
+            </button>
+          </div>
+        </InlineNotice>
+      )}
 
       {error && <InlineNotice tone="error">{error}</InlineNotice>}
       {notice && <InlineNotice tone="info">{notice}</InlineNotice>}
@@ -524,7 +630,7 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
                         ].join(', ')}
                       </td>
                       <td>{person.departmentCodes.join(', ') || 'Institutional'}</td>
-                      <td>
+                      <td style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                         <button
                           type="button"
                           className="btn btn-sm"
@@ -552,6 +658,15 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
                         >
                           Message
                         </button>
+                        {canUseCommunicator && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => setPingTarget(person)}
+                          >
+                            Live Ping
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -795,12 +910,18 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
               </InlineNotice>
             )}
 
+            {studentForcedRequest && (
+              <InlineNotice tone="info">
+                Direct student communication with the Principal is restricted to formal REQUEST mode.
+              </InlineNotice>
+            )}
+
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
               <FormField label="Thread Type">
                 <select
                   className="input"
-                  value={facultyForcedRequest ? 'REQUEST' : composeType}
-                  disabled={facultyForcedRequest}
+                  value={forceRequestMode ? 'REQUEST' : composeType}
+                  disabled={forceRequestMode}
                   onChange={(e) => setComposeType(e.target.value as CommThreadType)}
                 >
                   <option value="ISSUE">Issue</option>
@@ -884,6 +1005,53 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
               </button>
               <button type="submit" className="btn btn-primary" disabled={submittingCompose}>
                 {submittingCompose ? 'Submitting…' : 'Open Live Thread'}
+              </button>
+            </div>
+          </form>
+        </DialogModal>
+      )}
+
+      {pingTarget && (
+        <DialogModal title={`Live Ping — ${pingTarget.displayName}`} onClose={() => setPingTarget(null)}>
+          <form onSubmit={handleSendPing} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <FormField label="Location / Meeting Point">
+              <input
+                className="input"
+                value={pingLocation}
+                onChange={(e) => setPingLocation(e.target.value)}
+                placeholder="e.g., HOD Cabin 204 / Exam Cell / Phone Call"
+                minLength={2}
+                maxLength={80}
+                required
+              />
+            </FormField>
+            <FormField label="Reason">
+              <input
+                className="input"
+                value={pingReason}
+                onChange={(e) => setPingReason(e.target.value)}
+                placeholder="Brief purpose of urgent discussion or call"
+                minLength={3}
+                maxLength={200}
+                required
+              />
+            </FormField>
+            <FormField label="Urgency">
+              <select
+                className="input"
+                value={pingUrgency}
+                onChange={(e) => setPingUrgency(e.target.value as 'NORMAL' | 'URGENT')}
+              >
+                <option value="NORMAL">Normal</option>
+                <option value="URGENT">Urgent (Audit Logged)</option>
+              </select>
+            </FormField>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button type="button" className="btn" onClick={() => setPingTarget(null)}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={sendingPing}>
+                {sendingPing ? 'Pinging…' : 'Send Live Ping'}
               </button>
             </div>
           </form>

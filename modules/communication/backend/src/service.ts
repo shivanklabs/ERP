@@ -255,7 +255,7 @@ export async function getCommunicationMeta(actor: Actor) {
   } else if (scope.isFaculty) {
     allowedTargets.push('HOD', 'PRINCIPAL', 'IT_CELL', 'DEAN');
   } else if (scope.isStudent) {
-    allowedTargets.push('HOD');
+    allowedTargets.push('HOD', 'PRINCIPAL');
   }
 
   return {
@@ -280,6 +280,7 @@ export async function getCommunicationMeta(actor: Actor) {
       isLibrarian: scope.isLibrarian,
       allowedTargets,
       facultyCrossDeptRequestOnly: scope.isFaculty && !scope.isHod && !scope.isDean && !scope.isPrincipal && !scope.isAdmin,
+      studentPrincipalRequestOnly: scope.isStudent && !scope.isFaculty && !scope.isHod && !scope.isDean && !scope.isPrincipal && !scope.isAdmin,
     },
     departments: departments.map((d) => ({
       id: String(d._id),
@@ -947,4 +948,76 @@ export async function getDirectory(
       isLibrarian: libSet.has(String(u._id)),
     };
   });
+}
+
+/**
+ * Purpose: Send an instant real-time WebSocket summon/discussion ping between authorized faculty/staff/leadership members.
+ * Inputs: Actor and validated recipientId, location, reason, and urgency.
+ * Outputs: Delivery summary including pingId and online socket count.
+ * Side Effects: Validates scope, writes AuditLog for urgent pings, and emits WS communicator:ping strictly to target user.
+ */
+export async function sendCommunicatorPing(
+  actor: Actor,
+  input: { recipientId: string; location: string; reason: string; urgency: 'NORMAL' | 'URGENT' },
+) {
+  const ctx = await hydrateActorContext(actor);
+  const scope = deriveActorScope(ctx);
+
+  const canUseCommunicator =
+    scope.isAdmin ||
+    scope.isPrincipal ||
+    scope.isDean ||
+    scope.isHod ||
+    scope.isFaculty ||
+    scope.isExamAdmin ||
+    scope.isFinanceStaff ||
+    scope.isLibrarian;
+
+  if (!canUseCommunicator) {
+    throw new CommServiceError(403, 'Live Faculty Communicator is restricted to faculty, staff, and leadership roles.');
+  }
+
+  if (input.recipientId === ctx.id) {
+    throw new CommServiceError(400, 'Cannot send a communicator ping to yourself.');
+  }
+
+  const recipient = await User.findOne({ _id: input.recipientId, status: 'active', deletedAt: null })
+    .select('_id loginId displayName assignments')
+    .lean();
+  if (!recipient) {
+    throw new CommServiceError(404, 'Recipient not found or inactive.');
+  }
+
+  const now = new Date();
+  const pingId = `PING-${now.getTime()}-${Math.floor(100 + Math.random() * 900)}`;
+
+  const deliveredSockets = emitToUsers([String(recipient._id)], {
+    event: 'communicator:ping',
+    pingId,
+    fromUserId: ctx.id,
+    fromName: ctx.displayName,
+    fromRole: scope.primaryRole,
+    location: input.location,
+    reason: input.reason,
+    urgency: input.urgency,
+    timestamp: now.toISOString(),
+  });
+
+  if (input.urgency === 'URGENT') {
+    await writeAudit(
+      ctx,
+      'COMM_URGENT_PING',
+      String(recipient._id),
+      recipient.loginId,
+      `Urgent communicator ping to ${recipient.displayName} (${input.location}): ${input.reason}`,
+    );
+  }
+
+  return {
+    pingId,
+    deliveredSockets,
+    recipientName: recipient.displayName,
+    recipientOnline: deliveredSockets > 0,
+    timestamp: now.toISOString(),
+  };
 }

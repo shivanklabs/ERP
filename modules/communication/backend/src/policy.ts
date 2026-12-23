@@ -341,8 +341,18 @@ export function canCreateThread(actor: CommActorContext, input: CreateThreadRule
     };
   }
 
-  // Student: strictly isolated to own department (HOD / Faculty / Class Mentor).
+  // Student: strictly isolated to own department (HOD / Faculty / Class Mentor),
+  // plus formal REQUEST-only channel directly to the Principal.
   if (scope.isStudent) {
+    if (targetCell === 'PRINCIPAL') {
+      if (type !== 'REQUEST') {
+        return {
+          allowed: false,
+          reason: 'Students can only contact the Principal using a formal REQUEST.',
+        };
+      }
+      return { allowed: true };
+    }
     if (targetCell === 'HOD' && targetDepartmentId && scope.studentDepartmentIds.includes(targetDepartmentId)) {
       return { allowed: true };
     }
@@ -355,7 +365,7 @@ export function canCreateThread(actor: CommActorContext, input: CreateThreadRule
     }
     return {
       allowed: false,
-      reason: 'Students can only raise issues or requests with their own department HOD, Faculty, or Class Mentor.',
+      reason: 'Students can only raise issues or requests with their own department HOD, Faculty, Class Mentor, or send a formal REQUEST to the Principal.',
     };
   }
 
