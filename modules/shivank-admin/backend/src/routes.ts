@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { actorFrom, deleteUserSessions, requireAnyRole, requireAuthenticated, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { AdminSetting } from '../../database/models/AdminSetting.js';
 import { academicAdminRouter } from './academicAdminRoutes.js';
+import { facultyReplacementRouter } from './facultyReplacementRoutes.js';
 import { websiteAdminRouter } from './websiteAdminRoutes.js';
 import { AuditLog } from '../../database/models/AuditLog.js';
 import { Department } from '../../database/models/Department.js';
@@ -58,12 +59,35 @@ const defaults: Record<string, string[]> = {
   CLASS_MENTOR: ['STUDENT'],
 };
 const idSchema = z.string().regex(/^[a-f\d]{24}$/i);
+const safeAvatarSchema = z
+  .string()
+  .trim()
+  .max(280000)
+  .refine(
+    (val) =>
+      val === '' ||
+      /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(val) ||
+      /^https:\/\/.+/.test(val),
+    'Photo must be a valid JPEG, PNG, or WebP image.',
+  );
+const staffDetailsSchema = z.object({
+  employeeCode: z.string().trim().toUpperCase().max(40).optional().default(''),
+  designation: z.string().trim().max(100).optional().default(''),
+  qualification: z.string().trim().max(160).optional().default(''),
+  specialization: z.string().trim().max(160).optional().default(''),
+  experienceYears: z.coerce.number().min(0).max(60).optional().default(0),
+  joiningDate: z.string().trim().max(20).optional().default(''),
+  phone: z.string().trim().max(30).optional().default(''),
+  alternateEmail: z.string().trim().email().max(254).optional().or(z.literal('')).default(''),
+  currentAddress: z.string().trim().max(300).optional().default(''),
+});
 const studentProfileDetailsSchema = z.object({
   rollNumber: z.string().trim().min(1).max(60).optional(),
   program: z.string().trim().min(1).max(80).optional(),
   semester: z.coerce.number().int().min(1).max(12).optional(),
   academicYear: z.string().trim().min(4).max(32).optional(),
   admissionBatch: z.string().trim().min(2).max(32).optional(),
+  avatarUrl: safeAvatarSchema.optional(),
   mentorName: z.string().trim().max(120).optional(),
   phone: z.string().trim().max(30).optional(),
   alternateEmail: z.string().trim().email().max(254).optional(),
@@ -78,6 +102,7 @@ const studentProfileUpsertSchema = z.object({
   departmentId: idSchema,
   classId: z.string().trim().min(1).max(80),
   program: z.string().trim().min(1).max(80).default('B.Tech'),
+  avatarUrl: safeAvatarSchema.optional().default(''),
   semester: z.coerce.number().int().min(1).max(12),
   academicYear: z.string().trim().min(4).max(32),
   admissionBatch: z.string().trim().min(2).max(32),
@@ -98,6 +123,8 @@ const userSchema = z.object({
   departmentId: idSchema.optional(),
   classId: z.string().trim().min(1).max(80).optional(),
   studentId: z.string().trim().min(1).max(80).optional(),
+  avatarUrl: safeAvatarSchema.optional().default(''),
+  staffDetails: staffDetailsSchema.optional(),
   studentDetails: studentProfileDetailsSchema.optional(),
 });
 const paginationSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), page: z.coerce.number().int().min(1).max(10000).default(1) });
@@ -395,6 +422,8 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
       loginId,
       displayName: input.displayName,
       email: input.email,
+      avatarUrl: input.avatarUrl || input.studentDetails?.avatarUrl || '',
+      staffDetails: !isStudent && input.staffDetails ? input.staffDetails : undefined,
       studentId: normalizedStudentId,
       passwordHash,
       status: 'active',
@@ -426,6 +455,7 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
             academicYear: details?.academicYear || academicWindow.academicYear,
             admissionBatch: details?.admissionBatch || academicWindow.admissionBatch,
             program: details?.program || 'B.Tech',
+            avatarUrl: details?.avatarUrl || input.avatarUrl || '',
             mentorName: details?.mentorName ?? '',
             collegeEmail: input.email ?? '',
             phone: details?.phone ?? '',
@@ -449,6 +479,7 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
           if (input.email) profileUpdates.collegeEmail = input.email;
           if (details?.rollNumber) profileUpdates.rollNumber = details.rollNumber.trim().toUpperCase();
           if (details?.program) profileUpdates.program = details.program;
+          if (details?.avatarUrl !== undefined || input.avatarUrl) profileUpdates.avatarUrl = details?.avatarUrl || input.avatarUrl;
           if (details?.semester !== undefined) profileUpdates.semester = details.semester;
           if (details?.academicYear) profileUpdates.academicYear = details.academicYear;
           if (details?.admissionBatch) profileUpdates.admissionBatch = details.admissionBatch;
@@ -673,6 +704,7 @@ adminRouter.put('/students/:studentId/profile', requireAnyRole(...adminRoles, 'C
           departmentName: department.name,
           classId: normalizedClassId,
           program: input.program,
+          avatarUrl: input.avatarUrl ?? '',
           semester: input.semester,
           academicYear: input.academicYear,
           admissionBatch: input.admissionBatch,
@@ -693,6 +725,7 @@ adminRouter.put('/students/:studentId/profile', requireAnyRole(...adminRoles, 'C
     if (studentUser) {
       studentUser.displayName = input.fullName;
       if (input.collegeEmail) studentUser.email = input.collegeEmail;
+      if (input.avatarUrl !== undefined) studentUser.avatarUrl = input.avatarUrl;
       if (!studentUser.studentId) studentUser.studentId = studentId;
       for (const assignment of studentUser.assignments) {
         if (assignment.role === 'STUDENT') {
@@ -731,6 +764,7 @@ adminRouter.put('/students/:studentId/profile', requireAnyRole(...adminRoles, 'C
         departmentName: saved?.departmentName ?? department.name,
         classId: saved?.classId ?? normalizedClassId,
         program: saved?.program ?? input.program,
+        avatarUrl: saved?.avatarUrl ?? input.avatarUrl ?? '',
         semester: saved?.semester ?? input.semester,
         academicYear: saved?.academicYear ?? input.academicYear,
         admissionBatch: saved?.admissionBatch ?? input.admissionBatch,
@@ -1698,5 +1732,79 @@ adminRouter.put('/settings/faculty-policy', requireAnyRole('IT_CELL_ADMIN'), asy
     res.json({ data: { policy: saved } });
   } catch (error) { next(error); }
 });
+
+/**
+ * Purpose: Fetch full profile details and photo for any non-student or student user within actor scope.
+ * Inputs: User ObjectId param.
+ * Outputs: JSON with displayName, email, avatarUrl, staffDetails, and assignments.
+ * Side Effects: Queries User collection.
+ */
+adminRouter.get('/users/:id/details', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
+  try {
+    if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid account ID.' }); return; }
+    const actor = actorFrom(res);
+    const account = await User.findOne({ _id: req.params.id, deletedAt: null }).select('-passwordHash').lean();
+    if (!account || !await canManageTarget(actor, account.assignments.map((entry) => ({ role: entry.role, departmentId: entry.departmentId, classId: entry.classId })))) {
+      res.status(404).json({ error: 'Account not found in your authorized scope.' });
+      return;
+    }
+    res.json({
+      data: {
+        _id: String(account._id),
+        loginId: account.loginId,
+        displayName: account.displayName,
+        email: account.email ?? '',
+        avatarUrl: account.avatarUrl ?? '',
+        staffDetails: account.staffDetails ?? {},
+        status: account.status,
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Update profile photo and full staff/role details for a user within actor scope.
+ * Inputs: User ObjectId param and { displayName, email, avatarUrl, staffDetails }.
+ * Outputs: Updated user summary JSON.
+ * Side Effects: Updates User document and writes ACCOUNT_DETAILS_UPDATED to AuditLog.
+ */
+adminRouter.put('/users/:id/details', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
+  try {
+    if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid account ID.' }); return; }
+    const actor = actorFrom(res);
+    const account = await User.findOne({ _id: req.params.id, deletedAt: null });
+    if (!account || !await canManageTarget(actor, account.assignments.map((entry) => ({ role: entry.role, departmentId: entry.departmentId, classId: entry.classId })))) {
+      res.status(404).json({ error: 'Account not found in your authorized scope.' });
+      return;
+    }
+    const patchSchema = z.object({
+      displayName: z.string().trim().min(2).max(120),
+      email: z.string().trim().email().max(254).optional().or(z.literal('')).default(''),
+      avatarUrl: safeAvatarSchema.optional().default(''),
+      staffDetails: staffDetailsSchema.optional(),
+    }).strict();
+    const input = patchSchema.parse(req.body ?? {});
+    account.displayName = input.displayName;
+    account.email = input.email || undefined;
+    account.avatarUrl = input.avatarUrl;
+    if (input.staffDetails) {
+      account.staffDetails = input.staffDetails;
+    }
+    await account.save();
+    await audit(actor, 'ACCOUNT_DETAILS_UPDATED', 'Updated account details and photo.', String(account._id), account.loginId);
+    res.json({
+      data: {
+        _id: String(account._id),
+        loginId: account.loginId,
+        displayName: account.displayName,
+        email: account.email ?? '',
+        avatarUrl: account.avatarUrl ?? '',
+        staffDetails: account.staffDetails ?? {},
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+adminRouter.use('/faculty-replacements', facultyReplacementRouter);
 
 export const ADMIN_MODULE_ROLES = adminRoles;
