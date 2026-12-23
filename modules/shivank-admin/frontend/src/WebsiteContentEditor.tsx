@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  DialogModal,
   EmptyState,
   FilterToolbar,
+  FormField,
   InlineNotice,
   PageHeader,
   PaginationBar,
@@ -16,9 +18,25 @@ type InquiryStatus = 'new' | 'contacted' | 'resolved';
 
 type InquiryItem = {
   id: string;
+  referenceCode?: string;
   name: string;
   phone: string;
+  email?: string;
   programme: string;
+  fatherOrGuardianName?: string;
+  dateOfBirth?: string;
+  gender?: string;
+  category?: string;
+  lastQualification?: string;
+  boardOrUniversity?: string;
+  percentageOrCgpa?: string;
+  passingYear?: string;
+  cityState?: string;
+  preferredMode?: string;
+  applicantQuery?: string;
+  counsellorName?: string;
+  counsellorResponse?: string;
+  followUpDate?: string;
   status: InquiryStatus;
   createdAt: string;
 };
@@ -63,6 +81,11 @@ export default function WebsiteContentEditor({ csrf, refresh }: { csrf: string; 
   const [value, setValue] = useState('');
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
   const [inquiryFilter, setInquiryFilter] = useState<'all' | InquiryStatus>('all');
+  const [selectedInquiry, setSelectedInquiry] = useState<InquiryItem | null>(null);
+  const [replyStatus, setReplyStatus] = useState<InquiryStatus>('contacted');
+  const [replyCounsellor, setReplyCounsellor] = useState('');
+  const [replyFollowUp, setReplyFollowUp] = useState('');
+  const [replyText, setReplyText] = useState('');
   const [inquiryPage, setInquiryPage] = useState(1);
   const [inquiryPages, setInquiryPages] = useState(1);
   const [inquiryTotal, setInquiryTotal] = useState(0);
@@ -220,13 +243,17 @@ export default function WebsiteContentEditor({ csrf, refresh }: { csrf: string; 
    * Outputs: Reloads inquiry table on success.
    * Side Effects: Sends PATCH /api/admin/website/inquiries/:id/status.
    */
-  async function handleUpdateInquiry(id: string, status: InquiryStatus) {
+  async function handleUpdateInquiry(
+    id: string,
+    status: InquiryStatus,
+    extra?: { counsellorName?: string; counsellorResponse?: string; followUpDate?: string },
+  ) {
     setNotice(null);
     try {
       await websiteApi(`/admin/website/inquiries/${id}/status`, csrf, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, ...extra }),
       });
       await loadInquiries(inquiryFilter, inquiryPage);
     } catch (error) {
@@ -444,9 +471,20 @@ export default function WebsiteContentEditor({ csrf, refresh }: { csrf: string; 
                 <tbody>
                   {inquiries.map((item) => (
                     <tr key={item.id}>
-                      <td className="primary-text">{item.name}</td>
-                      <td className="tabular-nums">{item.phone}</td>
-                      <td>{item.programme}</td>
+                      <td>
+                        <div className="primary-text">{item.name}</div>
+                        <div className="secondary-text tabular-nums">{item.referenceCode || '—'} · {item.cityState || item.email || ''}</div>
+                      </td>
+                      <td>
+                        <div className="tabular-nums">{item.phone}</div>
+                        <div className="secondary-text">{item.preferredMode || 'Phone Call'}</div>
+                      </td>
+                      <td>
+                        <div>{item.programme}</div>
+                        {(item.lastQualification || item.percentageOrCgpa) && (
+                          <div className="secondary-text">{[item.lastQualification, item.percentageOrCgpa].filter(Boolean).join(' · ')}</div>
+                        )}
+                      </td>
                       <td className="tabular-nums">{new Date(item.createdAt).toLocaleDateString()}</td>
                       <td>
                         <StatusBadge
@@ -455,7 +493,20 @@ export default function WebsiteContentEditor({ csrf, refresh }: { csrf: string; 
                         />
                       </td>
                       <td>
-                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => {
+                              setSelectedInquiry(item);
+                              setReplyStatus(item.status);
+                              setReplyCounsellor(item.counsellorName ?? '');
+                              setReplyFollowUp(item.followUpDate ?? '');
+                              setReplyText(item.counsellorResponse ?? '');
+                            }}
+                          >
+                            Details & Respond
+                          </button>
                           <select
                             className="input"
                             aria-label={`Update status for ${item.name}`}
@@ -488,6 +539,66 @@ export default function WebsiteContentEditor({ csrf, refresh }: { csrf: string; 
           </>
         )}
       </SectionBlock>
+
+      {selectedInquiry && (
+        <DialogModal
+          title={`Counselling Inquiry · ${selectedInquiry.referenceCode || selectedInquiry.name}`}
+          onClose={() => setSelectedInquiry(null)}
+        >
+          <div style={{ display: 'grid', gap: 10 }}>
+            <div className="secondary-text">
+              <strong>Applicant:</strong> {selectedInquiry.name} · <strong>Phone:</strong> {selectedInquiry.phone} · <strong>Email:</strong> {selectedInquiry.email || '—'}
+            </div>
+            <div className="secondary-text">
+              <strong>Guardian:</strong> {selectedInquiry.fatherOrGuardianName || '—'} · <strong>DOB / Gender / Category:</strong> {[selectedInquiry.dateOfBirth, selectedInquiry.gender, selectedInquiry.category].filter(Boolean).join(' / ') || '—'}
+            </div>
+            <div className="secondary-text">
+              <strong>Qualification:</strong> {[selectedInquiry.lastQualification, selectedInquiry.boardOrUniversity, selectedInquiry.percentageOrCgpa, selectedInquiry.passingYear].filter(Boolean).join(' · ') || '—'}
+            </div>
+            <div className="secondary-text">
+              <strong>City:</strong> {selectedInquiry.cityState || '—'} · <strong>Programme:</strong> {selectedInquiry.programme} · <strong>Mode:</strong> {selectedInquiry.preferredMode || 'Phone Call'}
+            </div>
+            {selectedInquiry.applicantQuery && (
+              <InlineNotice tone="info" title="Applicant Query">{selectedInquiry.applicantQuery}</InlineNotice>
+            )}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await handleUpdateInquiry(selectedInquiry.id, replyStatus, {
+                  counsellorName: replyCounsellor,
+                  counsellorResponse: replyText,
+                  followUpDate: replyFollowUp,
+                });
+                setSelectedInquiry(null);
+                setNotice({ tone: 'info', text: 'Saved counselling response.' });
+              }}
+            >
+              <div className="form-grid">
+                <FormField label="Workflow Status">
+                  <select className="input" value={replyStatus} onChange={(e) => setReplyStatus(e.target.value as InquiryStatus)}>
+                    <option value="new">New</option>
+                    <option value="contacted">Contacted</option>
+                    <option value="resolved">Resolved</option>
+                  </select>
+                </FormField>
+                <FormField label="Counsellor Name">
+                  <input className="input" value={replyCounsellor} onChange={(e) => setReplyCounsellor(e.target.value)} maxLength={120} placeholder="Counselling officer name" />
+                </FormField>
+                <FormField label="Follow-up Date">
+                  <input className="input" type="date" value={replyFollowUp} onChange={(e) => setReplyFollowUp(e.target.value)} />
+                </FormField>
+                <FormField label="Counselling Department Response" fullWidth>
+                  <textarea className="input" rows={3} value={replyText} onChange={(e) => setReplyText(e.target.value)} maxLength={800} placeholder="Guidance, admission eligibility, next steps, or campus visit schedule..." />
+                </FormField>
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="btn" onClick={() => setSelectedInquiry(null)}>Cancel</button>
+                <button type="submit" className="btn btn-primary">Save Counselling Response</button>
+              </div>
+            </form>
+          </div>
+        </DialogModal>
+      )}
     </div>
   );
 }

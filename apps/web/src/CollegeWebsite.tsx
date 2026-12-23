@@ -25,10 +25,38 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
   const [activeFacility, setActiveFacility] = useState<CampusFacilityItem | null>(null);
   const [activeNotice, setActiveNotice] = useState<NoticeItem | null>(null);
   const [inquiryOpen, setInquiryOpen] = useState(false);
+  const [inquiryModalTab, setInquiryModalTab] = useState<'apply' | 'track'>('apply');
   const [inquiryName, setInquiryName] = useState('');
   const [inquiryPhone, setInquiryPhone] = useState('');
+  const [inquiryEmail, setInquiryEmail] = useState('');
+  const [inquiryGuardian, setInquiryGuardian] = useState('');
+  const [inquiryDob, setInquiryDob] = useState('');
+  const [inquiryGender, setInquiryGender] = useState('');
+  const [inquiryCategory, setInquiryCategory] = useState('');
+  const [inquiryQualification, setInquiryQualification] = useState('');
+  const [inquiryBoard, setInquiryBoard] = useState('');
+  const [inquiryPercentage, setInquiryPercentage] = useState('');
+  const [inquiryPassingYear, setInquiryPassingYear] = useState('');
+  const [inquiryCity, setInquiryCity] = useState('');
+  const [inquiryMode, setInquiryMode] = useState<'Phone Call' | 'Online Counselling' | 'Campus Visit'>('Phone Call');
+  const [inquiryQueryText, setInquiryQueryText] = useState('');
   const [inquiryProgram, setInquiryProgram] = useState(defaultWebsiteContent.inquiry.programOptions[0]);
   const [inquirySubmitted, setInquirySubmitted] = useState(false);
+  const [inquiryReferenceCode, setInquiryReferenceCode] = useState('');
+  const [trackRef, setTrackRef] = useState('');
+  const [trackPhone, setTrackPhone] = useState('');
+  const [trackBusy, setTrackBusy] = useState(false);
+  const [trackError, setTrackError] = useState('');
+  const [trackResult, setTrackResult] = useState<{
+    referenceCode: string;
+    name: string;
+    programme: string;
+    preferredMode: string;
+    status: string;
+    counsellorName: string;
+    counsellorResponse: string;
+    followUpDate: string;
+  } | null>(null);
 
   const COLLEGE_INFO = content.identity;
   const UTILITY_LINKS = content.header.utilityLinks;
@@ -143,12 +171,27 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
         body: JSON.stringify({
           name: inquiryName,
           phone: inquiryPhone,
+          email: inquiryEmail,
           programme: inquiryProgram,
+          fatherOrGuardianName: inquiryGuardian,
+          dateOfBirth: inquiryDob,
+          gender: inquiryGender,
+          category: inquiryCategory,
+          lastQualification: inquiryQualification,
+          boardOrUniversity: inquiryBoard,
+          percentageOrCgpa: inquiryPercentage,
+          passingYear: inquiryPassingYear,
+          cityState: inquiryCity,
+          preferredMode: inquiryMode,
+          applicantQuery: inquiryQueryText,
           company: '',
         }),
       });
-      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      const payload = (await response.json().catch(() => ({}))) as { data?: { referenceCode?: string }; error?: string };
       if (!response.ok) throw new Error(payload.error || content.copy.inquiryError);
+      setInquiryReferenceCode(payload.data?.referenceCode ?? '');
+      setTrackRef(payload.data?.referenceCode ?? '');
+      setTrackPhone(inquiryPhone);
       setInquirySubmitted(true);
     } catch (error) {
       setInquirySubmitted(false);
@@ -164,14 +207,48 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
    * Outputs: None.
    * Side Effects: Clears previous submission confirmation/error and opens the modal.
    */
+  async function handleTrackInquiry(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!trackRef.trim() || !trackPhone.trim() || trackBusy) return;
+    setTrackBusy(true);
+    setTrackError('');
+    setTrackResult(null);
+    try {
+      const params = new URLSearchParams({ referenceCode: trackRef.trim(), phone: trackPhone.trim() });
+      const res = await fetch(`/api/public/admission-inquiries/track?${params}`);
+      const json = (await res.json().catch(() => ({}))) as { data?: typeof trackResult; error?: string };
+      if (!res.ok) throw new Error(json.error || 'Could not find matching inquiry.');
+      setTrackResult(json.data ?? null);
+    } catch (err) {
+      setTrackError(err instanceof Error ? err.message : 'Could not find matching inquiry.');
+    } finally {
+      setTrackBusy(false);
+    }
+  }
+
   function openInquiryModal() {
     if (inquirySubmitted) {
       setInquiryName('');
       setInquiryPhone('');
+      setInquiryEmail('');
+      setInquiryGuardian('');
+      setInquiryDob('');
+      setInquiryGender('');
+      setInquiryCategory('');
+      setInquiryQualification('');
+      setInquiryBoard('');
+      setInquiryPercentage('');
+      setInquiryPassingYear('');
+      setInquiryCity('');
+      setInquiryMode('Phone Call');
+      setInquiryQueryText('');
+      setInquiryReferenceCode('');
       setInquiryProgram(content.inquiry.programOptions[0] ?? defaultWebsiteContent.inquiry.programOptions[0]);
     }
+    setInquiryModalTab('apply');
     setInquirySubmitted(false);
     setInquiryError('');
+    setTrackError('');
     setInquiryOpen(true);
   }
 
@@ -943,18 +1020,81 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
         </DialogModal>
       )}
 
-      {/* Admission Inquiry Modal */}
+      {/* Admission Inquiry & Direct Counselling Application Modal */}
       {inquiryOpen && (
         <DialogModal title={content.inquiry.title} onClose={() => setInquiryOpen(false)}>
-          {inquirySubmitted ? (
+          <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${inquiryModalTab === 'apply' ? 'btn-primary' : ''}`}
+              onClick={() => setInquiryModalTab('apply')}
+            >
+              Apply / Counselling Inquiry
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${inquiryModalTab === 'track' ? 'btn-primary' : ''}`}
+              onClick={() => setInquiryModalTab('track')}
+            >
+              Track Counselling Response
+            </button>
+          </div>
+
+          {inquiryModalTab === 'track' ? (
+            <form className="cw-inquiry-form" onSubmit={handleTrackInquiry}>
+              {trackError && <div className="login-error" role="alert">{trackError}</div>}
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="cw-trk-ref">Reference ID</label>
+                  <input id="cw-trk-ref" className="input" value={trackRef} onChange={(e) => setTrackRef(e.target.value)} placeholder="e.g. ADM-A1B2C3" required />
+                </div>
+                <div className="field">
+                  <label htmlFor="cw-trk-phone">Registered Phone</label>
+                  <input id="cw-trk-phone" className="input" value={trackPhone} onChange={(e) => setTrackPhone(e.target.value)} placeholder="+91-XXXXXXXXXX" required />
+                </div>
+              </div>
+              {trackResult && (
+                <div className="cw-modal-notice" style={{ marginTop: 10 }}>
+                  <div className="cw-tag-pill cw-tag-success">Status: {trackResult.status.toUpperCase()}</div>
+                  <p className="cw-body-copy" style={{ marginTop: 8 }}>
+                    <strong>{trackResult.name}</strong> ({trackResult.programme}) · Mode: {trackResult.preferredMode}
+                  </p>
+                  {trackResult.counsellorName && (
+                    <p className="cw-body-copy"><strong>Counsellor:</strong> {trackResult.counsellorName}</p>
+                  )}
+                  {trackResult.followUpDate && (
+                    <p className="cw-body-copy"><strong>Follow-up Date:</strong> {trackResult.followUpDate}</p>
+                  )}
+                  <p className="cw-body-copy">
+                    <strong>Counselling Response:</strong>{' '}
+                    {trackResult.counsellorResponse || 'Your application is queued with the Counselling Department. They will respond shortly.'}
+                  </p>
+                </div>
+              )}
+              <div className="cw-modal-actions">
+                <button type="submit" className="btn btn-primary" disabled={trackBusy}>
+                  {trackBusy ? 'Checking…' : 'Check Status'}
+                </button>
+                <button type="button" className="btn" onClick={() => setInquiryOpen(false)}>Close</button>
+              </div>
+            </form>
+          ) : inquirySubmitted ? (
             <div className="cw-modal-notice">
               <div className="cw-tag-pill cw-tag-success">{content.inquiry.successTitle}</div>
+              {inquiryReferenceCode && (
+                <p className="cw-body-copy" style={{ marginTop: 8 }}>
+                  <strong>Application Reference ID:</strong> <span className="tabular-nums">{inquiryReferenceCode}</span> (Save this ID to track Counselling Department response).
+                </p>
+              )}
               <p className="cw-body-copy">
                 {content.inquiry.successPrefix}{' '}
                 <strong className="tabular-nums">{COLLEGE_INFO.admissionPhone}</strong>
                 {content.inquiry.successSuffix}
               </p>
               <div className="cw-modal-actions">
+                <button type="button" className="btn" onClick={() => setInquiryModalTab('track')}>
+                  Track Status
+                </button>
                 <button type="button" className="btn btn-primary" onClick={() => setInquiryOpen(false)}>
                   {content.inquiry.doneLabel}
                 </button>
@@ -967,40 +1107,95 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                   {inquiryError}
                 </div>
               )}
-              <div className="field">
-                <label htmlFor="cw-inq-name">{content.inquiry.nameLabel}</label>
-                <input
-                  id="cw-inq-name"
-                  className="input"
-                  value={inquiryName}
-                  onChange={(e) => setInquiryName(e.target.value)}
-                  placeholder={content.inquiry.namePlaceholder}
-                  required
-                />
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="cw-inq-name">{content.inquiry.nameLabel}</label>
+                  <input id="cw-inq-name" className="input" value={inquiryName} onChange={(e) => setInquiryName(e.target.value)} placeholder={content.inquiry.namePlaceholder} required />
+                </div>
+                <div className="field">
+                  <label htmlFor="cw-inq-phone">{content.inquiry.phoneLabel}</label>
+                  <input id="cw-inq-phone" className="input" value={inquiryPhone} onChange={(e) => setInquiryPhone(e.target.value)} placeholder={content.inquiry.phonePlaceholder} required />
+                </div>
+                <div className="field">
+                  <label htmlFor="cw-inq-email">Email ID (Optional)</label>
+                  <input id="cw-inq-email" type="email" className="input" value={inquiryEmail} onChange={(e) => setInquiryEmail(e.target.value)} placeholder="applicant@example.com" />
+                </div>
+                <div className="field">
+                  <label htmlFor="cw-inq-guardian">Father / Guardian Name</label>
+                  <input id="cw-inq-guardian" className="input" value={inquiryGuardian} onChange={(e) => setInquiryGuardian(e.target.value)} placeholder="Father or guardian name" />
+                </div>
+                <div className="field">
+                  <label htmlFor="cw-inq-dob">Date of Birth</label>
+                  <input id="cw-inq-dob" type="date" className="input" value={inquiryDob} onChange={(e) => setInquiryDob(e.target.value)} />
+                </div>
+                <div className="field">
+                  <label htmlFor="cw-inq-gender">Gender</label>
+                  <select id="cw-inq-gender" className="input" value={inquiryGender} onChange={(e) => setInquiryGender(e.target.value)}>
+                    <option value="">Select</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="cw-inq-category">Category</label>
+                  <select id="cw-inq-category" className="input" value={inquiryCategory} onChange={(e) => setInquiryCategory(e.target.value)}>
+                    <option value="">Select</option>
+                    <option value="General">General</option>
+                    <option value="OBC">OBC</option>
+                    <option value="SC">SC</option>
+                    <option value="ST">ST</option>
+                    <option value="EWS">EWS</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="cw-inq-program">{content.inquiry.programLabel}</label>
+                  <select id="cw-inq-program" className="input" value={inquiryProgram} onChange={(e) => setInquiryProgram(e.target.value)}>
+                    {content.inquiry.programOptions.map((option) => (
+                      <option key={option}>{option}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="cw-inq-qual">Last Qualification</label>
+                  <input id="cw-inq-qual" className="input" value={inquiryQualification} onChange={(e) => setInquiryQualification(e.target.value)} placeholder="e.g. 12th Pass / B.Sc." />
+                </div>
+                <div className="field">
+                  <label htmlFor="cw-inq-board">Board / University</label>
+                  <input id="cw-inq-board" className="input" value={inquiryBoard} onChange={(e) => setInquiryBoard(e.target.value)} placeholder="e.g. CBSE / HBSE / MDU" />
+                </div>
+                <div className="field">
+                  <label htmlFor="cw-inq-pct">Percentage / CGPA</label>
+                  <input id="cw-inq-pct" className="input" value={inquiryPercentage} onChange={(e) => setInquiryPercentage(e.target.value)} placeholder="e.g. 84% or 8.6 CGPA" />
+                </div>
+                <div className="field">
+                  <label htmlFor="cw-inq-year">Passing Year</label>
+                  <input id="cw-inq-year" className="input" value={inquiryPassingYear} onChange={(e) => setInquiryPassingYear(e.target.value)} placeholder="e.g. 2026" />
+                </div>
+                <div className="field">
+                  <label htmlFor="cw-inq-city">City / State</label>
+                  <input id="cw-inq-city" className="input" value={inquiryCity} onChange={(e) => setInquiryCity(e.target.value)} placeholder="e.g. Gurugram, Haryana" />
+                </div>
+                <div className="field">
+                  <label htmlFor="cw-inq-mode">Preferred Counselling Mode</label>
+                  <select id="cw-inq-mode" className="input" value={inquiryMode} onChange={(e) => setInquiryMode(e.target.value as 'Phone Call' | 'Online Counselling' | 'Campus Visit')}>
+                    <option value="Phone Call">Phone Call</option>
+                    <option value="Online Counselling">Online Counselling</option>
+                    <option value="Campus Visit">Campus Visit</option>
+                  </select>
+                </div>
               </div>
-              <div className="field">
-                <label htmlFor="cw-inq-phone">{content.inquiry.phoneLabel}</label>
-                <input
-                  id="cw-inq-phone"
+              <div className="field" style={{ marginTop: 10 }}>
+                <label htmlFor="cw-inq-query">Message / Questions for Counselling Department</label>
+                <textarea
+                  id="cw-inq-query"
                   className="input"
-                  value={inquiryPhone}
-                  onChange={(e) => setInquiryPhone(e.target.value)}
-                  placeholder={content.inquiry.phonePlaceholder}
-                  required
+                  rows={3}
+                  value={inquiryQueryText}
+                  onChange={(e) => setInquiryQueryText(e.target.value)}
+                  placeholder="Subject combination, scholarship eligibility, hostel, or fee inquiry..."
+                  maxLength={600}
                 />
-              </div>
-              <div className="field">
-                <label htmlFor="cw-inq-program">{content.inquiry.programLabel}</label>
-                <select
-                  id="cw-inq-program"
-                  className="input"
-                  value={inquiryProgram}
-                  onChange={(e) => setInquiryProgram(e.target.value)}
-                >
-                  {content.inquiry.programOptions.map((option) => (
-                    <option key={option}>{option}</option>
-                  ))}
-                </select>
               </div>
               <div className="cw-modal-actions">
                 <button type="submit" className="btn btn-primary" disabled={inquiryBusy}>

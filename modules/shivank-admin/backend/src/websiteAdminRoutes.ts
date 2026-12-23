@@ -14,7 +14,14 @@ websiteAdminRouter.use(requireAnyRole('IT_CELL_ADMIN'));
 
 const sectionNames = Object.keys(websiteSectionSchemas) as WebsiteSectionKey[];
 const contentRequestSchema = z.object({ value: z.unknown() }).strict();
-const inquiryStatusSchema = z.object({ status: z.enum(['new', 'contacted', 'resolved']) }).strict();
+const inquiryStatusSchema = z
+  .object({
+    status: z.enum(['new', 'contacted', 'resolved']),
+    counsellorName: z.string().trim().max(120).optional(),
+    counsellorResponse: z.string().trim().max(800).optional(),
+    followUpDate: z.string().trim().max(20).optional(),
+  })
+  .strict();
 const paginationSchema = z.object({
   page: z.coerce.number().int().min(1).max(10000).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -125,9 +132,26 @@ websiteAdminRouter.get('/inquiries', async (req, res, next) => {
       data: {
         items: items.map((item) => ({
           id: String(item._id),
+          referenceCode: item.referenceCode ?? '',
           name: item.name,
           phone: item.phone,
+          email: item.email ?? '',
           programme: item.programme,
+          fatherOrGuardianName: item.fatherOrGuardianName ?? '',
+          dateOfBirth: item.dateOfBirth ?? '',
+          gender: item.gender ?? '',
+          category: item.category ?? '',
+          lastQualification: item.lastQualification ?? '',
+          boardOrUniversity: item.boardOrUniversity ?? '',
+          percentageOrCgpa: item.percentageOrCgpa ?? '',
+          passingYear: item.passingYear ?? '',
+          cityState: item.cityState ?? '',
+          preferredMode: item.preferredMode ?? 'Phone Call',
+          applicantQuery: item.applicantQuery ?? '',
+          counsellorName: item.counsellorName ?? '',
+          counsellorResponse: item.counsellorResponse ?? '',
+          followUpDate: item.followUpDate ?? '',
+          respondedAt: item.respondedAt ? item.respondedAt.toISOString() : null,
           status: item.status,
           createdAt: item.createdAt.toISOString(),
         })),
@@ -161,13 +185,29 @@ websiteAdminRouter.patch('/inquiries/:id/status', async (req, res, next) => {
       return;
     }
     record.status = input.status;
+    if (input.counsellorName !== undefined) record.counsellorName = input.counsellorName;
+    if (input.counsellorResponse !== undefined) {
+      record.counsellorResponse = input.counsellorResponse;
+      if (input.counsellorResponse) record.respondedAt = new Date();
+    }
+    if (input.followUpDate !== undefined) record.followUpDate = input.followUpDate;
     record.statusUpdatedBy = new mongoose.Types.ObjectId(actor.id);
     record.statusUpdatedAt = new Date();
     await record.save();
-    await writeWebsiteAudit(actor, 'WEBSITE_INQUIRY_STATUS_UPDATED', 'Updated an admission inquiry status.', String(record._id), {
+    await writeWebsiteAudit(actor, 'WEBSITE_INQUIRY_STATUS_UPDATED', 'Updated an admission inquiry status and counselling response.', String(record._id), {
       status: input.status,
     });
-    res.json({ data: { id: String(record._id), status: record.status, statusUpdatedAt: record.statusUpdatedAt } });
+    res.json({
+      data: {
+        id: String(record._id),
+        status: record.status,
+        counsellorName: record.counsellorName,
+        counsellorResponse: record.counsellorResponse,
+        followUpDate: record.followUpDate,
+        respondedAt: record.respondedAt,
+        statusUpdatedAt: record.statusUpdatedAt,
+      },
+    });
   } catch (error) {
     next(error);
   }
