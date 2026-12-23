@@ -24,6 +24,7 @@
     "../../modules/saurabh-library/frontend/src",
     "../../modules/shivank-parent/frontend/src",
     "../../modules/nishta-exam/frontend/src",
-    "../../modules/yash-finance/frontend/src"
+    "../../modules/yash-finance/frontend/src",
+    "../../modules/communication/frontend/src"
   ]
 }

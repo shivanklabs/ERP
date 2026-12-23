@@ -28,6 +28,8 @@
     "../../modules/shivank-parent/database/**/*.ts",
     "../../modules/nishta-exam/backend/**/*.ts",
     "../../modules/nishta-exam/database/**/*.ts",
+    "../../modules/communication/backend/**/*.ts",
+    "../../modules/communication/database/**/*.ts",
     "../../shared/auth/backend/**/*.ts"
   ]
 }

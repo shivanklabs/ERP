@@ -48,6 +48,16 @@ function isExamPath(pathname: string): boolean {
 }
 
 /**
+ * Purpose: Determine whether the current browser pathname targets the Official Communication Desk.
+ * Inputs: Browser pathname string.
+ * Outputs: Boolean true for /comm, /comm/*, /communication, or /communication/*.
+ * Side Effects: None.
+ */
+function isCommPath(pathname: string): boolean {
+  return pathname === '/comm' || pathname.startsWith('/comm/') || pathname === '/communication' || pathname.startsWith('/communication/');
+}
+
+/**
  * Purpose: Determine whether the current browser pathname targets the unified ERP sign-in gateway.
  * Inputs: Browser pathname string.
  * Outputs: Boolean true for /erp or /login (including trailing subpaths).
@@ -280,7 +290,7 @@ function PortalRouter() {
     window.scrollTo({ top: 0 });
   }, []);
 
-  if (isAdminPath(pathname) || isStudentPath(pathname) || isLibraryPath(pathname) || /* isParentPath(pathname) || */ isExamPath(pathname) || window.location.hash) {
+  if (isAdminPath(pathname) || isStudentPath(pathname) || isLibraryPath(pathname) || /* isParentPath(pathname) || */ isExamPath(pathname) || isCommPath(pathname) || window.location.hash) {
     return <App />;
   }
   if (pathname === '/finance' || pathname.startsWith('/finance/') || isErpGatewayPath(pathname)) {

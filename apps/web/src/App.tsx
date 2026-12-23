@@ -6,9 +6,10 @@ import LibraryPortal from '../../../modules/saurabh-library/frontend/src/Library
 // Temporarily hidden from frontend:
 // import ParentPortal from '../../../modules/shivank-parent/frontend/src/ParentPortal';
 import ExamPortal from '../../../modules/nishta-exam/frontend/src/ExamPortal';
+import CommunicationPortal from '../../../modules/communication/frontend/src/CommunicationPortal';
 import type { PortalSwitchOption } from '../../../shared/components/src';
 
-type PortalMode = 'admin' | 'student' | 'library' | /* 'parent' | */ 'exam' | 'finance';
+type PortalMode = 'admin' | 'student' | 'library' | /* 'parent' | */ 'exam' | 'finance' | 'comm';
 const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR']);
 
 /**
@@ -21,6 +22,7 @@ function readExplicitPortal(): PortalMode | null {
   const pathname = window.location.pathname.toLowerCase();
   const hash = window.location.hash.toLowerCase();
   if (pathname === '/finance' || pathname.startsWith('/finance/')) return 'finance';
+  if (pathname === '/comm' || pathname.startsWith('/comm/') || pathname === '/communication' || pathname.startsWith('/communication/')) return 'comm';
   if (pathname === '/student' || pathname.startsWith('/student/') || hash.includes('student')) return 'student';
   if (pathname === '/library' || pathname.startsWith('/library/') || hash.includes('library')) return 'library';
   // Temporarily hidden from frontend:
@@ -90,6 +92,8 @@ export default function App() {
   function switchPortal(next: PortalMode) {
     if (next === 'finance') {
       window.history.pushState(null, '', '/finance');
+    } else if (next === 'comm') {
+      window.history.pushState(null, '', '/comm');
     } else if (next === 'student') {
       window.history.pushState(null, '', '/student');
     } else if (next === 'library') {
@@ -146,8 +150,12 @@ export default function App() {
     if (!portalSwitcher.length) portalSwitcher.push({ id: 'library', label: 'Library', onClick: () => switchPortal('library') });
     portalSwitcher.push({ id: 'finance', label: 'Finance', active: portal === 'finance', onClick: () => switchPortal('finance') });
   }
+  if (roles.length > 0) {
+    portalSwitcher.push({ id: 'comm', label: 'Comm Desk', active: portal === 'comm', onClick: () => switchPortal('comm') });
+  }
   const switcherProp = portalSwitcher.length > 1 ? portalSwitcher : undefined;
 
+  if (portal === 'comm') return <CommunicationPortal portalSwitcher={switcherProp} />;
   if (portal === 'finance') return <FinancePortal portalSwitcher={switcherProp} />;
 
   if (portal === 'student') {
