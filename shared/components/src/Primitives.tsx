@@ -199,14 +199,27 @@ export function PaginationBar({
  */
 export function StatusBadge({
   status,
+  children,
   tone,
 }: {
-  status: string;
-  tone?: 'success' | 'warning' | 'danger' | 'neutral';
+  status?: string;
+  children?: ReactNode;
+  tone?: 'success' | 'warning' | 'danger' | 'neutral' | 'ok' | 'warn' | 'bad' | 'info';
 }) {
-  const normalized = status.toLowerCase();
+  const rawLabel = status ?? (typeof children === 'string' || typeof children === 'number' ? String(children) : '');
+  const normalized = rawLabel.toLowerCase();
+  const mappedTone =
+    tone === 'ok'
+      ? 'success'
+      : tone === 'warn'
+        ? 'warning'
+        : tone === 'bad'
+          ? 'danger'
+          : tone === 'info'
+            ? 'neutral'
+            : tone;
   const resolved =
-    tone ??
+    mappedTone ??
     (['active', 'approved', 'connected', 'verified', 'fulfilled', 'paid_offline'].includes(normalized)
       ? 'success'
       : ['pending', 'unavailable', 'requested', 'waitlisted'].includes(normalized)
@@ -214,7 +227,7 @@ export function StatusBadge({
         : ['rejected', 'revoked', 'overdue', 'lost', 'failed'].includes(normalized)
           ? 'danger'
           : 'neutral');
-  return <span className={`status-pill tone-${resolved}`}>{status.replaceAll('_', ' ')}</span>;
+  return <span className={`status-pill tone-${resolved}`}>{status ? status.replaceAll('_', ' ') : children}</span>;
 }
 
 /**
@@ -225,13 +238,16 @@ export function StatusBadge({
  */
 export function InlineNotice({
   tone = 'info',
+  title,
   children,
 }: {
   tone?: 'info' | 'warning' | 'error';
+  title?: string;
   children: ReactNode;
 }) {
   return (
     <div className={`notice-banner ${tone === 'warning' ? 'warn' : tone === 'error' ? 'error' : ''}`.trim()} role={tone === 'error' ? 'alert' : undefined}>
+      {title && <strong>{title}: </strong>}
       {children}
     </div>
   );
@@ -245,10 +261,12 @@ export function InlineNotice({
  */
 export function DialogModal({
   title,
+  subtitle,
   children,
   onClose,
 }: {
   title: string;
+  subtitle?: string;
   children: ReactNode;
   onClose: () => void;
 }) {
@@ -262,7 +280,10 @@ export function DialogModal({
     >
       <section className="modal" role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
-          <h3 className="modal-title">{title}</h3>
+          <div>
+            <h3 className="modal-title">{title}</h3>
+            {subtitle && <p className="secondary-text" style={{ margin: '4px 0 0' }}>{subtitle}</p>}
+          </div>
           <button type="button" className="close-btn" onClick={onClose} aria-label="Close">
             <SwissIcon name="close" size={14} />
           </button>
@@ -302,11 +323,23 @@ export function FormField({
  * Outputs: EmptyState div element.
  * Side Effects: None.
  */
-export function EmptyState({ message, detail }: { message: string; detail?: string }) {
+export function EmptyState({
+  message,
+  detail,
+  title,
+  description,
+}: {
+  message?: string;
+  detail?: string;
+  title?: string;
+  description?: string;
+}) {
+  const heading = message ?? title ?? '';
+  const subtext = detail ?? description;
   return (
     <div className="empty-state">
-      <div className="empty-title">{message}</div>
-      {detail && <div className="empty-detail">{detail}</div>}
+      <div className="empty-title">{heading}</div>
+      {subtext && <div className="empty-detail">{subtext}</div>}
     </div>
   );
 }
@@ -388,6 +421,20 @@ export function SwissAuthCard({
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Purpose: Render a standardized Swiss Academic loading placeholder state.
+ * Inputs: Optional message string.
+ * Outputs: Accessible status container with loading message.
+ * Side Effects: None.
+ */
+export function LoadingState({ message = 'Loading…' }: { message?: string }) {
+  return (
+    <div className="empty-state" role="status" aria-live="polite">
+      <div className="empty-state-title">{message}</div>
     </div>
   );
 }

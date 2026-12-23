@@ -19,6 +19,7 @@ import {
   type SwissIconName,
 } from '../../../../shared/components/src';
 import { AdminAcademicsView, AdminAttendanceView, AdminTimetableView } from './AdminAcademicViews';
+import { AdminExaminationsView } from './AdminExamView';
 import { AdminNotificationsView, AdminReportsView, GatePassesView } from './AdminIntegrationViews';
 import { ActiveSessionsView, PortalControlsPanel, SystemHealthView } from './SuperAdminViews';
 import { ErrorLogsView, EscalationsQueueView, RecoveryVaultView } from './IncidentRecoveryViews';
@@ -376,6 +377,9 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
       {section === 'Attendance' && (
         <AdminAttendanceView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
       )}
+      {section === 'Examinations' && canUseAdminPortal && (
+        <AdminExaminationsView query={query} refresh={dataRefresh} />
+      )}
       {section === 'Gate passes' && <GatePassesView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />}
       {section === 'Notifications' && <AdminNotificationsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
       {section === 'Reports' && canUseAdminPortal && <AdminReportsView csrf={csrf} refresh={dataRefresh} />}
@@ -395,6 +399,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
         (section !== 'Academics' || !canUseAdminPortal) &&
         section !== 'Timetable' &&
         section !== 'Attendance' &&
+        (section !== 'Examinations' || !canUseAdminPortal) &&
         section !== 'Gate passes' &&
         section !== 'Notifications' &&
         (section !== 'Reports' || !canUseAdminPortal) && <IntegrationView section={section} />}
