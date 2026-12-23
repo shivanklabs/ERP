@@ -1,5 +1,23 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { SwissIcon } from './Icons';
+
+type CampusSpotlightSlide = {
+  src: string;
+  label: string;
+};
+
+const CAMPUS_SPOTLIGHT_SLIDES: readonly CampusSpotlightSlide[] = [
+  { src: '/images/campus/slider-1.jpg', label: 'DPG Degree College Campus' },
+  { src: '/images/campus/welcome-campus.jpg', label: 'Main Campus Grounds' },
+  { src: '/images/campus/campus-why.jpg', label: 'Academic Block' },
+  { src: '/images/campus/library.jpg', label: 'Central Library' },
+  { src: '/images/campus/computer-lab.jpg', label: 'Computer Laboratory' },
+  { src: '/images/campus/innovative-labs.jpg', label: 'Innovation Labs' },
+  { src: '/images/campus/classroom-1.jpg', label: 'Lecture Hall' },
+  { src: '/images/campus/sports-1.jpg', label: 'Sports Complex' },
+];
+
+const SPOTLIGHT_INTERVAL_MS = 7000;
 
 export type StatItem = {
   label: string;
@@ -294,10 +312,10 @@ export function EmptyState({ message, detail }: { message: string; detail?: stri
 }
 
 /**
- * Purpose: Render a centered Warm Paper Swiss authentication/status card container.
+ * Purpose: Render a centered Swiss authentication/status card over a rotating campus spotlight background.
  * Inputs: portalLabel string, optional mark character, and children card body.
- * Outputs: SwissAuthCard JSX wrapper.
- * Side Effects: None.
+ * Outputs: SwissAuthCard JSX wrapper with auto-refreshing campus backdrop and minimal slide indicator.
+ * Side Effects: Starts a periodic interval to rotate campus spotlight images and preloads the next image; respects prefers-reduced-motion.
  */
 export function SwissAuthCard({
   portalLabel,
@@ -308,11 +326,67 @@ export function SwissAuthCard({
   mark?: string;
   children: ReactNode;
 }) {
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    if (prefersReducedMotion || CAMPUS_SPOTLIGHT_SLIDES.length <= 1) return undefined;
+
+    const timerId = window.setInterval(() => {
+      setActiveIndex((prev) => (prev + 1) % CAMPUS_SPOTLIGHT_SLIDES.length);
+    }, SPOTLIGHT_INTERVAL_MS);
+
+    return () => window.clearInterval(timerId);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || CAMPUS_SPOTLIGHT_SLIDES.length <= 1) return;
+    const nextSlide = CAMPUS_SPOTLIGHT_SLIDES[(activeIndex + 1) % CAMPUS_SPOTLIGHT_SLIDES.length];
+    const preload = new window.Image();
+    preload.src = nextSlide.src;
+  }, [activeIndex]);
+
+  const currentSlide = CAMPUS_SPOTLIGHT_SLIDES[activeIndex];
+  const slideNumber = String(activeIndex + 1).padStart(2, '0');
+  const totalSlides = String(CAMPUS_SPOTLIGHT_SLIDES.length).padStart(2, '0');
+
   return (
     <div className="login-wrap">
+      <div className="login-spotlight-layer" aria-hidden="true">
+        {CAMPUS_SPOTLIGHT_SLIDES.map((slide, index) => (
+          <div
+            key={slide.src}
+            className={`login-spotlight-slide ${index === activeIndex ? 'is-active' : ''}`}
+            style={{ backgroundImage: `url("${slide.src}")` }}
+          />
+        ))}
+        <div className="login-spotlight-overlay" />
+      </div>
+
       <div className="login-card">
         <SwissBrand portalLabel={portalLabel} mark={mark} />
         {children}
+      </div>
+
+      <div className="login-spotlight-caption" aria-label="Campus spotlight gallery">
+        <div className="login-spotlight-meta">
+          <span className="login-spotlight-index tabular-nums">{slideNumber} / {totalSlides}</span>
+          <span className="login-spotlight-label">{currentSlide.label}</span>
+        </div>
+        <div className="login-spotlight-dots" role="tablist" aria-label="Select campus image">
+          {CAMPUS_SPOTLIGHT_SLIDES.map((slide, index) => (
+            <button
+              key={slide.src}
+              type="button"
+              role="tab"
+              aria-selected={index === activeIndex}
+              aria-label={`Show ${slide.label}`}
+              className={`login-spotlight-dot ${index === activeIndex ? 'is-active' : ''}`}
+              onClick={() => setActiveIndex(index)}
+            />
+          ))}
+        </div>
       </div>
     </div>
   );

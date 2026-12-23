@@ -11,6 +11,7 @@
 ## Project safeguards
 
 - Respect module ownership and use pull requests into `main`; do not push feature work directly to `main`.
+- **No new branches or worktrees without Shivank's approval:** Do NOT create any new Git branch or worktree unless Shivank explicitly asks for one. Most extra/ongoing work should be done on the `core_website` branch.
 - Keep review work visible continuously: commit and push each meaningful, reviewable work chunk promptly, and keep the feature PR current so Claude and teammates can review before the whole task/session is finished. Do not wait until session end to publish accumulated work.
 - Session work must be saved and synced: before ending a task/session, make sure all agent-authored changes are committed in small logical commit(s) on the authorized module/feature branch and pushed to the remote. If the current branch is `main`, create/use the correct feature branch and open/update a PR; never push feature commits directly to `main`.
 - Before each sync, inspect the branch and remote state and bring the working branch up to date without force-pushing. Stage only files changed for the current task; preserve unrelated user or team changes. After syncing, verify the remote head and report the branch, commit hash(es), and PR link. If Git or the remote is unavailable, explain the blocker and do not claim the work is synced.
