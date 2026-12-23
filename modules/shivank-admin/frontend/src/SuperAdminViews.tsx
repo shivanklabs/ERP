@@ -56,11 +56,13 @@ type PortalControls = {
   maintenanceMode: boolean;
   maintenanceMessage: string;
   modules: {
+    faculty: boolean;
     student: boolean;
     library: boolean;
     parent: boolean;
     exam: boolean;
     finance: boolean;
+    comm: boolean;
   };
 };
 
@@ -475,11 +477,13 @@ export function ActiveSessionsView({
 }
 
 const MODULE_LABELS: Array<{ key: keyof PortalControls['modules']; label: string; owner: string }> = [
+  { key: 'faculty', label: 'Faculty Portal', owner: 'shivank-faculty' },
   { key: 'student', label: 'Student Portal', owner: 'dev-student' },
   { key: 'library', label: 'Library Portal', owner: 'saurabh-library' },
   { key: 'parent', label: 'Parent Portal', owner: 'shivank-parent' },
-  { key: 'exam', label: 'Examination Portal', owner: 'nishta-exam (pending)' },
-  { key: 'finance', label: 'Finance Portal', owner: 'yash-finance (pending)' },
+  { key: 'exam', label: 'Examination Portal', owner: 'nishta-exam' },
+  { key: 'finance', label: 'Finance Portal', owner: 'yash-finance' },
+  { key: 'comm', label: 'Communication Desk', owner: 'communication' },
 ];
 
 /**

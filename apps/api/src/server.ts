@@ -177,7 +177,7 @@ let cachedControls: { value: PortalControlsPolicy; expiresAt: number } | null = 
 const DEFAULT_CONTROLS: PortalControlsPolicy = {
   maintenanceMode: false,
   maintenanceMessage: '',
-  modules: { student: true, library: true, parent: true, exam: false, finance: false },
+  modules: { faculty: true, student: true, library: true, parent: true, exam: true, finance: true, comm: true },
 };
 
 /**
@@ -195,11 +195,13 @@ async function getCachedPortalControls(): Promise<PortalControlsPolicy> {
       maintenanceMode: typeof raw?.maintenanceMode === 'boolean' ? raw.maintenanceMode : DEFAULT_CONTROLS.maintenanceMode,
       maintenanceMessage: typeof raw?.maintenanceMessage === 'string' ? raw.maintenanceMessage.slice(0, 300) : '',
       modules: {
+        faculty: typeof raw?.modules?.faculty === 'boolean' ? raw.modules.faculty : true,
         student: typeof raw?.modules?.student === 'boolean' ? raw.modules.student : true,
         library: typeof raw?.modules?.library === 'boolean' ? raw.modules.library : true,
         parent: typeof raw?.modules?.parent === 'boolean' ? raw.modules.parent : true,
-        exam: typeof raw?.modules?.exam === 'boolean' ? raw.modules.exam : false,
-        finance: typeof raw?.modules?.finance === 'boolean' ? raw.modules.finance : false,
+        exam: typeof raw?.modules?.exam === 'boolean' ? raw.modules.exam : true,
+        finance: typeof raw?.modules?.finance === 'boolean' ? raw.modules.finance : true,
+        comm: typeof raw?.modules?.comm === 'boolean' ? raw.modules.comm : true,
       },
     };
     cachedControls = { value, expiresAt: Date.now() + CONTROLS_CACHE_MS };

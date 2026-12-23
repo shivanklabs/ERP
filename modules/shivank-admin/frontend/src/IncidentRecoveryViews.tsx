@@ -197,9 +197,13 @@ export function ErrorLogsView({
             <select className="input" aria-label="Filter by module" value={moduleFilter} onChange={(e) => setModuleFilter(e.target.value)}>
               <option value="all">All modules</option>
               <option value="admin">Admin</option>
+              <option value="faculty">Faculty</option>
               <option value="student">Student</option>
               <option value="library">Library</option>
               <option value="parent">Parent</option>
+              <option value="exam">Exam</option>
+              <option value="finance">Finance</option>
+              <option value="comm">Comm</option>
               <option value="auth">Auth</option>
               <option value="other">Other</option>
             </select>

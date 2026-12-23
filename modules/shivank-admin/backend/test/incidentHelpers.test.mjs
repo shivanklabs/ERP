@@ -16,9 +16,13 @@ test('sanitizeRequestPath strips query strings and caps length', () => {
 
 test('detectModuleFromPath maps API routes to owning portal module', () => {
   assert.equal(detectModuleFromPath('/api/admin/users?page=2'), 'admin');
+  assert.equal(detectModuleFromPath('/api/faculty/dashboard'), 'faculty');
   assert.equal(detectModuleFromPath('/api/student/gatepasses'), 'student');
   assert.equal(detectModuleFromPath('/api/library/books'), 'library');
   assert.equal(detectModuleFromPath('/api/parent/children'), 'parent');
+  assert.equal(detectModuleFromPath('/api/exam/results'), 'exam');
+  assert.equal(detectModuleFromPath('/api/finance/ledger'), 'finance');
+  assert.equal(detectModuleFromPath('/api/comm/threads'), 'comm');
   assert.equal(detectModuleFromPath('/api/auth/login'), 'auth');
   assert.equal(detectModuleFromPath('/api/health'), 'other');
 });
@@ -27,7 +31,7 @@ test('shouldBlockPortalRequest blocks non-admins on maintenance or disabled modu
   const maintenanceOn = {
     maintenanceMode: true,
     maintenanceMessage: 'Planned downtime until 11 PM.',
-    modules: { student: true, library: true, parent: true, exam: false, finance: false },
+    modules: { faculty: true, student: true, library: true, parent: true, exam: true, finance: true, comm: true },
   };
   assert.deepEqual(shouldBlockPortalRequest(maintenanceOn, 'student', false), {
     blocked: true,
@@ -38,7 +42,7 @@ test('shouldBlockPortalRequest blocks non-admins on maintenance or disabled modu
   const libraryOff = {
     maintenanceMode: false,
     maintenanceMessage: '',
-    modules: { student: true, library: false, parent: true, exam: false, finance: false },
+    modules: { faculty: true, student: true, library: false, parent: true, exam: true, finance: true, comm: true },
   };
   assert.equal(shouldBlockPortalRequest(libraryOff, 'library', false).blocked, true);
   assert.equal(shouldBlockPortalRequest(libraryOff, 'student', false).blocked, false);

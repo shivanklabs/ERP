@@ -123,11 +123,13 @@ const portalControlsSchema = z.object({
   maintenanceMode: z.boolean(),
   maintenanceMessage: z.string().trim().max(300).default(''),
   modules: z.object({
+    faculty: z.boolean(),
     student: z.boolean(),
     library: z.boolean(),
     parent: z.boolean(),
     exam: z.boolean(),
     finance: z.boolean(),
+    comm: z.boolean(),
   }).strict(),
 }).strict();
 type PortalControls = z.infer<typeof portalControlsSchema>;
@@ -135,11 +137,13 @@ const DEFAULT_PORTAL_CONTROLS: PortalControls = {
   maintenanceMode: false,
   maintenanceMessage: '',
   modules: {
+    faculty: true,
     student: true,
     library: true,
     parent: true,
-    exam: false,
-    finance: false,
+    exam: true,
+    finance: true,
+    comm: true,
   },
 };
 
@@ -1216,12 +1220,14 @@ adminRouter.get('/system/health', requireAnyRole('IT_CELL_ADMIN'), async (_req, 
         roleBreakdown: roleGroups.map((entry) => ({ role: entry._id, count: entry.count })),
         maintenanceMode: controls.maintenanceMode,
         modules: [
-          { id: 'admin', name: 'Administration (shivank-admin)', status: 'connected', enabled: true, note: 'Accounts, departments, delegation, audit logs, and system controls live.' },
+          { id: 'admin', name: 'Administration (shivank-admin)', status: 'connected', enabled: true, note: 'Accounts, departments, delegation, audit logs, website CMS, and system controls live.' },
+          { id: 'faculty', name: 'Faculty Portal (shivank-faculty)', status: 'connected', enabled: controls.modules.faculty, note: 'Role-adaptive faculty workspace, attendance windows, bindings, and marks connected.' },
           { id: 'student', name: 'Student Portal (dev-student)', status: 'connected', enabled: controls.modules.student, note: 'Student profiles, attendance, courses, and gate passes connected.' },
           { id: 'library', name: 'Library Portal (saurabh-library)', status: 'connected', enabled: controls.modules.library, note: 'Catalog, circulation, fines, and resources connected.' },
           { id: 'parent', name: 'Parent Portal (shivank-parent)', status: 'connected', enabled: controls.modules.parent, note: 'Verified guardian links and read-only parent views connected.' },
-          { id: 'exam', name: 'Examination Portal (nishta-exam)', status: 'pending', enabled: controls.modules.exam, note: 'Module backend/frontend integration pending.' },
-          { id: 'finance', name: 'Finance Portal (yash-finance)', status: 'pending', enabled: controls.modules.finance, note: 'Module backend/frontend integration pending.' },
+          { id: 'exam', name: 'Examination Portal (nishta-exam)', status: 'connected', enabled: controls.modules.exam, note: 'Exams, timetables, admit cards, marks, results, and revaluation connected.' },
+          { id: 'finance', name: 'Finance Portal (yash-finance)', status: 'connected', enabled: controls.modules.finance, note: 'Fee structures, ledgers, receipts, and finance contracts connected.' },
+          { id: 'comm', name: 'Communication Desk (communication)', status: 'connected', enabled: controls.modules.comm, note: 'Live department-isolated messaging, class groups, and official broadcasts connected.' },
         ],
       },
     });

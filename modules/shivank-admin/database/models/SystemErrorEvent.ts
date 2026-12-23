@@ -1,6 +1,6 @@
 import { model, Schema, type InferSchemaType } from 'mongoose';
 
-export const SYSTEM_ERROR_MODULES = ['admin', 'student', 'library', 'parent', 'auth', 'other'] as const;
+export const SYSTEM_ERROR_MODULES = ['admin', 'faculty', 'student', 'library', 'parent', 'exam', 'finance', 'comm', 'auth', 'other'] as const;
 export type SystemErrorModule = (typeof SYSTEM_ERROR_MODULES)[number];
 
 const systemErrorEventSchema = new Schema({

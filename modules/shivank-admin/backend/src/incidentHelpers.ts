@@ -1,6 +1,6 @@
 import type { SystemErrorModule } from '../../database/models/SystemErrorEvent.js';
 
-export type PortalToggleKey = 'student' | 'library' | 'parent' | 'exam' | 'finance';
+export type PortalToggleKey = 'faculty' | 'student' | 'library' | 'parent' | 'exam' | 'finance' | 'comm';
 
 export type PortalControlsPolicy = {
   maintenanceMode: boolean;
@@ -29,9 +29,13 @@ export function sanitizeRequestPath(rawPath: string): string {
 export function detectModuleFromPath(path: string): SystemErrorModule {
   const normalized = sanitizeRequestPath(path).toLowerCase();
   if (normalized.startsWith('/api/admin') || normalized.startsWith('/admin')) return 'admin';
+  if (normalized.startsWith('/api/faculty') || normalized.startsWith('/faculty')) return 'faculty';
   if (normalized.startsWith('/api/student') || normalized.startsWith('/student')) return 'student';
   if (normalized.startsWith('/api/library') || normalized.startsWith('/library')) return 'library';
   if (normalized.startsWith('/api/parent') || normalized.startsWith('/parent')) return 'parent';
+  if (normalized.startsWith('/api/exam') || normalized.startsWith('/exam')) return 'exam';
+  if (normalized.startsWith('/api/finance') || normalized.startsWith('/finance')) return 'finance';
+  if (normalized.startsWith('/api/comm') || normalized.startsWith('/comm')) return 'comm';
   if (normalized.startsWith('/api/auth') || normalized.startsWith('/auth')) return 'auth';
   return 'other';
 }
