@@ -1458,12 +1458,10 @@ function Users({
         }
         actions={
           <>
-            {/* Temporarily hidden from frontend:
             <a className="btn" href="/parent">
               Guardian links
               <SwissIcon name="arrowRight" size={13} />
             </a>
-            */}
             <button type="button" className="btn btn-primary" onClick={openCreateModal}>
               <SwissIcon name="plus" size={14} />
               {section === 'Students' ? 'Create student' : section === 'Faculty' ? 'Create faculty' : 'Create account'}
