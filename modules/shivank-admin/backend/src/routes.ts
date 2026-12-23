@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { actorFrom, deleteUserSessions, requireAnyRole, requireAuthenticated, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { AdminSetting } from '../../database/models/AdminSetting.js';
 import { academicAdminRouter } from './academicAdminRoutes.js';
+import { examAdminRouter } from './examAdminRoutes.js';
 import { facultyReplacementRouter } from './facultyReplacementRoutes.js';
 import { websiteAdminRouter } from './websiteAdminRoutes.js';
 import { AuditLog } from '../../database/models/AuditLog.js';
@@ -1805,6 +1806,7 @@ adminRouter.put('/users/:id/details', requireAnyRole(...adminRoles, 'CLASS_MENTO
   } catch (error) { next(error); }
 });
 
+adminRouter.use('/examinations', examAdminRouter);
 adminRouter.use('/faculty-replacements', facultyReplacementRouter);
 
 export const ADMIN_MODULE_ROLES = adminRoles;
