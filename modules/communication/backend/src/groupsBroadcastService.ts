@@ -13,6 +13,7 @@ import {
 } from '../../database/models/CommBroadcast.js';
 import { deanCoversDepartment, deriveActorScope, type ActorScope } from './policy.js';
 import { CommServiceError, hydrateActorContext } from './service.js';
+import { dispatchHighPriorityNotice } from './externalDispatch.js';
 import { emitToUsers } from './wsHub.js';
 
 /**
@@ -486,6 +487,20 @@ export async function createBroadcast(
   );
 
   if (autoApprove) {
+    const dispatchResult = await dispatchHighPriorityNotice({
+      broadcastId: String(broadcast._id),
+      broadcastCode: broadcast.broadcastCode,
+      title: broadcast.title,
+      body: broadcast.body,
+      category: broadcast.category,
+      priority: broadcast.priority,
+      departmentCode: department.code,
+      targetAudience: input.targetAudience,
+    });
+    if (dispatchResult.status !== broadcast.externalDispatchStatus) {
+      broadcast.externalDispatchStatus = dispatchResult.status;
+      await broadcast.save();
+    }
     await notifyBroadcastAudience(broadcast._id, broadcast.broadcastCode, broadcast.title, broadcast.category, broadcast.priority, input.departmentId, input.targetAudience, input.targetGroupId ?? null, now);
   } else if (department.hodUserId) {
     emitToUsers([String(department.hodUserId)], {
@@ -553,6 +568,21 @@ export async function reviewBroadcast(
   );
 
   if (input.status === 'APPROVED') {
+    const dept = await Department.findOne({ _id: broadcast.departmentId }).select('code').lean();
+    const dispatchResult = await dispatchHighPriorityNotice({
+      broadcastId: String(broadcast._id),
+      broadcastCode: broadcast.broadcastCode,
+      title: broadcast.title,
+      body: broadcast.body,
+      category: broadcast.category,
+      priority: broadcast.priority,
+      departmentCode: dept?.code ?? 'DEPT',
+      targetAudience: broadcast.targetAudience,
+    });
+    if (dispatchResult.status !== broadcast.externalDispatchStatus) {
+      broadcast.externalDispatchStatus = dispatchResult.status;
+      await broadcast.save();
+    }
     await notifyBroadcastAudience(
       broadcast._id,
       broadcast.broadcastCode,
