@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "workspaces": ["apps/web", "apps/api", "modules/shivank-admin", "modules/shivank-parent", "modules/dev-student", "modules/saurabh-library", "modules/nishta-exam", "modules/yash-finance", "modules/communication", "shared/auth"],
+  "workspaces": ["apps/web", "apps/api", "modules/shivank-admin", "modules/shivank-faculty", "modules/shivank-parent", "modules/dev-student", "modules/saurabh-library", "modules/nishta-exam", "modules/yash-finance", "modules/communication", "shared/auth"],
   "scripts": {
     "dev": "node tools/dev-all.mjs",
     "dev:web": "npm run dev --workspace college-erp-web",
@@ -21,6 +21,7 @@
     "seed:finance": "npm exec --workspace college-erp-api -- tsx ../../modules/yash-finance/backend/demo.ts",
     "test:finance": "npm exec --workspace college-erp-api -- tsx --test ../../modules/yash-finance/backend/test/*.test.mjs",
     "test:parent": "node --test modules/shivank-parent/backend/test/*.test.mjs",
+    "test:faculty": "node --test modules/shivank-faculty/backend/test/*.test.mjs",
     "test:exam": "node --test modules/nishta-exam/backend/test/*.test.mjs",
     "test:comm": "node --test modules/communication/backend/test/*.test.mjs"
   }

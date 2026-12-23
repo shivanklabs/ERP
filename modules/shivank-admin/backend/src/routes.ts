@@ -15,6 +15,8 @@ import { CourseOffering } from '../../../dev-student/database/models/CourseOffer
 import { GatepassRequest } from '../../../dev-student/database/models/GatepassRequest.js';
 import { StudentAnnouncement } from '../../../dev-student/database/models/StudentAnnouncement.js';
 import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
+import { loadFacultyAccessPolicy, saveFacultyAccessPolicy } from '../../../shivank-faculty/backend/src/facultyService.js';
+import { ROLE_HIERARCHY_RANK } from '../../../shivank-faculty/shared/contracts.js';
 import { GuardianStudentLink } from '../../../shivank-parent/database/models/GuardianStudentLink.js';
 import { ParentNotification } from '../../../shivank-parent/database/models/ParentNotification.js';
 import {
@@ -1093,6 +1095,45 @@ adminRouter.get('/reports', requireAnyRole(...adminRoles), async (_req, res, nex
         ],
       },
     });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Return the current Admin-controlled Faculty Portal role access policy and hierarchy ranks.
+ * Inputs: Authenticated IT_CELL_ADMIN request.
+ * Outputs: JSON payload with policy and roleRanks.
+ * Side Effects: Reads AdminSetting collection.
+ */
+adminRouter.get('/settings/faculty-policy', requireAnyRole('IT_CELL_ADMIN'), async (_req, res, next) => {
+  try {
+    const policy = await loadFacultyAccessPolicy();
+    res.json({ data: { policy, roleRanks: ROLE_HIERARCHY_RANK } });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Validate and save the IT_CELL_ADMIN Faculty Portal role access policy matrix.
+ * Inputs: Request body conforming to FacultyAccessPolicy object.
+ * Outputs: JSON response containing normalized saved policy.
+ * Side Effects: Upserts AdminSetting document and records FACULTY_POLICY_UPDATED audit log.
+ */
+adminRouter.put('/settings/faculty-policy', requireAnyRole('IT_CELL_ADMIN'), async (req, res, next) => {
+  try {
+    const capabilitySchema = z.object({
+      read: z.boolean(),
+      write: z.boolean(),
+      assign: z.boolean().optional(),
+      approve: z.boolean().optional(),
+      export: z.boolean().optional(),
+    }).strict();
+    const roleMapSchema = z.record(z.string(), capabilitySchema);
+    const policySchema = z.object({
+      roles: z.record(z.string(), roleMapSchema),
+      userOverrides: z.record(z.string(), z.record(z.string(), capabilitySchema.partial())).optional(),
+    }).strict();
+    const parsed = policySchema.parse(req.body ?? {});
+    const saved = await saveFacultyAccessPolicy(actorFrom(res), parsed as Parameters<typeof saveFacultyAccessPolicy>[1]);
+    res.json({ data: { policy: saved } });
   } catch (error) { next(error); }
 });
 

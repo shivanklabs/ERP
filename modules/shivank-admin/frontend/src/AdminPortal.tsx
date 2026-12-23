@@ -20,6 +20,7 @@ import {
 } from '../../../../shared/components/src';
 import { AdminAcademicsView, AdminAttendanceView, AdminTimetableView } from './AdminAcademicViews';
 import { AdminNotificationsView, AdminReportsView, GatePassesView } from './AdminIntegrationViews';
+import { FacultyPolicySettings } from './FacultyPolicySettings';
 import WebsiteContentEditor from './WebsiteContentEditor';
 
 type Assignment = { role: string; departmentId?: string; classId?: string };
@@ -1858,6 +1859,9 @@ function Settings({ csrf, refresh, onChanged }: { csrf: string; refresh: number;
           </table>
         </div>
       </SectionBlock>
+      <div style={{ marginTop: 16 }}>
+        <FacultyPolicySettings csrf={csrf} refresh={refresh} onChanged={onChanged} />
+      </div>
     </>
   );
 }
