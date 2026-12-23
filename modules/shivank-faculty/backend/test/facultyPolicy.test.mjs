@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-// Pure test mirror of the strict hierarchy & policy logic so `node --test` runs without needing installed TS build deps.
+// Pure test mirror of strict hierarchy, attendance window, and marks calculation rules
+// so `node --test` executes cleanly without needing installed TS build deps.
 const ROLE_HIERARCHY_RANK = {
   IT_CELL_ADMIN: 100,
   PRINCIPAL: 90,
@@ -37,6 +38,20 @@ function canAssign(assigner, assignee, allowAssign) {
   const toDepts = assignee.assignments.filter((a) => a.departmentId).map((a) => a.departmentId);
   if (!toDepts.some((d) => fromDepts.includes(d))) return { allowed: false, reason: 'scope' };
   return { allowed: true };
+}
+
+function computeAttendanceMarks(attended, total, max) {
+  if (total <= 0 || max <= 0) return { attendancePercent: 0, attendanceMarks: 0 };
+  const ratio = Math.min(1, Math.max(0, attended / total));
+  return {
+    attendancePercent: Math.round(ratio * 10000) / 100,
+    attendanceMarks: Math.round(ratio * max * 100) / 100,
+  };
+}
+
+function evalWindow(dayOfWeek, minutes, startMin, offMin, sundayEnabled = true) {
+  if (dayOfWeek === 'SUN') return sundayEnabled;
+  return minutes >= startMin && minutes <= offMin;
 }
 
 test('HOD can assign work to lower-rank FACULTY in the same department', () => {
@@ -76,4 +91,20 @@ test('Self assignment and non-faculty recipients (STUDENT/PARENT) are rejected',
   const student = { id: 's1', assignments: [{ role: 'STUDENT', departmentId: 'd-cse' }] };
   assert.deepEqual(canAssign(hod, hod, true), { allowed: false, reason: 'self' });
   assert.deepEqual(canAssign(hod, student, true), { allowed: false, reason: 'role' });
+});
+
+test('Attendance marks scale proportionally with percent and configurable semester max', () => {
+  assert.deepEqual(computeAttendanceMarks(20, 20, 10), { attendancePercent: 100, attendanceMarks: 10 });
+  assert.deepEqual(computeAttendanceMarks(15, 20, 10), { attendancePercent: 75, attendanceMarks: 7.5 });
+  assert.deepEqual(computeAttendanceMarks(15, 20, 20), { attendancePercent: 75, attendanceMarks: 15 });
+  assert.deepEqual(computeAttendanceMarks(0, 0, 10), { attendancePercent: 0, attendanceMarks: 0 });
+});
+
+test('Attendance window enforces lecture start -> college off Mon-Sat and Sunday maintenance', () => {
+  assert.equal(evalWindow('MON', 8 * 60 + 55, 9 * 60, 17 * 60), false); // before lecture
+  assert.equal(evalWindow('MON', 9 * 60, 9 * 60, 17 * 60), true); // lecture start
+  assert.equal(evalWindow('WED', 16 * 60 + 30, 9 * 60, 17 * 60), true); // before college off
+  assert.equal(evalWindow('FRI', 17 * 60 + 1, 9 * 60, 17 * 60), false); // after college off
+  assert.equal(evalWindow('SUN', 22 * 60, 9 * 60, 17 * 60, true), true); // Sunday maintenance
+  assert.equal(evalWindow('SUN', 12 * 60, 9 * 60, 17 * 60, false), false); // Sunday disabled
 });

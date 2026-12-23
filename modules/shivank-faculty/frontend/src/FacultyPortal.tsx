@@ -10,6 +10,7 @@ import {
   type SwissIconName,
 } from '../../../../shared/components/src';
 import type { FacultyResource, WorkspaceManifest } from '../../shared/contracts';
+import { FacultyAssignmentsDesk, FacultyAttendanceDesk, FacultyMarksDesk } from './FacultyAcademicDesks';
 import { FacultyDashboardView, FacultyDirectoryView, FacultyScopedResourceView, FacultyTasksView } from './FacultyViews';
 
 type ApiEnvelope<T> = { data: T; error?: string; message?: string };
@@ -37,6 +38,7 @@ const RESOURCE_ICONS: Record<FacultyResource, SwissIconName> = {
   students: 'student',
   attendance: 'clock',
   assignments: 'faculty',
+  marks: 'exam',
   announcements: 'bell',
   gatepasses: 'gatepass',
   reports: 'report',
@@ -230,6 +232,12 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
         <FacultyTasksView api={api} manifest={bootstrap.manifest} currentUserId={bootstrap.user.id} onToast={showToast} />
       ) : activeNav === 'directory' ? (
         <FacultyDirectoryView api={api} searchQuery={searchQuery} />
+      ) : activeNav === 'attendance' ? (
+        <FacultyAttendanceDesk api={api} manifest={bootstrap.manifest} onToast={showToast} />
+      ) : activeNav === 'assignments' ? (
+        <FacultyAssignmentsDesk api={api} manifest={bootstrap.manifest} onToast={showToast} />
+      ) : activeNav === 'marks' ? (
+        <FacultyMarksDesk api={api} manifest={bootstrap.manifest} onToast={showToast} />
       ) : activeNav ? (
         <FacultyScopedResourceView
           resource={activeNav}

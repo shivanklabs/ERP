@@ -11,7 +11,6 @@ import type { PortalSwitchOption } from '../../../shared/components/src';
 
 type PortalMode = 'admin' | 'faculty' | 'student' | 'library' | /* 'parent' | */ 'exam' | 'finance';
 const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR']);
-const FACULTY_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR', 'FACULTY', 'STAFF']);
 
 /**
  * Purpose: Resolve explicit portal selection from browser pathname or URL hash.
@@ -110,51 +109,20 @@ export default function App() {
     setPortal(next);
   }
 
-  const isAdmin = roles.some((role) => ADMIN_ROLES.has(role));
-  const isExamAdmin = roles.includes('EXAM_ADMIN');
-  const isFaculty = roles.includes('FACULTY');
-  const hasFacultyAccess = roles.some((role) => FACULTY_ROLES.has(role));
-  const isStudent = roles.includes('STUDENT');
-  // Temporarily hidden from frontend:
-  // const isParent = roles.includes('PARENT');
-
+  const isItCellAdmin = roles.includes('IT_CELL_ADMIN');
   const portalSwitcher: PortalSwitchOption[] = [];
-  if (isAdmin) {
+  // Only IT_CELL_ADMIN receives cross-portal switching; all other IDs stay permanently on their Admin-assigned portal.
+  if (isItCellAdmin) {
     portalSwitcher.push(
       { id: 'admin', label: 'Admin', active: portal === 'admin', onClick: () => switchPortal('admin') },
       { id: 'faculty', label: 'Faculty', active: portal === 'faculty', onClick: () => switchPortal('faculty') },
       { id: 'exam', label: 'Exam Cell', active: portal === 'exam', onClick: () => switchPortal('exam') },
       { id: 'student', label: 'Student', active: portal === 'student', onClick: () => switchPortal('student') },
       { id: 'library', label: 'Library', active: portal === 'library', onClick: () => switchPortal('library') },
+      { id: 'finance', label: 'Finance', active: portal === 'finance', onClick: () => switchPortal('finance') },
       // Temporarily hidden from frontend:
       // { id: 'parent', label: 'Parent', active: portal === 'parent', onClick: () => switchPortal('parent') },
     );
-  } else if (isExamAdmin || isFaculty || hasFacultyAccess) {
-    if (hasFacultyAccess) {
-      portalSwitcher.push({ id: 'faculty', label: 'Faculty', active: portal === 'faculty', onClick: () => switchPortal('faculty') });
-    }
-    portalSwitcher.push(
-      { id: 'exam', label: 'Exam Cell', active: portal === 'exam', onClick: () => switchPortal('exam') },
-      { id: 'library', label: 'Library', active: portal === 'library', onClick: () => switchPortal('library') },
-    );
-  } else if (isStudent) {
-    portalSwitcher.push(
-      { id: 'student', label: 'Student', active: portal === 'student', onClick: () => switchPortal('student') },
-      { id: 'exam', label: 'Exam Cell', active: portal === 'exam', onClick: () => switchPortal('exam') },
-      { id: 'library', label: 'Library', active: portal === 'library', onClick: () => switchPortal('library') },
-    );
-  }
-  // Temporarily hidden from frontend:
-  // else if (isParent && roles.some((r) => ['FACULTY', 'STAFF'].includes(r))) {
-  //   portalSwitcher.push(
-  //     { id: 'parent', label: 'Parent', active: portal === 'parent', onClick: () => switchPortal('parent') },
-  //     { id: 'library', label: 'Library', active: portal === 'library', onClick: () => switchPortal('library') },
-  //   );
-  // }
-
-  if (roles.includes('IT_CELL_ADMIN') || (portal === 'finance' && roles.includes('STAFF'))) {
-    if (!portalSwitcher.length) portalSwitcher.push({ id: 'library', label: 'Library', onClick: () => switchPortal('library') });
-    portalSwitcher.push({ id: 'finance', label: 'Finance', active: portal === 'finance', onClick: () => switchPortal('finance') });
   }
   const switcherProp = portalSwitcher.length > 1 ? portalSwitcher : undefined;
 
