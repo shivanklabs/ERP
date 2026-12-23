@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import dotenv from 'dotenv';
 dotenv.config();
 dotenv.config({ path: '../../.env' });
@@ -25,6 +26,16 @@ import { registerGuardianLinkVerifier, registerSaurabhLibraryContracts } from '.
 import { parentRouter } from '../../../modules/shivank-parent/backend/src/routes.js';
 import { facultyRouter } from '../../../modules/shivank-faculty/backend/src/routes.js';
 import { isVerifiedLibraryGuardian } from '../../../modules/shivank-parent/backend/src/services/parentService.js';
+import { AdminSetting } from '../../../modules/shivank-admin/database/models/AdminSetting.js';
+import { SystemErrorEvent } from '../../../modules/shivank-admin/database/models/SystemErrorEvent.js';
+import { User } from '../../../modules/shivank-admin/database/models/User.js';
+import {
+  detectModuleFromPath,
+  sanitizeRequestPath,
+  shouldBlockPortalRequest,
+  type PortalControlsPolicy,
+  type PortalToggleKey,
+} from '../../../modules/shivank-admin/backend/src/incidentHelpers.js';
 import { examRouter } from '../../../modules/nishta-exam/backend/src/routes.js';
 import { initExamContractProvider } from '../../../modules/nishta-exam/backend/src/examContractProvider.js';
 
@@ -161,14 +172,95 @@ const publicInquiryLimiter = rateLimit({
   message: { error: 'Too many inquiry submissions. Try again later.' },
 });
 
+const CONTROLS_CACHE_MS = 10_000;
+let cachedControls: { value: PortalControlsPolicy; expiresAt: number } | null = null;
+const DEFAULT_CONTROLS: PortalControlsPolicy = {
+  maintenanceMode: false,
+  maintenanceMessage: '',
+  modules: { faculty: true, student: true, library: true, parent: true, exam: true, finance: true, comm: true },
+};
+
+/**
+ * Purpose: Read cached portal-controls policy from MongoDB with a short 10s TTL to avoid per-request DB load.
+ * Inputs: None.
+ * Outputs: PortalControlsPolicy object (falls back to safe enabled defaults on read failure).
+ * Side Effects: Periodically queries AdminSetting 'portal-controls' and updates in-memory cache.
+ */
+async function getCachedPortalControls(): Promise<PortalControlsPolicy> {
+  if (cachedControls && cachedControls.expiresAt > Date.now()) return cachedControls.value;
+  try {
+    const saved = await AdminSetting.findOne({ key: 'portal-controls' }).lean();
+    const raw = saved?.value as Partial<PortalControlsPolicy> | undefined;
+    const value: PortalControlsPolicy = {
+      maintenanceMode: typeof raw?.maintenanceMode === 'boolean' ? raw.maintenanceMode : DEFAULT_CONTROLS.maintenanceMode,
+      maintenanceMessage: typeof raw?.maintenanceMessage === 'string' ? raw.maintenanceMessage.slice(0, 300) : '',
+      modules: {
+        faculty: typeof raw?.modules?.faculty === 'boolean' ? raw.modules.faculty : true,
+        student: typeof raw?.modules?.student === 'boolean' ? raw.modules.student : true,
+        library: typeof raw?.modules?.library === 'boolean' ? raw.modules.library : true,
+        parent: typeof raw?.modules?.parent === 'boolean' ? raw.modules.parent : true,
+        exam: typeof raw?.modules?.exam === 'boolean' ? raw.modules.exam : true,
+        finance: typeof raw?.modules?.finance === 'boolean' ? raw.modules.finance : true,
+        comm: typeof raw?.modules?.comm === 'boolean' ? raw.modules.comm : true,
+      },
+    };
+    cachedControls = { value, expiresAt: Date.now() + CONTROLS_CACHE_MS };
+    return value;
+  } catch {
+    return cachedControls?.value ?? DEFAULT_CONTROLS;
+  }
+}
+
+/**
+ * Purpose: Enforce maintenance mode and per-module kill-switch toggles on portal routers while exempting IT_CELL_ADMIN.
+ * Inputs: Target PortalToggleKey.
+ * Outputs: Express middleware returning 503 when blocked or calling next().
+ * Side Effects: Reads cached policy and checks the session user's role only when a block is active.
+ */
+function portalAvailabilityGuard(moduleKey: PortalToggleKey): express.RequestHandler {
+  return async (req, res, next) => {
+    try {
+      const controls = await getCachedPortalControls();
+      if (!controls.maintenanceMode && controls.modules[moduleKey] !== false) {
+        next();
+        return;
+      }
+      let isItCellAdmin = false;
+      if (req.session.userId) {
+        const account = await User.findOne({ _id: req.session.userId, status: 'active', deletedAt: null })
+          .select('assignments.role')
+          .lean();
+        isItCellAdmin = Boolean(account?.assignments.some((entry) => entry.role === 'IT_CELL_ADMIN'));
+      }
+      const decision = shouldBlockPortalRequest(controls, moduleKey, isItCellAdmin);
+      if (decision.blocked) {
+        res.status(503).json({ error: decision.message });
+        return;
+      }
+      next();
+    } catch {
+      next();
+    }
+  };
+}
+
+/**
+ * Purpose: Assign a short correlation ID to every API request for incident reporting and lookup.
+ * Inputs: Express Request, Response, NextFunction.
+ * Outputs: None.
+ * Side Effects: Sets res.locals.requestId and X-Request-Id response header.
+ */
+app.use((_req, res, next) => {
+  const requestId = `REQ-${randomBytes(4).toString('hex').toUpperCase()}`;
+  res.locals.requestId = requestId;
+  res.setHeader('X-Request-Id', requestId);
+  next();
+});
+
 app.get('/api/health', (_req, res) => res.json({ data: { status: 'ok' } }));
 app.use('/api/auth', authRouter);
 app.use('/api/public', createWebsitePublicRouter(publicInquiryLimiter));
 app.use('/api/admin', adminRouter);
-app.use('/api/faculty', facultyRouter);
-app.use('/api/student', studentRouter);
-app.use('/api/library', libraryRouter);
-app.use('/api/parent', parentRouter);
 const commWriteLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 40,
@@ -177,9 +269,13 @@ const commWriteLimiter = rateLimit({
   message: { error: 'Too many messages sent. Please wait a moment.' },
 });
 
-app.use('/api/exam', examRouter);
-app.use('/api/finance', financeRouter);
-app.use('/api/comm', createCommunicationRouter(commWriteLimiter));
+app.use('/api/faculty', portalAvailabilityGuard('faculty'), facultyRouter);
+app.use('/api/student', portalAvailabilityGuard('student'), studentRouter);
+app.use('/api/library', portalAvailabilityGuard('library'), libraryRouter);
+app.use('/api/parent', portalAvailabilityGuard('parent'), parentRouter);
+app.use('/api/exam', portalAvailabilityGuard('exam'), examRouter);
+app.use('/api/finance', portalAvailabilityGuard('finance'), financeRouter);
+app.use('/api/comm', portalAvailabilityGuard('comm'), createCommunicationRouter(commWriteLimiter));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Route not found.' }));
 
 const webDistDir = isProduction || process.env.SERVE_WEB === 'true' ? resolveWebDistDir() : null;
@@ -193,12 +289,44 @@ if (webDistDir) {
   app.use((_req, res) => res.status(404).json({ error: 'Route not found.' }));
 }
 
-app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  if (error instanceof mongoose.Error.ValidationError) { res.status(400).json({ error: 'The submitted data is invalid.' }); return; }
-  if (error && typeof error === 'object' && 'name' in error && error.name === 'ZodError') { res.status(400).json({ error: 'The submitted data is invalid.' }); return; }
-  if (error && typeof error === 'object' && 'code' in error && error.code === 11000) { res.status(409).json({ error: 'A record with one of these unique values already exists.' }); return; }
-  console.error('Request failed:', error instanceof Error ? error.message : 'Unknown error');
-  res.status(500).json({ error: 'An unexpected server error occurred.' });
+app.use((error: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const requestId = typeof res.locals.requestId === 'string' ? res.locals.requestId : `REQ-${randomBytes(4).toString('hex').toUpperCase()}`;
+  let statusCode = 500;
+  let errorType = 'UnhandledError';
+  let publicMessage = 'An unexpected server error occurred.';
+  if (error instanceof mongoose.Error.ValidationError) {
+    statusCode = 400;
+    errorType = 'MongooseValidationError';
+    publicMessage = 'The submitted data is invalid.';
+  } else if (error && typeof error === 'object' && 'name' in error && error.name === 'ZodError') {
+    statusCode = 400;
+    errorType = 'ZodValidationError';
+    publicMessage = 'The submitted data is invalid.';
+  } else if (error && typeof error === 'object' && 'code' in error && error.code === 11000) {
+    statusCode = 409;
+    errorType = 'DuplicateKeyError';
+    publicMessage = 'A record with one of these unique values already exists.';
+  }
+  const summary = (error instanceof Error ? error.message : 'Unknown error').slice(0, 240);
+  const actorLoginId = typeof (res.locals.actor as { loginId?: unknown } | undefined)?.loginId === 'string'
+    ? (res.locals.actor as { loginId: string }).loginId
+    : null;
+  if (statusCode >= 500 || statusCode === 409) {
+    void SystemErrorEvent.create({
+      requestId,
+      module: detectModuleFromPath(req.originalUrl || req.path),
+      method: req.method.slice(0, 12),
+      path: sanitizeRequestPath(req.originalUrl || req.path),
+      statusCode,
+      errorType,
+      messageSummary: statusCode >= 500 ? summary : publicMessage,
+      actorLoginId,
+    }).catch(() => undefined);
+  }
+  if (statusCode >= 500) {
+    console.error(`Request failed [${requestId}]:`, summary);
+  }
+  res.status(statusCode).json({ error: publicMessage, requestId });
 });
 
 await mongoose.connect(mongoUri);

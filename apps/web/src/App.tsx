@@ -4,13 +4,12 @@ import AdminPortal from '../../../modules/shivank-admin/frontend/src/AdminPortal
 import FacultyPortal from '../../../modules/shivank-faculty/frontend/src/FacultyPortal';
 import StudentPortal from '../../../modules/dev-student/frontend/src/StudentPortal';
 import LibraryPortal from '../../../modules/saurabh-library/frontend/src/LibraryPortal';
-// Temporarily hidden from frontend:
-// import ParentPortal from '../../../modules/shivank-parent/frontend/src/ParentPortal';
+import ParentPortal from '../../../modules/shivank-parent/frontend/src/ParentPortal';
 import ExamPortal from '../../../modules/nishta-exam/frontend/src/ExamPortal';
 import CommunicationPortal from '../../../modules/communication/frontend/src/CommunicationPortal';
 import type { PortalSwitchOption } from '../../../shared/components/src';
 
-type PortalMode = 'admin' | 'faculty' | 'student' | 'library' | /* 'parent' | */ 'exam' | 'finance' | 'comm';
+type PortalMode = 'admin' | 'faculty' | 'student' | 'library' | 'parent' | 'exam' | 'finance' | 'comm';
 const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR']);
 
 /**
@@ -27,8 +26,7 @@ function readExplicitPortal(): PortalMode | null {
   if (pathname === '/faculty' || pathname.startsWith('/faculty/') || hash.includes('faculty')) return 'faculty';
   if (pathname === '/student' || pathname.startsWith('/student/') || hash.includes('student')) return 'student';
   if (pathname === '/library' || pathname.startsWith('/library/') || hash.includes('library')) return 'library';
-  // Temporarily hidden from frontend:
-  // if (pathname === '/parent' || pathname.startsWith('/parent/') || hash.includes('parent')) return 'parent';
+  if (pathname === '/parent' || pathname.startsWith('/parent/') || hash.includes('parent')) return 'parent';
   if (pathname === '/exam' || pathname.startsWith('/exam/') || hash.includes('exam')) return 'exam';
   if (pathname === '/admin' || pathname.startsWith('/admin/') || hash.includes('admin')) return 'admin';
   return null;
@@ -102,9 +100,8 @@ export default function App() {
       window.history.pushState(null, '', '/student');
     } else if (next === 'library') {
       window.history.pushState(null, '', '/library');
-    // Temporarily hidden from frontend:
-    // } else if (next === 'parent') {
-    //   window.history.pushState(null, '', '/parent');
+    } else if (next === 'parent') {
+      window.history.pushState(null, '', '/parent');
     } else if (next === 'exam') {
       window.history.pushState(null, '', '/exam');
     } else {
@@ -124,8 +121,7 @@ export default function App() {
       { id: 'student', label: 'Student', active: portal === 'student', onClick: () => switchPortal('student') },
       { id: 'library', label: 'Library', active: portal === 'library', onClick: () => switchPortal('library') },
       { id: 'finance', label: 'Finance', active: portal === 'finance', onClick: () => switchPortal('finance') },
-      // Temporarily hidden from frontend:
-      // { id: 'parent', label: 'Parent', active: portal === 'parent', onClick: () => switchPortal('parent') },
+      { id: 'parent', label: 'Parent', active: portal === 'parent', onClick: () => switchPortal('parent') },
     );
   }
   if (roles.length > 0 && !portalSwitcher.some((entry) => entry.id === 'comm')) {
@@ -156,10 +152,9 @@ export default function App() {
     return <LibraryPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />;
   }
 
-  // Temporarily hidden from frontend:
-  // if (portal === 'parent') {
-  //   return <ParentPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />;
-  // }
+  if (portal === 'parent') {
+    return <ParentPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />;
+  }
 
   if (portal === 'exam') {
     return <ExamPortal onSwitchPortal={switchPortal} portalSwitcher={switcherProp} />;

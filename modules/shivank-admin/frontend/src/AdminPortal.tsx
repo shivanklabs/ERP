@@ -20,6 +20,8 @@ import {
 } from '../../../../shared/components/src';
 import { AdminAcademicsView, AdminAttendanceView, AdminTimetableView } from './AdminAcademicViews';
 import { AdminNotificationsView, AdminReportsView, GatePassesView } from './AdminIntegrationViews';
+import { ActiveSessionsView, PortalControlsPanel, SystemHealthView } from './SuperAdminViews';
+import { ErrorLogsView, EscalationsQueueView, RecoveryVaultView } from './IncidentRecoveryViews';
 import { FacultyPolicySettings } from './FacultyPolicySettings';
 import WebsiteContentEditor from './WebsiteContentEditor';
 
@@ -56,6 +58,11 @@ type Section =
   | 'Gate passes'
   | 'Notifications'
   | 'Reports'
+  | 'System health'
+  | 'Active sessions'
+  | 'Error logs'
+  | 'Escalations'
+  | 'Recovery vault'
   | 'Website content'
   | 'System settings'
   | 'Audit logs';
@@ -75,6 +82,11 @@ const menu: { section: Section; icon: SwissIconName; group: 'overview' | 'manage
   { section: 'Gate passes', icon: 'gatepass', group: 'operations' },
   { section: 'Notifications', icon: 'bell', group: 'operations' },
   { section: 'Reports', icon: 'report', group: 'operations' },
+  { section: 'System health', icon: 'alert', group: 'system' },
+  { section: 'Active sessions', icon: 'power', group: 'system' },
+  { section: 'Error logs', icon: 'info', group: 'system' },
+  { section: 'Escalations', icon: 'clock', group: 'system' },
+  { section: 'Recovery vault', icon: 'refresh', group: 'system' },
   { section: 'Website content', icon: 'settings', group: 'system' },
   { section: 'System settings', icon: 'settings', group: 'system' },
   { section: 'Audit logs', icon: 'audit', group: 'system' },
@@ -256,10 +268,10 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
   const topRole = assignments[0]?.role?.replaceAll('_', ' ') ?? 'COLLEGE STAFF';
   const canUseAdminPortal = assignments.some((entry) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD'].includes(entry.role));
   const isClassMentor = assignments.some((entry) => entry.role === 'CLASS_MENTOR');
+  const isItCellAdmin = assignments.some((entry) => entry.role === 'IT_CELL_ADMIN');
   const visibleMenu = menu.filter((item) =>
     canUseAdminPortal
-      ? (item.section !== 'System settings' && item.section !== 'Website content') ||
-        assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')
+      ? !['System settings', 'System health', 'Active sessions', 'Error logs', 'Escalations', 'Recovery vault', 'Website content'].includes(item.section) || isItCellAdmin
       : isClassMentor && ['Users & Roles', 'Students', 'Timetable', 'Attendance', 'Gate passes', 'Notifications'].includes(item.section),
   );
 
@@ -329,10 +341,25 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
         <Users csrf={csrf} query={query} refresh={dataRefresh} section={section} user={user} onChanged={afterChange} />
       )}
       {section === 'Audit logs' && <AuditLogs csrf={csrf} query={query} refresh={dataRefresh} />}
-      {section === 'Website content' && assignments.some((entry) => entry.role === 'IT_CELL_ADMIN') && (
+      {section === 'System health' && isItCellAdmin && (
+        <SystemHealthView csrf={csrf} refresh={dataRefresh} portalSwitcher={portalSwitcher} />
+      )}
+      {section === 'Active sessions' && isItCellAdmin && (
+        <ActiveSessionsView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+      )}
+      {section === 'Error logs' && isItCellAdmin && (
+        <ErrorLogsView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+      )}
+      {section === 'Escalations' && isItCellAdmin && (
+        <EscalationsQueueView csrf={csrf} query={query} refresh={dataRefresh} portalSwitcher={portalSwitcher} />
+      )}
+      {section === 'Recovery vault' && isItCellAdmin && (
+        <RecoveryVaultView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+      )}
+      {section === 'Website content' && isItCellAdmin && (
         <WebsiteContentEditor csrf={csrf} refresh={() => setDataRefresh((value) => value + 1)} />
       )}
-      {section === 'System settings' && <Settings csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
+      {section === 'System settings' && isItCellAdmin && <Settings csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
       {section === 'Academics' && canUseAdminPortal && (
         <AdminAcademicsView csrf={csrf} query={query} refresh={dataRefresh} canManage={canUseAdminPortal} onChanged={afterChange} />
       )}
@@ -351,6 +378,11 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
         section !== 'Students' &&
         section !== 'Faculty' &&
         section !== 'Audit logs' &&
+        section !== 'System health' &&
+        section !== 'Active sessions' &&
+        section !== 'Error logs' &&
+        section !== 'Escalations' &&
+        section !== 'Recovery vault' &&
         section !== 'Website content' &&
         section !== 'System settings' &&
         (section !== 'Academics' || !canUseAdminPortal) &&
@@ -1859,6 +1891,7 @@ function Settings({ csrf, refresh, onChanged }: { csrf: string; refresh: number;
           </table>
         </div>
       </SectionBlock>
+      <PortalControlsPanel csrf={csrf} refresh={refresh} onChanged={onChanged} />
       <div style={{ marginTop: 16 }}>
         <FacultyPolicySettings csrf={csrf} refresh={refresh} onChanged={onChanged} />
       </div>
