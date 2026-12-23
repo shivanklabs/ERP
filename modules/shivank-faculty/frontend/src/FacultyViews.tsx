@@ -1,0 +1,793 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  DialogModal,
+  EmptyState,
+  FilterToolbar,
+  FormField,
+  InlineNotice,
+  PageHeader,
+  SectionBlock,
+  StatStrip,
+  StatusBadge,
+  type StatItem,
+} from '../../../../shared/components/src';
+import type {
+  FacultyTaskCategory,
+  FacultyTaskPriority,
+  FacultyTaskStatus,
+  WorkspaceManifest,
+} from '../../shared/contracts';
+
+export type ApiRequestFn = <T>(path: string, init?: RequestInit) => Promise<T>;
+
+export type FacultyTaskDto = {
+  id: string;
+  title: string;
+  description: string;
+  priority: FacultyTaskPriority;
+  category: FacultyTaskCategory;
+  status: FacultyTaskStatus;
+  assignedByUserId: string;
+  assignedByName: string;
+  assignedByRole: string;
+  assignedByRank: number;
+  assignedToUserId: string;
+  assignedToName: string;
+  assignedToRole: string;
+  assignedToRank: number;
+  departmentId: string | null;
+  classId: string | null;
+  dueDate: string | null;
+  submissionNote: string;
+  reviewNote: string;
+  updates: Array<{ authorId: string; authorName: string; authorRole: string; message: string; createdAt: string }>;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type AssignableTarget = {
+  id: string;
+  loginId: string;
+  displayName: string;
+  role: string;
+  rank: number;
+  departmentId: string | null;
+  departmentCode: string;
+  departmentName: string;
+};
+
+type DashboardPayload = {
+  persona: WorkspaceManifest['persona'];
+  metrics: {
+    myOpenTasks: number;
+    delegatedOpenTasks: number;
+    coursesCount: number;
+    studentsCount: number;
+    facultyCount: number;
+    pendingGatepasses: number;
+    todayClassesCount: number;
+  };
+  recentTasks: FacultyTaskDto[];
+  todayClasses: Array<{
+    id: string;
+    classId: string;
+    dayOfWeek: string;
+    startTime: string;
+    endTime: string;
+    courseCode: string;
+    courseTitle: string;
+    room: string;
+    slotType: string;
+  }>;
+  recentAnnouncements: Array<{
+    id: string;
+    title: string;
+    message: string;
+    category: string;
+    tone: string;
+    publishedAt: string;
+  }>;
+};
+
+type CourseDto = {
+  id: string;
+  courseCode: string;
+  title: string;
+  credits: number;
+  departmentCode: string;
+  classId: string;
+  semester: number;
+  facultyName: string;
+  syllabusUrl: string;
+};
+
+type StudentDto = {
+  studentId: string;
+  rollNumber: string;
+  fullName: string;
+  departmentCode: string;
+  classId: string;
+  semester: number;
+  academicYear: string;
+  status: string;
+};
+
+type AttendanceDto = {
+  id: string;
+  studentId: string;
+  courseOfferingId: string;
+  courseCode: string;
+  courseTitle: string;
+  semester: number;
+  totalClasses: number;
+  attendedClasses: number;
+  percentage: number;
+};
+
+type DirectoryDto = {
+  id: string;
+  loginId: string;
+  displayName: string;
+  email: string;
+  role: string;
+  rank: number;
+  departmentCode: string;
+  departmentName: string;
+  classIds: string[];
+};
+
+type GatepassDto = {
+  id: string;
+  studentId: string;
+  studentName: string;
+  classId: string;
+  passType: string;
+  destination: string;
+  reason: string;
+  outDate: string;
+  returnDate: string;
+  status: 'pending' | 'approved' | 'rejected';
+  remarks: string;
+};
+
+function formatDate(iso: string | null): string {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function statusTone(status: string): 'ok' | 'warn' | 'bad' | 'info' | 'neutral' {
+  if (status === 'completed' || status === 'approved' || status === 'active') return 'ok';
+  if (status === 'pending' || status === 'in_progress' || status === 'submitted') return 'info';
+  if (status === 'revision_requested') return 'warn';
+  if (status === 'rejected' || status === 'cancelled') return 'bad';
+  return 'neutral';
+}
+
+/**
+ * Purpose: Render the adaptive overview dashboard whose KPI strip and operational tables morph based on the user's persona and capabilities.
+ * Inputs: api helper, WorkspaceManifest, and onNavigate callback.
+ * Outputs: Dashboard JSX element.
+ * Side Effects: Fetches GET /api/faculty/dashboard on mount.
+ */
+export function FacultyDashboardView({
+  api,
+  manifest,
+  onNavigate,
+}: {
+  api: ApiRequestFn;
+  manifest: WorkspaceManifest;
+  onNavigate: (id: WorkspaceManifest['navigation'][number]['id']) => void;
+}) {
+  const [data, setData] = useState<DashboardPayload | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    api<DashboardPayload>('/faculty/dashboard')
+      .then((res) => { if (active) setData(res); })
+      .catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : 'Could not load overview.'); });
+    return () => { active = false; };
+  }, [api]);
+
+  const stats: StatItem[] = [];
+  if (data) {
+    stats.push({ label: 'My open tasks', value: data.metrics.myOpenTasks, note: 'Assigned to you' });
+    if (manifest.capabilities.tasks.assign) {
+      stats.push({ label: 'Delegated tasks', value: data.metrics.delegatedOpenTasks, note: 'Assigned downward' });
+    }
+    if (manifest.capabilities.directory.read) {
+      stats.push({ label: 'Faculty in scope', value: data.metrics.facultyCount, note: manifest.scopeSummary });
+    }
+    if (manifest.capabilities.courses.read) {
+      stats.push({ label: 'Active courses', value: data.metrics.coursesCount, note: 'Within your scope' });
+    }
+    if (manifest.capabilities.students.read) {
+      stats.push({ label: 'Students', value: data.metrics.studentsCount, note: 'Active roster' });
+    }
+    if (manifest.capabilities.gatepasses.read) {
+      stats.push({ label: 'Pending gate passes', value: data.metrics.pendingGatepasses, note: 'Awaiting review' });
+    }
+    if (manifest.capabilities.timetable.read && !manifest.capabilities.directory.read) {
+      stats.push({ label: 'Classes today', value: data.metrics.todayClassesCount, note: 'Scheduled slots' });
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        eyebrow={`Faculty Portal · ${manifest.personaLabel}`}
+        title="Overview"
+        subtitle={`Role: ${manifest.highestRole.replaceAll('_', ' ')} (Rank ${manifest.hierarchyRank}) · Scope: ${manifest.scopeSummary}`}
+      />
+      {error && <InlineNotice tone="warning" title="Load error">{error}</InlineNotice>}
+      {manifest.isAdminInspection && (
+        <InlineNotice tone="info" title="Admin inspection mode">
+          You are viewing the Faculty Portal with direct IT Cell Admin access. All sensitive operations are audited.
+        </InlineNotice>
+      )}
+      {stats.length > 0 && <StatStrip items={stats.slice(0, 4)} />}
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16, marginTop: 16 }}>
+        <SectionBlock
+          title="Recent work tasks"
+          caption="Tasks assigned to you or delegated down the hierarchy"
+          action={<button type="button" className="btn ghost" onClick={() => onNavigate('tasks')}>Open tasks</button>}
+          flushBody
+        >
+          {!data || data.recentTasks.length === 0 ? (
+            <EmptyState title="No tasks yet" description="Assigned or delegated tasks will appear here." />
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr><th>Task</th><th>Priority</th><th>Status</th><th>Due</th></tr>
+                </thead>
+                <tbody>
+                  {data.recentTasks.map((t) => (
+                    <tr key={t.id}>
+                      <td>
+                        <strong>{t.title}</strong>
+                        <div className="muted" style={{ fontSize: 12 }}>{t.assignedByName} → {t.assignedToName}</div>
+                      </td>
+                      <td>{t.priority}</td>
+                      <td><StatusBadge tone={statusTone(t.status)}>{t.status.replaceAll('_', ' ')}</StatusBadge></td>
+                      <td className="tabular-nums">{formatDate(t.dueDate)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SectionBlock>
+
+        {manifest.capabilities.timetable.read && (
+          <SectionBlock
+            title="Today's schedule"
+            caption="Scoped lecture, tutorial, and lab slots"
+            action={<button type="button" className="btn ghost" onClick={() => onNavigate('timetable')}>Full timetable</button>}
+            flushBody
+          >
+            {!data || data.todayClasses.length === 0 ? (
+              <EmptyState title="No classes today" description="No timetable slots are scheduled for today." />
+            ) : (
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead><tr><th>Time</th><th>Course</th><th>Class</th><th>Room</th></tr></thead>
+                  <tbody>
+                    {data.todayClasses.map((s) => (
+                      <tr key={s.id}>
+                        <td className="tabular-nums">{s.startTime}–{s.endTime}</td>
+                        <td><strong>{s.courseCode}</strong><div className="muted" style={{ fontSize: 12 }}>{s.courseTitle}</div></td>
+                        <td>{s.classId}</td>
+                        <td>{s.room}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </SectionBlock>
+        )}
+      </div>
+    </>
+  );
+}
+
+/**
+ * Purpose: Manage faculty work tasks with strict hierarchy-enforced delegation (only strictly lower-rank recipients returned by backend).
+ * Inputs: api helper, WorkspaceManifest, current userId, and onToast callback.
+ * Outputs: Tasks workspace JSX element.
+ * Side Effects: Fetches tasks & assignable targets; executes task create/status/update/archive API calls.
+ */
+export function FacultyTasksView({
+  api,
+  manifest,
+  currentUserId,
+  onToast,
+}: {
+  api: ApiRequestFn;
+  manifest: WorkspaceManifest;
+  currentUserId: string;
+  onToast: (msg: string) => void;
+}) {
+  const canAssign = Boolean(manifest.capabilities.tasks.assign);
+  const canDeptView = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD'].includes(manifest.highestRole);
+  const [scope, setScope] = useState<'assigned_to_me' | 'assigned_by_me' | 'department'>('assigned_to_me');
+  const [tasks, setTasks] = useState<FacultyTaskDto[]>([]);
+  const [targets, setTargets] = useState<AssignableTarget[]>([]);
+  const [error, setError] = useState('');
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [activeTask, setActiveTask] = useState<FacultyTaskDto | null>(null);
+  const [updateMsg, setUpdateMsg] = useState('');
+  const [form, setForm] = useState({
+    title: '',
+    description: '',
+    priority: 'medium' as FacultyTaskPriority,
+    category: 'academic' as FacultyTaskCategory,
+    assignedToUserId: '',
+    dueDate: '',
+  });
+
+  const load = useCallback(async () => {
+    try {
+      setError('');
+      const res = await api<{ items: FacultyTaskDto[] }>(`/faculty/tasks?scope=${scope}`);
+      setTasks(res.items);
+      if (canAssign) {
+        const tgt = await api<{ items: AssignableTarget[] }>('/faculty/tasks/assignable-targets');
+        setTargets(tgt.items);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load tasks.');
+    }
+  }, [api, scope, canAssign]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function handleAssign(event: FormEvent) {
+    event.preventDefault();
+    try {
+      await api('/faculty/tasks', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...form,
+          dueDate: form.dueDate || undefined,
+        }),
+      });
+      setAssignOpen(false);
+      setForm({ title: '', description: '', priority: 'medium', category: 'academic', assignedToUserId: '', dueDate: '' });
+      onToast('Task assigned successfully.');
+      setScope('assigned_by_me');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not assign task.');
+    }
+  }
+
+  async function handleStatus(taskId: string, status: FacultyTaskStatus) {
+    try {
+      const updated = await api<FacultyTaskDto>(`/faculty/tasks/${taskId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      setActiveTask(updated);
+      onToast(`Task marked ${status.replaceAll('_', ' ')}.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Status update failed.');
+    }
+  }
+
+  async function handleAddUpdate(event: FormEvent) {
+    event.preventDefault();
+    if (!activeTask || updateMsg.trim().length < 2) return;
+    try {
+      const updated = await api<FacultyTaskDto>(`/faculty/tasks/${activeTask.id}/updates`, {
+        method: 'POST',
+        body: JSON.stringify({ message: updateMsg.trim() }),
+      });
+      setActiveTask(updated);
+      setUpdateMsg('');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not post update.');
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Work & Delegation"
+        title="Work Tasks"
+        subtitle="Strict hierarchy rule: higher-rank faculty can assign tasks only to lower-rank faculty/staff within scope."
+        actions={canAssign ? (
+          <button type="button" className="btn primary" onClick={() => setAssignOpen(true)}>
+            Assign Work
+          </button>
+        ) : undefined}
+      />
+      {error && <InlineNotice tone="warning" title="Task error">{error}</InlineNotice>}
+      <FilterToolbar
+        left={(
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className={`btn ${scope === 'assigned_to_me' ? 'primary' : 'ghost'}`} onClick={() => setScope('assigned_to_me')}>Assigned to me</button>
+            {canAssign && (
+              <button type="button" className={`btn ${scope === 'assigned_by_me' ? 'primary' : 'ghost'}`} onClick={() => setScope('assigned_by_me')}>Delegated by me</button>
+            )}
+            {canDeptView && (
+              <button type="button" className={`btn ${scope === 'department' ? 'primary' : 'ghost'}`} onClick={() => setScope('department')}>Department overview</button>
+            )}
+          </div>
+        )}
+      />
+      <SectionBlock title="Task ledger" caption={`${tasks.length} task(s)`} flushBody>
+        {tasks.length === 0 ? (
+          <EmptyState title="No tasks in this view" description="Switch tabs or assign work to lower-rank faculty." />
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr><th>Title</th><th>Assigned By</th><th>Assigned To</th><th>Priority</th><th>Status</th><th>Due</th><th /></tr>
+              </thead>
+              <tbody>
+                {tasks.map((task) => (
+                  <tr key={task.id}>
+                    <td><strong>{task.title}</strong><div className="muted" style={{ fontSize: 12 }}>{task.category}</div></td>
+                    <td>{task.assignedByName}<div className="muted" style={{ fontSize: 12 }}>{task.assignedByRole}</div></td>
+                    <td>{task.assignedToName}<div className="muted" style={{ fontSize: 12 }}>{task.assignedToRole}</div></td>
+                    <td>{task.priority}</td>
+                    <td><StatusBadge tone={statusTone(task.status)}>{task.status.replaceAll('_', ' ')}</StatusBadge></td>
+                    <td className="tabular-nums">{formatDate(task.dueDate)}</td>
+                    <td><button type="button" className="btn ghost" onClick={() => setActiveTask(task)}>Manage</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </SectionBlock>
+
+      {assignOpen && (
+        <DialogModal title="Assign Work" subtitle="Only strictly lower-rank recipients within your scope are listed." onClose={() => setAssignOpen(false)}>
+          <form onSubmit={(e) => { void handleAssign(e); }} style={{ display: 'grid', gap: 12 }}>
+            <FormField label="Recipient">
+              <select
+                required
+                value={form.assignedToUserId}
+                onChange={(e) => setForm((prev) => ({ ...prev, assignedToUserId: e.target.value }))}
+              >
+                <option value="">Select lower-rank faculty/staff</option>
+                {targets.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.displayName} — {t.role} (Rank {t.rank}){t.departmentCode ? ` · ${t.departmentCode}` : ''}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Task title">
+              <input required minLength={3} maxLength={160} value={form.title} onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))} />
+            </FormField>
+            <FormField label="Instructions">
+              <textarea rows={3} maxLength={1500} value={form.description} onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))} />
+            </FormField>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+              <FormField label="Priority">
+                <select value={form.priority} onChange={(e) => setForm((prev) => ({ ...prev, priority: e.target.value as FacultyTaskPriority }))}>
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                  <option value="urgent">Urgent</option>
+                </select>
+              </FormField>
+              <FormField label="Category">
+                <select value={form.category} onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value as FacultyTaskCategory }))}>
+                  <option value="academic">Academic</option>
+                  <option value="attendance">Attendance</option>
+                  <option value="exam">Exam</option>
+                  <option value="department">Department</option>
+                  <option value="admin">Admin</option>
+                  <option value="general">General</option>
+                </select>
+              </FormField>
+              <FormField label="Due date">
+                <input type="date" value={form.dueDate} onChange={(e) => setForm((prev) => ({ ...prev, dueDate: e.target.value }))} />
+              </FormField>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn ghost" onClick={() => setAssignOpen(false)}>Cancel</button>
+              <button type="submit" className="btn primary" disabled={targets.length === 0}>Assign task</button>
+            </div>
+          </form>
+        </DialogModal>
+      )}
+
+      {activeTask && (
+        <DialogModal title={activeTask.title} subtitle={`${activeTask.assignedByName} (${activeTask.assignedByRole}) → ${activeTask.assignedToName} (${activeTask.assignedToRole})`} onClose={() => setActiveTask(null)}>
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <StatusBadge tone={statusTone(activeTask.status)}>{activeTask.status.replaceAll('_', ' ')}</StatusBadge>
+              <span className="muted" style={{ fontSize: 13 }}>Priority: {activeTask.priority} · Due: {formatDate(activeTask.dueDate)}</span>
+            </div>
+            {activeTask.description && <p style={{ margin: 0 }}>{activeTask.description}</p>}
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {(activeTask.assignedToUserId === currentUserId || manifest.isAdminInspection) && (
+                <>
+                  <button type="button" className="btn ghost" onClick={() => { void handleStatus(activeTask.id, 'in_progress'); }}>Start Work</button>
+                  <button type="button" className="btn primary" onClick={() => { void handleStatus(activeTask.id, 'submitted'); }}>Submit</button>
+                </>
+              )}
+              {(activeTask.assignedByUserId === currentUserId || manifest.hierarchyRank > activeTask.assignedByRank || manifest.isAdminInspection) && (
+                <>
+                  <button type="button" className="btn primary" onClick={() => { void handleStatus(activeTask.id, 'completed'); }}>Approve & Complete</button>
+                  <button type="button" className="btn ghost" onClick={() => { void handleStatus(activeTask.id, 'revision_requested'); }}>Request Revision</button>
+                  <button type="button" className="btn ghost" onClick={() => { void handleStatus(activeTask.id, 'cancelled'); }}>Cancel Task</button>
+                </>
+              )}
+            </div>
+
+            <SectionBlock title="Activity log" caption={`${activeTask.updates.length} update(s)`}>
+              <div style={{ display: 'grid', gap: 8, maxHeight: 180, overflowY: 'auto' }}>
+                {activeTask.updates.map((u, idx) => (
+                  <div key={`${u.createdAt}-${idx}`} style={{ borderBottom: '1px solid var(--border-grid)', paddingBottom: 6 }}>
+                    <div style={{ fontSize: 12 }}><strong>{u.authorName}</strong> · {u.authorRole} · {formatDate(u.createdAt)}</div>
+                    <div style={{ fontSize: 13 }}>{u.message}</div>
+                  </div>
+                ))}
+              </div>
+              <form onSubmit={(e) => { void handleAddUpdate(e); }} style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                <input
+                  style={{ flex: 1 }}
+                  placeholder="Add a progress note..."
+                  value={updateMsg}
+                  onChange={(e) => setUpdateMsg(e.target.value)}
+                />
+                <button type="submit" className="btn ghost">Post</button>
+              </form>
+            </SectionBlock>
+          </div>
+        </DialogModal>
+      )}
+    </>
+  );
+}
+
+/**
+ * Purpose: Display scoped Faculty & Staff directory with hierarchy rank badges.
+ * Inputs: api helper and search query.
+ * Outputs: Directory table JSX element.
+ * Side Effects: Fetches GET /api/faculty/directory.
+ */
+export function FacultyDirectoryView({ api, searchQuery }: { api: ApiRequestFn; searchQuery: string }) {
+  const [items, setItems] = useState<DirectoryDto[]>([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const qs = searchQuery ? `?q=${encodeURIComponent(searchQuery)}` : '';
+    api<{ items: DirectoryDto[] }>(`/faculty/directory${qs}`)
+      .then((res) => { if (active) setItems(res.items); })
+      .catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : 'Failed to load directory.'); });
+    return () => { active = false; };
+  }, [api, searchQuery]);
+
+  return (
+    <>
+      <PageHeader eyebrow="Work & People" title="Faculty Directory" subtitle="Active faculty and staff within your authorized scope." />
+      {error && <InlineNotice tone="warning" title="Directory error">{error}</InlineNotice>}
+      <SectionBlock title="Members" caption={`${items.length} record(s)`} flushBody>
+        {items.length === 0 ? <EmptyState title="No faculty records" description="No faculty accounts matched your scope." /> : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Rank</th><th>Department</th></tr></thead>
+              <tbody>
+                {items.map((m) => (
+                  <tr key={m.id}>
+                    <td><strong>{m.displayName}</strong><div className="muted" style={{ fontSize: 12 }}>{m.email || '—'}</div></td>
+                    <td className="tabular-nums">{m.loginId}</td>
+                    <td><StatusBadge tone="neutral">{m.role.replaceAll('_', ' ')}</StatusBadge></td>
+                    <td className="tabular-nums">{m.rank}</td>
+                    <td>{m.departmentCode || 'College-wide'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </SectionBlock>
+    </>
+  );
+}
+
+/**
+ * Purpose: Render scoped academic lists (courses, timetable, students, attendance, assignments, announcements, gatepasses, reports).
+ * Inputs: Active resource ID, api helper, WorkspaceManifest, and onToast callback.
+ * Outputs: Appropriate view JSX element.
+ * Side Effects: Fetches the corresponding /api/faculty/* endpoint and handles allowed write actions.
+ */
+export function FacultyScopedResourceView({
+  resource,
+  api,
+  manifest,
+  searchQuery,
+  onToast,
+}: {
+  resource: 'courses' | 'timetable' | 'students' | 'attendance' | 'assignments' | 'announcements' | 'gatepasses' | 'reports';
+  api: ApiRequestFn;
+  manifest: WorkspaceManifest;
+  searchQuery: string;
+  onToast: (msg: string) => void;
+}) {
+  const [courses, setCourses] = useState<CourseDto[]>([]);
+  const [students, setStudents] = useState<StudentDto[]>([]);
+  const [attendance, setAttendance] = useState<AttendanceDto[]>([]);
+  const [gatepasses, setGatepasses] = useState<GatepassDto[]>([]);
+  const [timetable, setTimetable] = useState<DashboardPayload['todayClasses']>([]);
+  const [announcements, setAnnouncements] = useState<DashboardPayload['recentAnnouncements']>([]);
+  const [assignments, setAssignments] = useState<Array<{ id: string; courseCode: string; classId: string; title: string; dueDate: string; maxMarks: number }>>([]);
+  const [report, setReport] = useState<{ scopeSummary: string; studentsCount: number; coursesCount: number; pendingGatepasses: number; tasks: Record<string, number> } | null>(null);
+  const [error, setError] = useState('');
+
+  const [noticeForm, setNoticeForm] = useState({ title: '', message: '', category: 'academic', audienceScope: 'department' });
+
+  const load = useCallback(async () => {
+    try {
+      setError('');
+      if (resource === 'courses') setCourses((await api<{ items: CourseDto[] }>('/faculty/courses')).items);
+      if (resource === 'timetable') setTimetable((await api<{ items: DashboardPayload['todayClasses'] }>('/faculty/timetable')).items);
+      if (resource === 'students') {
+        const qs = searchQuery ? `?q=${encodeURIComponent(searchQuery)}` : '';
+        setStudents((await api<{ items: StudentDto[] }>(`/faculty/students${qs}`)).items);
+      }
+      if (resource === 'attendance') setAttendance((await api<{ items: AttendanceDto[] }>('/faculty/attendance')).items);
+      if (resource === 'assignments') setAssignments((await api<{ items: typeof assignments }>('/faculty/assignments')).items);
+      if (resource === 'announcements') setAnnouncements((await api<{ items: DashboardPayload['recentAnnouncements'] }>('/faculty/announcements')).items);
+      if (resource === 'gatepasses') setGatepasses((await api<{ items: GatepassDto[] }>('/faculty/gatepasses')).items);
+      if (resource === 'reports') setReport(await api<NonNullable<typeof report>>('/faculty/reports/summary'));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Failed to load ${resource}.`);
+    }
+  }, [api, resource, searchQuery]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function decideGatepass(id: string, status: 'approved' | 'rejected') {
+    try {
+      await api(`/faculty/gatepasses/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      onToast(`Gate pass ${status}.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Action failed.');
+    }
+  }
+
+  async function publishNotice(event: FormEvent) {
+    event.preventDefault();
+    try {
+      await api('/faculty/announcements', { method: 'POST', body: JSON.stringify(noticeForm) });
+      setNoticeForm({ title: '', message: '', category: 'academic', audienceScope: 'department' });
+      onToast('Announcement published.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Publish failed.');
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Faculty Workspace"
+        title={resource.charAt(0).toUpperCase() + resource.slice(1)}
+        subtitle={`Scoped to: ${manifest.scopeSummary}`}
+      />
+      {error && <InlineNotice tone="warning" title="Error">{error}</InlineNotice>}
+
+      {resource === 'courses' && (
+        <SectionBlock title="Course offerings" caption={`${courses.length} course(s)`} flushBody>
+          {courses.length === 0 ? <EmptyState title="No courses" description="No courses found in your scope." /> : (
+            <div className="table-wrap"><table className="data-table"><thead><tr><th>Code</th><th>Title</th><th>Class</th><th>Sem</th><th>Credits</th><th>Faculty</th></tr></thead><tbody>
+              {courses.map((c) => <tr key={c.id}><td><strong>{c.courseCode}</strong></td><td>{c.title}</td><td>{c.classId}</td><td>{c.semester}</td><td>{c.credits}</td><td>{c.facultyName}</td></tr>)}
+            </tbody></table></div>
+          )}
+        </SectionBlock>
+      )}
+
+      {resource === 'timetable' && (
+        <SectionBlock title="Weekly timetable" caption={`${timetable.length} slot(s)`} flushBody>
+          {timetable.length === 0 ? <EmptyState title="No timetable slots" description="No schedule slots are assigned." /> : (
+            <div className="table-wrap"><table className="data-table"><thead><tr><th>Day</th><th>Time</th><th>Course</th><th>Class</th><th>Room</th><th>Type</th></tr></thead><tbody>
+              {timetable.map((s) => <tr key={s.id}><td>{s.dayOfWeek}</td><td className="tabular-nums">{s.startTime}–{s.endTime}</td><td><strong>{s.courseCode}</strong> {s.courseTitle}</td><td>{s.classId}</td><td>{s.room}</td><td>{s.slotType}</td></tr>)}
+            </tbody></table></div>
+          )}
+        </SectionBlock>
+      )}
+
+      {resource === 'students' && (
+        <SectionBlock title="Student roster" caption={`${students.length} student(s)`} flushBody>
+          {students.length === 0 ? <EmptyState title="No students" description="No students matched your scope." /> : (
+            <div className="table-wrap"><table className="data-table"><thead><tr><th>Roll No</th><th>Student ID</th><th>Name</th><th>Class</th><th>Sem</th><th>Status</th></tr></thead><tbody>
+              {students.map((s) => <tr key={s.studentId}><td className="tabular-nums">{s.rollNumber}</td><td className="tabular-nums">{s.studentId}</td><td><strong>{s.fullName}</strong></td><td>{s.classId}</td><td>{s.semester}</td><td><StatusBadge tone={statusTone(s.status)}>{s.status}</StatusBadge></td></tr>)}
+            </tbody></table></div>
+          )}
+        </SectionBlock>
+      )}
+
+      {resource === 'attendance' && (
+        <SectionBlock title="Attendance ledger" caption={`${attendance.length} record(s)`} flushBody>
+          {attendance.length === 0 ? <EmptyState title="No attendance records" description="Attendance summaries will appear here." /> : (
+            <div className="table-wrap"><table className="data-table"><thead><tr><th>Student ID</th><th>Course</th><th>Attended</th><th>Total</th><th>Percentage</th></tr></thead><tbody>
+              {attendance.map((r) => <tr key={r.id}><td className="tabular-nums">{r.studentId}</td><td><strong>{r.courseCode}</strong> {r.courseTitle}</td><td className="tabular-nums">{r.attendedClasses}</td><td className="tabular-nums">{r.totalClasses}</td><td className="tabular-nums"><StatusBadge tone={r.percentage >= 75 ? 'ok' : 'warn'}>{r.percentage}%</StatusBadge></td></tr>)}
+            </tbody></table></div>
+          )}
+        </SectionBlock>
+      )}
+
+      {resource === 'assignments' && (
+        <SectionBlock title="Course assignments" caption={`${assignments.length} assignment(s)`} flushBody>
+          {assignments.length === 0 ? <EmptyState title="No assignments" description="No assignments found for your courses." /> : (
+            <div className="table-wrap"><table className="data-table"><thead><tr><th>Title</th><th>Course</th><th>Class</th><th>Max Marks</th><th>Due</th></tr></thead><tbody>
+              {assignments.map((a) => <tr key={a.id}><td><strong>{a.title}</strong></td><td>{a.courseCode}</td><td>{a.classId}</td><td className="tabular-nums">{a.maxMarks}</td><td className="tabular-nums">{formatDate(a.dueDate)}</td></tr>)}
+            </tbody></table></div>
+          )}
+        </SectionBlock>
+      )}
+
+      {resource === 'announcements' && (
+        <>
+          {manifest.capabilities.announcements.write && (
+            <SectionBlock title="Publish notice" caption="Visible within your authorized audience scope">
+              <form onSubmit={(e) => { void publishNotice(e); }} style={{ display: 'grid', gap: 10 }}>
+                <FormField label="Title"><input required minLength={4} value={noticeForm.title} onChange={(e) => setNoticeForm((p) => ({ ...p, title: e.target.value }))} /></FormField>
+                <FormField label="Message"><textarea required minLength={8} rows={2} value={noticeForm.message} onChange={(e) => setNoticeForm((p) => ({ ...p, message: e.target.value }))} /></FormField>
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button type="submit" className="btn primary">Publish</button></div>
+              </form>
+            </SectionBlock>
+          )}
+          <SectionBlock title="Recent notices" caption={`${announcements.length} notice(s)`} flushBody>
+            {announcements.length === 0 ? <EmptyState title="No announcements" description="Notices in your scope will appear here." /> : (
+              <div className="table-wrap"><table className="data-table"><thead><tr><th>Title</th><th>Message</th><th>Published</th></tr></thead><tbody>
+                {announcements.map((n) => <tr key={n.id}><td><strong>{n.title}</strong></td><td>{n.message}</td><td className="tabular-nums">{formatDate(n.publishedAt)}</td></tr>)}
+              </tbody></table></div>
+            )}
+          </SectionBlock>
+        </>
+      )}
+
+      {resource === 'gatepasses' && (
+        <SectionBlock title="Student gate pass requests" caption={`${gatepasses.length} request(s)`} flushBody>
+          {gatepasses.length === 0 ? <EmptyState title="No gate passes" description="No student gate pass requests in scope." /> : (
+            <div className="table-wrap"><table className="data-table"><thead><tr><th>Student</th><th>Destination</th><th>Dates</th><th>Status</th><th>Action</th></tr></thead><tbody>
+              {gatepasses.map((g) => (
+                <tr key={g.id}>
+                  <td><strong>{g.studentName}</strong><div className="muted" style={{ fontSize: 12 }}>{g.studentId} · {g.classId}</div></td>
+                  <td>{g.destination}<div className="muted" style={{ fontSize: 12 }}>{g.reason}</div></td>
+                  <td className="tabular-nums">{formatDate(g.outDate)} → {formatDate(g.returnDate)}</td>
+                  <td><StatusBadge tone={statusTone(g.status)}>{g.status}</StatusBadge></td>
+                  <td>
+                    {g.status === 'pending' && manifest.capabilities.gatepasses.approve ? (
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button type="button" className="btn primary" onClick={() => { void decideGatepass(g.id, 'approved'); }}>Approve</button>
+                        <button type="button" className="btn ghost" onClick={() => { void decideGatepass(g.id, 'rejected'); }}>Reject</button>
+                      </div>
+                    ) : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody></table></div>
+          )}
+        </SectionBlock>
+      )}
+
+      {resource === 'reports' && report && (
+        <>
+          <StatStrip items={[
+            { label: 'Students in scope', value: report.studentsCount, note: report.scopeSummary },
+            { label: 'Courses', value: report.coursesCount, note: 'Active offerings' },
+            { label: 'Pending gate passes', value: report.pendingGatepasses, note: 'Awaiting decision' },
+            { label: 'Completed tasks', value: report.tasks.completed ?? 0, note: `${report.tasks.pending ?? 0} pending` },
+          ]} />
+        </>
+      )}
+    </>
+  );
+}
