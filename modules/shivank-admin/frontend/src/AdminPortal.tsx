@@ -18,9 +18,12 @@ import {
   type PortalSwitchOption,
   type SwissIconName,
 } from '../../../../shared/components/src';
+import { AdminAcademicsView, AdminAttendanceView, AdminTimetableView } from './AdminAcademicViews';
 import { AdminNotificationsView, AdminReportsView, GatePassesView } from './AdminIntegrationViews';
 import { ActiveSessionsView, PortalControlsPanel, SystemHealthView } from './SuperAdminViews';
 import { ErrorLogsView, EscalationsQueueView, RecoveryVaultView } from './IncidentRecoveryViews';
+import { FacultyPolicySettings } from './FacultyPolicySettings';
+import WebsiteContentEditor from './WebsiteContentEditor';
 
 type Assignment = { role: string; departmentId?: string; classId?: string };
 type CurrentUser = { id: string; displayName: string; loginId: string; assignments: Assignment[]; mustChangePassword: boolean };
@@ -60,6 +63,7 @@ type Section =
   | 'Error logs'
   | 'Escalations'
   | 'Recovery vault'
+  | 'Website content'
   | 'System settings'
   | 'Audit logs';
 type ApiEnvelope<T> = { data: T; error?: string; message?: string };
@@ -83,6 +87,7 @@ const menu: { section: Section; icon: SwissIconName; group: 'overview' | 'manage
   { section: 'Error logs', icon: 'info', group: 'system' },
   { section: 'Escalations', icon: 'clock', group: 'system' },
   { section: 'Recovery vault', icon: 'refresh', group: 'system' },
+  { section: 'Website content', icon: 'settings', group: 'system' },
   { section: 'System settings', icon: 'settings', group: 'system' },
   { section: 'Audit logs', icon: 'audit', group: 'system' },
 ];
@@ -266,8 +271,8 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
   const isItCellAdmin = assignments.some((entry) => entry.role === 'IT_CELL_ADMIN');
   const visibleMenu = menu.filter((item) =>
     canUseAdminPortal
-      ? !['System settings', 'System health', 'Active sessions', 'Error logs', 'Escalations', 'Recovery vault'].includes(item.section) || isItCellAdmin
-      : isClassMentor && ['Users & Roles', 'Students', 'Gate passes', 'Notifications'].includes(item.section),
+      ? !['System settings', 'System health', 'Active sessions', 'Error logs', 'Escalations', 'Recovery vault', 'Website content'].includes(item.section) || isItCellAdmin
+      : isClassMentor && ['Users & Roles', 'Students', 'Timetable', 'Attendance', 'Gate passes', 'Notifications'].includes(item.section),
   );
 
   if (!canUseAdminPortal && !isClassMentor) {
@@ -351,7 +356,19 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
       {section === 'Recovery vault' && isItCellAdmin && (
         <RecoveryVaultView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
       )}
+      {section === 'Website content' && isItCellAdmin && (
+        <WebsiteContentEditor csrf={csrf} refresh={() => setDataRefresh((value) => value + 1)} />
+      )}
       {section === 'System settings' && isItCellAdmin && <Settings csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
+      {section === 'Academics' && canUseAdminPortal && (
+        <AdminAcademicsView csrf={csrf} query={query} refresh={dataRefresh} canManage={canUseAdminPortal} onChanged={afterChange} />
+      )}
+      {section === 'Timetable' && (
+        <AdminTimetableView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+      )}
+      {section === 'Attendance' && (
+        <AdminAttendanceView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+      )}
       {section === 'Gate passes' && <GatePassesView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />}
       {section === 'Notifications' && <AdminNotificationsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
       {section === 'Reports' && canUseAdminPortal && <AdminReportsView csrf={csrf} refresh={dataRefresh} />}
@@ -366,7 +383,11 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
         section !== 'Error logs' &&
         section !== 'Escalations' &&
         section !== 'Recovery vault' &&
+        section !== 'Website content' &&
         section !== 'System settings' &&
+        (section !== 'Academics' || !canUseAdminPortal) &&
+        section !== 'Timetable' &&
+        section !== 'Attendance' &&
         section !== 'Gate passes' &&
         section !== 'Notifications' &&
         (section !== 'Reports' || !canUseAdminPortal) && <IntegrationView section={section} />}
@@ -414,8 +435,8 @@ function PasswordChange({ csrf, onChanged, onSignOut }: { csrf: string; onChange
           <input className="input" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required />
         </FormField>
         <FormField label="New password">
-          <input className="input" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required />
-          <span className="helper">Use at least 12 characters, including upper- and lower-case letters and a number.</span>
+          <input className="input" type="password" autoComplete="new-password" minLength={6} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required />
+          <span className="helper">Use at least 6 characters.</span>
         </FormField>
         <FormField label="Confirm new password">
           <input className="input" type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required />
@@ -874,6 +895,223 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
   );
 }
 
+type StudentProfileStatus = 'active' | 'inactive' | 'graduated';
+
+type StudentDetailsForm = {
+  rollNumber: string;
+  program: string;
+  semester: string;
+  academicYear: string;
+  admissionBatch: string;
+  mentorName: string;
+  phone: string;
+  alternateEmail: string;
+  guardianContactName: string;
+  guardianPhone: string;
+  currentAddress: string;
+  status: StudentProfileStatus;
+};
+
+type StudentProfileModalState = StudentDetailsForm & {
+  exists: boolean;
+  studentId: string;
+  loginId: string;
+  fullName: string;
+  departmentId: string;
+  classId: string;
+  collegeEmail: string;
+};
+
+/**
+ * Purpose: Create default academic year and batch values for student onboarding forms.
+ * Inputs: None.
+ * Outputs: Empty/default StudentDetailsForm state object.
+ * Side Effects: None.
+ */
+function createEmptyStudentDetails(): StudentDetailsForm {
+  const now = new Date();
+  const startYear = now.getMonth() >= 5 ? now.getFullYear() : now.getFullYear() - 1;
+  const academicYear = `${startYear}-${String((startYear + 1) % 100).padStart(2, '0')}`;
+  const admissionBatch = `${startYear}-${startYear + 4}`;
+  return {
+    rollNumber: '',
+    program: 'B.Tech',
+    semester: '1',
+    academicYear,
+    admissionBatch,
+    mentorName: '',
+    phone: '',
+    alternateEmail: '',
+    guardianContactName: '',
+    guardianPhone: '',
+    currentAddress: '',
+    status: 'active',
+  };
+}
+
+/**
+ * Purpose: Render reusable academic, personal, and guardian detail inputs shared by student creation and profile editing modals.
+ * Inputs: Current StudentDetailsForm values, state updater callback, and optional flag to show profile status selector.
+ * Outputs: React fragment containing FormField controls inside a form-grid.
+ * Side Effects: Invokes onChange when any input changes.
+ */
+function StudentDetailFields({
+  values,
+  onChange,
+  includeStatus = false,
+}: {
+  values: StudentDetailsForm;
+  onChange: (next: StudentDetailsForm) => void;
+  includeStatus?: boolean;
+}) {
+  return (
+    <>
+      <FormField label="Roll number">
+        <input
+          className="input"
+          value={values.rollNumber}
+          onChange={(e) => onChange({ ...values, rollNumber: e.target.value })}
+          placeholder="Defaults to Student ID if blank"
+          maxLength={60}
+        />
+      </FormField>
+      <FormField label="Program / Course">
+        <input
+          className="input"
+          list="student-program-options"
+          value={values.program}
+          onChange={(e) => onChange({ ...values, program: e.target.value })}
+          maxLength={80}
+          placeholder="B.Tech, BCA, BBA…"
+        />
+      </FormField>
+      <FormField label="Semester">
+        <input
+          className="input"
+          type="number"
+          min={1}
+          max={12}
+          value={values.semester}
+          onChange={(e) => onChange({ ...values, semester: e.target.value })}
+        />
+      </FormField>
+      <FormField label="Academic year">
+        <input
+          className="input"
+          value={values.academicYear}
+          onChange={(e) => onChange({ ...values, academicYear: e.target.value })}
+          placeholder="2026-27"
+          maxLength={32}
+        />
+      </FormField>
+      <FormField label="Admission batch">
+        <input
+          className="input"
+          value={values.admissionBatch}
+          onChange={(e) => onChange({ ...values, admissionBatch: e.target.value })}
+          placeholder="2026-2030"
+          maxLength={32}
+        />
+      </FormField>
+      <FormField label="Class mentor name">
+        <input
+          className="input"
+          value={values.mentorName}
+          onChange={(e) => onChange({ ...values, mentorName: e.target.value })}
+          maxLength={120}
+        />
+      </FormField>
+      <FormField label="Student phone">
+        <input
+          className="input"
+          value={values.phone}
+          onChange={(e) => onChange({ ...values, phone: e.target.value })}
+          maxLength={30}
+        />
+      </FormField>
+      <FormField label="Alternate email">
+        <input
+          className="input"
+          type="email"
+          value={values.alternateEmail}
+          onChange={(e) => onChange({ ...values, alternateEmail: e.target.value })}
+          maxLength={254}
+        />
+      </FormField>
+      <FormField label="Guardian name">
+        <input
+          className="input"
+          value={values.guardianContactName}
+          onChange={(e) => onChange({ ...values, guardianContactName: e.target.value })}
+          maxLength={120}
+        />
+      </FormField>
+      <FormField label="Guardian phone">
+        <input
+          className="input"
+          value={values.guardianPhone}
+          onChange={(e) => onChange({ ...values, guardianPhone: e.target.value })}
+          maxLength={30}
+        />
+      </FormField>
+      {includeStatus && (
+        <FormField label="Enrollment status">
+          <select
+            className="input"
+            value={values.status}
+            onChange={(e) => onChange({ ...values, status: e.target.value as StudentProfileStatus })}
+          >
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+            <option value="graduated">Graduated</option>
+          </select>
+        </FormField>
+      )}
+      <div className="field field-full">
+        <label>Current address</label>
+        <input
+          className="input"
+          value={values.currentAddress}
+          onChange={(e) => onChange({ ...values, currentAddress: e.target.value })}
+          maxLength={300}
+        />
+      </div>
+      <datalist id="student-program-options">
+        <option value="B.Tech" />
+        <option value="BCA" />
+        <option value="BBA" />
+        <option value="B.Com" />
+        <option value="B.Sc" />
+        <option value="B.A" />
+        <option value="MCA" />
+        <option value="MBA" />
+      </datalist>
+    </>
+  );
+}
+
+/**
+ * Purpose: Compute the creatable account roles shown in the Create Account modal for the active management tab.
+ * Inputs: allowedRoles list, active Section, mayCreateStudents flag, and isItCellAdmin flag.
+ * Outputs: Filtered array of assignable role strings (excluding IT_CELL_ADMIN, PARENT, and STUDENT on Faculty tab).
+ * Side Effects: None.
+ */
+function creatableRolesForSection(
+  allowedRoles: readonly string[],
+  section: Section,
+  mayCreateStudents: boolean,
+  isItCellAdmin: boolean,
+): string[] {
+  return allowedRoles.filter((roleOption) => {
+    if (roleOption === 'IT_CELL_ADMIN' || roleOption === 'PARENT') return false;
+    if (roleOption === 'STUDENT') {
+      if (section === 'Faculty') return false;
+      return mayCreateStudents || isItCellAdmin;
+    }
+    return true;
+  });
+}
+
 /**
  * Purpose: Provision, search, filter, deactivate, and reset passwords for scoped institutional user accounts.
  * Inputs: CSRF token, search query, refresh counter, active section, current user, and onChanged callback.
@@ -905,15 +1143,21 @@ function Users({
   const [role, setRole] = useState('');
   const [status, setStatus] = useState('');
   const [modal, setModal] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [newRole, setNewRole] = useState('FACULTY');
   const [departmentId, setDepartmentId] = useState('');
   const [classId, setClassId] = useState('');
   const [studentId, setStudentId] = useState('');
+  const [studentDetails, setStudentDetails] = useState<StudentDetailsForm>(() => createEmptyStudentDetails());
   const [departments, setDepartments] = useState<Department[]>([]);
   const [credentials, setCredentials] = useState<{ loginId: string; initialPassword: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [profileModal, setProfileModal] = useState<StudentProfileModalState | null>(null);
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState('');
 
   const load = useCallback(async () => {
     const requestId = ++requestSequence.current;
@@ -947,7 +1191,34 @@ function Users({
 
   useEffect(() => {
     setPage(1);
-  }, [query, role, status, section]);
+    setRole('');
+    setNewRole(section === 'Students' ? 'STUDENT' : 'FACULTY');
+  }, [section]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query, role, status]);
+
+  const lockedRole = section === 'Students' ? 'STUDENT' : null;
+  const effectiveRole = lockedRole ?? newRole;
+
+  /**
+   * Purpose: Reset account creation form fields and open the modal with role scoped to the active directory tab.
+   * Inputs: None.
+   * Outputs: None.
+   * Side Effects: Clears previous form inputs, sets default role for the active tab, and opens the modal.
+   */
+  function openCreateModal() {
+    setModalError('');
+    setDisplayName('');
+    setEmail('');
+    setDepartmentId('');
+    setClassId('');
+    setStudentId('');
+    setStudentDetails(createEmptyStudentDetails());
+    setNewRole(lockedRole ?? 'FACULTY');
+    setModal(true);
+  }
 
   const roleFilter = section === 'Students' ? 'STUDENT' : section === 'Faculty' ? 'FACULTY' : role;
   const visible = useMemo(
@@ -955,28 +1226,156 @@ function Users({
     [items, roleFilter],
   );
 
+  /**
+   * Purpose: Submit account creation (including structured StudentProfile onboarding fields for STUDENT role).
+   * Inputs: React FormEvent.
+   * Outputs: Promise<void>.
+   * Side Effects: Sends POST /admin/users, reveals one-time credentials modal, and reloads account directory.
+   */
   async function create(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
+    setModalError('');
     try {
+      const payload: Record<string, unknown> = {
+        displayName,
+        email: email || undefined,
+        role: effectiveRole,
+        departmentId: departmentId || undefined,
+        classId: classId || undefined,
+        studentId: studentId || undefined,
+      };
+      if (effectiveRole === 'STUDENT') {
+        payload.studentDetails = {
+          rollNumber: studentDetails.rollNumber.trim() || undefined,
+          program: studentDetails.program.trim() || undefined,
+          semester: studentDetails.semester ? Number(studentDetails.semester) : undefined,
+          academicYear: studentDetails.academicYear.trim() || undefined,
+          admissionBatch: studentDetails.admissionBatch.trim() || undefined,
+          mentorName: studentDetails.mentorName.trim() || undefined,
+          phone: studentDetails.phone.trim() || undefined,
+          alternateEmail: studentDetails.alternateEmail.trim() || undefined,
+          guardianContactName: studentDetails.guardianContactName.trim() || undefined,
+          guardianPhone: studentDetails.guardianPhone.trim() || undefined,
+          currentAddress: studentDetails.currentAddress.trim() || undefined,
+        };
+      }
       const result = await request<{ loginId: string; initialPassword: string }>('/admin/users', csrf, {
         method: 'POST',
-        body: JSON.stringify({
-          displayName,
-          email: email || undefined,
-          role: newRole,
-          departmentId: departmentId || undefined,
-          classId: classId || undefined,
-          studentId: studentId || undefined,
-        }),
+        body: JSON.stringify(payload),
       });
       setCredentials(result);
       setModal(false);
       await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to create account.');
+      setModalError(cause instanceof Error ? cause.message : 'Unable to create account.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  /**
+   * Purpose: Load canonical StudentProfile (or account defaults) into the student detail editor modal.
+   * Inputs: UserRecord belonging to a student account.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls GET /admin/students/:studentId/profile and opens profileModal.
+   */
+  async function openStudentProfile(item: UserRecord) {
+    if (!item.studentId) return;
+    setProfileLoading(true);
+    setProfileError('');
+    setError('');
+    try {
+      const result = await request<{
+        exists: boolean;
+        studentId: string;
+        loginId: string;
+        fullName: string;
+        rollNumber: string;
+        departmentId: string;
+        classId: string;
+        program: string;
+        semester: number;
+        academicYear: string;
+        admissionBatch: string;
+        mentorName: string;
+        collegeEmail: string;
+        phone: string;
+        alternateEmail: string;
+        guardianContactName: string;
+        guardianPhone: string;
+        currentAddress: string;
+        status: StudentProfileStatus;
+      }>(`/admin/students/${encodeURIComponent(item.studentId)}/profile`, csrf);
+
+      setProfileModal({
+        exists: result.exists,
+        studentId: result.studentId,
+        loginId: result.loginId || item.loginId,
+        fullName: result.fullName,
+        rollNumber: result.rollNumber,
+        departmentId: result.departmentId,
+        classId: result.classId,
+        program: result.program,
+        semester: String(result.semester || 1),
+        academicYear: result.academicYear,
+        admissionBatch: result.admissionBatch,
+        mentorName: result.mentorName,
+        collegeEmail: result.collegeEmail,
+        phone: result.phone,
+        alternateEmail: result.alternateEmail,
+        guardianContactName: result.guardianContactName,
+        guardianPhone: result.guardianPhone,
+        currentAddress: result.currentAddress,
+        status: result.status,
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to load student details.');
+    } finally {
+      setProfileLoading(false);
+    }
+  }
+
+  /**
+   * Purpose: Persist edits made to a student's canonical StudentProfile and sync linked account fields.
+   * Inputs: React FormEvent from the Student Details modal.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls PUT /admin/students/:studentId/profile, closes modal, reloads directory, and triggers status banner.
+   */
+  async function saveStudentProfile(event: FormEvent) {
+    event.preventDefault();
+    if (!profileModal) return;
+    setProfileBusy(true);
+    setProfileError('');
+    try {
+      await request(`/admin/students/${encodeURIComponent(profileModal.studentId)}/profile`, csrf, {
+        method: 'PUT',
+        body: JSON.stringify({
+          fullName: profileModal.fullName,
+          rollNumber: profileModal.rollNumber.trim() || profileModal.studentId,
+          departmentId: profileModal.departmentId,
+          classId: profileModal.classId,
+          program: profileModal.program.trim() || 'B.Tech',
+          semester: Number(profileModal.semester) || 1,
+          academicYear: profileModal.academicYear.trim(),
+          admissionBatch: profileModal.admissionBatch.trim(),
+          mentorName: profileModal.mentorName.trim(),
+          collegeEmail: profileModal.collegeEmail.trim(),
+          phone: profileModal.phone.trim(),
+          alternateEmail: profileModal.alternateEmail.trim(),
+          guardianContactName: profileModal.guardianContactName.trim(),
+          guardianPhone: profileModal.guardianPhone.trim(),
+          currentAddress: profileModal.currentAddress.trim(),
+          status: profileModal.status,
+        }),
+      });
+      setProfileModal(null);
+      await load();
+      onChanged('Student profile saved.');
+    } catch (cause) {
+      setProfileError(cause instanceof Error ? cause.message : 'Unable to save student details.');
+    } finally {
+      setProfileBusy(false);
     }
   }
 
@@ -1024,13 +1423,15 @@ function Users({
         }
         actions={
           <>
+            {/* Temporarily hidden from frontend:
             <a className="btn" href="/parent">
               Guardian links
               <SwissIcon name="arrowRight" size={13} />
             </a>
-            <button type="button" className="btn btn-primary" onClick={() => setModal(true)}>
+            */}
+            <button type="button" className="btn btn-primary" onClick={openCreateModal}>
               <SwissIcon name="plus" size={14} />
-              Create account
+              {section === 'Students' ? 'Create student' : section === 'Faculty' ? 'Create faculty' : 'Create account'}
             </button>
           </>
         }
@@ -1039,7 +1440,7 @@ function Users({
       {error && <InlineNotice tone="warning">{error}</InlineNotice>}
       {section === 'Students' && (
         <InlineNotice>
-          Student profiles remain owned by the Student Portal. This screen manages login accounts only; it does not create or duplicate student records.
+          Student accounts provision and sync with canonical Student Portal profiles. Use Create student or Details on any row to add academic, contact, and guardian information.
         </InlineNotice>
       )}
 
@@ -1047,12 +1448,14 @@ function Users({
         <FilterToolbar
           left={
             <>
-              <select className="input select-input" value={role} onChange={(e) => setRole(e.target.value)} aria-label="Filter by role">
-                <option value="">All roles</option>
-                {allowedRoles.map((item) => (
-                  <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>
-                ))}
-              </select>
+              {section === 'Users & Roles' && (
+                <select className="input select-input" value={role} onChange={(e) => setRole(e.target.value)} aria-label="Filter by role">
+                  <option value="">All roles</option>
+                  {allowedRoles.map((item) => (
+                    <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>
+                  ))}
+                </select>
+              )}
               <select className="input select-input" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status">
                 <option value="">All statuses</option>
                 <option value="active">Active</option>
@@ -1083,7 +1486,11 @@ function Users({
                       <span className="mini-avatar" aria-hidden="true">{initials(item.displayName)}</span>
                       <div>
                         <div className="primary-text">{item.displayName}</div>
-                        <div className="secondary-text">{item.email || (item.studentId ? `Student ID ${item.studentId}` : 'No email')}</div>
+                        <div className="secondary-text">
+                          {item.studentId
+                            ? (item.email ? `${item.studentId} · ${item.email}` : `Student ID ${item.studentId}`)
+                            : item.email || 'No email'}
+                        </div>
                       </div>
                     </div>
                   </td>
@@ -1102,7 +1509,19 @@ function Users({
                   </td>
                   <td><StatusBadge status={item.status} /></td>
                   <td>
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {item.studentId && (
+                        <button
+                          type="button"
+                          className="table-action"
+                          title="View or edit student details"
+                          disabled={profileLoading}
+                          onClick={() => void openStudentProfile(item)}
+                        >
+                          <SwissIcon name="student" size={13} />
+                          Details
+                        </button>
+                      )}
                       <button type="button" className="table-action" title="Reset password" onClick={() => void reset(item)}>
                         <SwissIcon name="refresh" size={13} />
                         Reset
@@ -1136,8 +1555,12 @@ function Users({
       </SectionBlock>
 
       {modal && (
-        <DialogModal title="Create account" onClose={() => setModal(false)}>
+        <DialogModal
+          title={section === 'Students' ? 'Create student account' : section === 'Faculty' ? 'Create faculty account' : 'Create account'}
+          onClose={() => setModal(false)}
+        >
           <form onSubmit={create}>
+            {modalError && <InlineNotice tone="warning">{modalError}</InlineNotice>}
             <div className="form-grid">
               <FormField label="Full name">
                 <input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} required maxLength={120} autoComplete="name" />
@@ -1146,44 +1569,126 @@ function Users({
                 <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} autoComplete="email" />
               </FormField>
               <FormField label="Role">
-                <select className="input" value={newRole} onChange={(e) => setNewRole(e.target.value)}>
-                  {allowedRoles
-                    .filter(
-                      (roleOption) =>
-                        roleOption !== 'IT_CELL_ADMIN' &&
-                        roleOption !== 'PARENT' &&
-                        (roleOption !== 'STUDENT' || mayCreateStudents || assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')),
-                    )
-                    .map((roleOption) => (
+                {lockedRole ? (
+                  <input className="input" readOnly value={lockedRole} aria-label="Role" />
+                ) : (
+                  <select className="input" value={newRole} onChange={(e) => setNewRole(e.target.value)}>
+                    {creatableRolesForSection(
+                      allowedRoles,
+                      section,
+                      mayCreateStudents,
+                      assignments.some((entry) => entry.role === 'IT_CELL_ADMIN'),
+                    ).map((roleOption) => (
                       <option key={roleOption} value={roleOption}>{roleOption.replaceAll('_', ' ')}</option>
                     ))}
-                </select>
+                  </select>
+                )}
               </FormField>
               <FormField label="Department">
-                <select className="input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
-                  <option value="">College-wide / not set</option>
+                <select className="input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} required={effectiveRole === 'STUDENT'}>
+                  <option value="">{effectiveRole === 'STUDENT' ? 'Select department' : 'College-wide / not set'}</option>
                   {departments.map((dept) => (
                     <option key={dept._id} value={dept._id}>{dept.name}</option>
                   ))}
                 </select>
               </FormField>
-              {newRole === 'STUDENT' && (
+              {effectiveRole === 'STUDENT' && (
                 <FormField label="Student ID">
-                  <input className="input" value={studentId} onChange={(e) => setStudentId(e.target.value)} required maxLength={80} />
+                  <input className="input" value={studentId} onChange={(e) => setStudentId(e.target.value)} required maxLength={80} placeholder="e.g. STU-2026-001" />
                 </FormField>
               )}
-              {(newRole === 'CLASS_MENTOR' || newRole === 'STUDENT') && (
+              {(effectiveRole === 'CLASS_MENTOR' || effectiveRole === 'STUDENT') && (
                 <FormField label="Assigned class ID">
-                  <input className="input" value={classId} onChange={(e) => setClassId(e.target.value)} required maxLength={80} />
+                  <input className="input" value={classId} onChange={(e) => setClassId(e.target.value)} required maxLength={80} placeholder="e.g. BCA-1A" />
                 </FormField>
+              )}
+              {effectiveRole === 'STUDENT' && (
+                <>
+                  <div className="modal-section-label">Academic & personal details</div>
+                  <StudentDetailFields values={studentDetails} onChange={setStudentDetails} />
+                </>
               )}
             </div>
             <div className="helper">
-              The system generates a login ID and random temporary password. The password is shown once and must be changed at first sign in.
+              The system generates a login ID and a 6-character password. Student accounts receive a permanent password directly; staff accounts must change it at first sign in.
             </div>
             <div className="modal-actions">
               <button type="button" className="btn" onClick={() => setModal(false)}>Cancel</button>
               <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</button>
+            </div>
+          </form>
+        </DialogModal>
+      )}
+
+      {profileModal && (
+        <DialogModal
+          title={`Student details · ${profileModal.studentId}`}
+          onClose={() => setProfileModal(null)}
+        >
+          <form onSubmit={saveStudentProfile}>
+            {profileError && <InlineNotice tone="warning">{profileError}</InlineNotice>}
+            {!profileModal.exists && (
+              <InlineNotice>
+                This student login account does not have a Student Portal profile yet. Fill and save these details to provision it.
+              </InlineNotice>
+            )}
+            <div className="form-grid" style={{ marginTop: 10 }}>
+              <FormField label="Student ID">
+                <input className="input" readOnly value={profileModal.studentId} />
+              </FormField>
+              <FormField label="Login ID">
+                <input className="input" readOnly value={profileModal.loginId || 'Not linked'} />
+              </FormField>
+              <FormField label="Full name">
+                <input
+                  className="input"
+                  value={profileModal.fullName}
+                  onChange={(e) => setProfileModal({ ...profileModal, fullName: e.target.value })}
+                  required
+                  maxLength={120}
+                />
+              </FormField>
+              <FormField label="College email">
+                <input
+                  className="input"
+                  type="email"
+                  value={profileModal.collegeEmail}
+                  onChange={(e) => setProfileModal({ ...profileModal, collegeEmail: e.target.value })}
+                  maxLength={254}
+                />
+              </FormField>
+              <FormField label="Department">
+                <select
+                  className="input"
+                  value={profileModal.departmentId}
+                  onChange={(e) => setProfileModal({ ...profileModal, departmentId: e.target.value })}
+                  required
+                >
+                  <option value="">Select department</option>
+                  {departments.map((dept) => (
+                    <option key={dept._id} value={dept._id}>{dept.name}</option>
+                  ))}
+                </select>
+              </FormField>
+              <FormField label="Assigned class ID">
+                <input
+                  className="input"
+                  value={profileModal.classId}
+                  onChange={(e) => setProfileModal({ ...profileModal, classId: e.target.value })}
+                  required
+                  maxLength={80}
+                />
+              </FormField>
+              <div className="modal-section-label">Academic, personal & guardian record</div>
+              <StudentDetailFields
+                values={profileModal}
+                includeStatus
+                onChange={(next) => setProfileModal({ ...profileModal, ...next })}
+              />
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn" onClick={() => setProfileModal(null)}>Cancel</button>
+              <button type="submit" className="btn btn-primary" disabled={profileBusy}>{profileBusy ? 'Saving…' : 'Save details'}</button>
             </div>
           </form>
         </DialogModal>
@@ -1387,6 +1892,9 @@ function Settings({ csrf, refresh, onChanged }: { csrf: string; refresh: number;
         </div>
       </SectionBlock>
       <PortalControlsPanel csrf={csrf} refresh={refresh} onChanged={onChanged} />
+      <div style={{ marginTop: 16 }}>
+        <FacultyPolicySettings csrf={csrf} refresh={refresh} onChanged={onChanged} />
+      </div>
     </>
   );
 }

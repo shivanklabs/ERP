@@ -16,9 +16,11 @@ import {
 import {
   ApiHttpError,
   formatShortDate,
+  setStudentInspectId,
   studentRequest,
   type CurrentActor,
   type DashboardResponse,
+  type InspectStudentSummary,
 } from './api';
 import { AttendanceTimetableView, CoursesAssignmentsView, ProfileView } from './components/AcademicViews';
 import { ServicesView } from './components/CampusServicesView';
@@ -93,6 +95,8 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
   const [authNotice, setAuthNotice] = useState('');
   const [toast, setToast] = useState('');
   const [query, setQuery] = useState('');
+  const [inspectList, setInspectList] = useState<InspectStudentSummary[]>([]);
+  const [inspectStudentId, setInspectStudentId] = useState('');
 
   const flash = useCallback((message: string) => {
     setToast(message);
@@ -106,6 +110,21 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
       const me = await studentRequest<CurrentActor>('/auth/me', token.token);
       setActor(me);
       setAuthNotice('');
+      const hasStudent = me.assignments.some((a) => a.role === 'STUDENT') && Boolean(me.studentId);
+      const isAdminInspector = me.assignments.some((a) => a.role === 'IT_CELL_ADMIN');
+      if (!hasStudent && isAdminInspector && !me.mustChangePassword) {
+        const roster = await studentRequest<{ items: InspectStudentSummary[] }>('/student/admin/inspect-students', token.token);
+        setInspectList(roster.items);
+        if (roster.items.length) {
+          const initialId = roster.items[0].studentId;
+          setStudentInspectId(initialId);
+          setInspectStudentId(initialId);
+        }
+      } else {
+        setStudentInspectId('');
+        setInspectStudentId('');
+        setInspectList([]);
+      }
     } catch {
       setActor(null);
     } finally {
@@ -235,13 +254,34 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
   }
 
   const isStudent = actor.assignments.some((a) => a.role === 'STUDENT') && Boolean(actor.studentId);
-  if (!isStudent) {
+  const isItCellAdmin = actor.assignments.some((a) => a.role === 'IT_CELL_ADMIN');
+  const isAdminInspectMode = !isStudent && isItCellAdmin;
+  if (!isStudent && !isItCellAdmin) {
     return (
       <SwissAuthCard portalLabel="Student Portal" mark="S">
         <h1>403 — Student access unavailable</h1>
         <p>
           Your account ({actor.loginId}) does not have an active <code>STUDENT</code> assignment with a linked Student ID.
         </p>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <a className="btn btn-primary" href="/admin">Go to Admin Portal</a>
+          <button className="btn" type="button" onClick={() => void handleLogout()}>Sign out</button>
+        </div>
+      </SwissAuthCard>
+    );
+  }
+
+  const inspectedStudent = isAdminInspectMode
+    ? inspectList.find((item) => item.studentId === inspectStudentId) ?? inspectList[0] ?? null
+    : null;
+  const activeStudentId = isAdminInspectMode ? (inspectedStudent?.studentId ?? inspectStudentId) : (actor.studentId ?? '');
+  const activeStudentName = isAdminInspectMode ? (inspectedStudent?.fullName ?? 'Student') : actor.displayName;
+
+  if (isAdminInspectMode && !activeStudentId) {
+    return (
+      <SwissAuthCard portalLabel="Student Portal" mark="S">
+        <h1>No student profiles provisioned</h1>
+        <p>No active student records were found in the database yet. Create a student account in the Admin Portal first.</p>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <a className="btn btn-primary" href="/admin">Go to Admin Portal</a>
           <button className="btn" type="button" onClick={() => void handleLogout()}>Sign out</button>
@@ -279,27 +319,65 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
       navGroups={navGroups}
       activeNavId={route}
       onSelectNav={(id) => navigate(id as StudentRoute)}
-      footerTitle={actor.studentId ?? 'Student'}
-      footerCaption="Student Portal workspace"
+      footerTitle={activeStudentId || 'Student'}
+      footerCaption={isAdminInspectMode ? 'Admin inspection mode (read-only)' : 'Student Portal workspace'}
       searchQuery={query}
       onSearchChange={setQuery}
       searchPlaceholder="Search this page…"
       portalSwitcher={portalSwitcher}
       userName={actor.displayName}
-      userRole={`STUDENT · ${actor.studentId}`}
+      userRole={isAdminInspectMode ? `IT CELL ADMIN · ${activeStudentId}` : `STUDENT · ${activeStudentId}`}
       onSignOut={() => void handleLogout()}
       toast={toast}
     >
       {authNotice && <InlineNotice tone="warning">{authNotice}</InlineNotice>}
-      {route === 'dashboard' && <DashboardView csrf={csrf} query={query} onNavigate={navigate} onAuthError={handleAuthError} />}
-      {route === 'profile' && <ProfileView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
-      {route === 'attendance' && <AttendanceTimetableView csrf={csrf} query={query} onAuthError={handleAuthError} />}
-      {route === 'courses' && <CoursesAssignmentsView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
-      {route === 'results' && <ResultsView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
-      {route === 'fees' && <FeesView csrf={csrf} query={query} studentName={actor.displayName} studentId={actor.studentId ?? ''} onSuccess={flash} onAuthError={handleAuthError} />}
-      {route === 'library' && <LibraryView csrf={csrf} query={query} studentName={actor.displayName} studentId={actor.studentId ?? ''} onSuccess={flash} onAuthError={handleAuthError} />}
-      {route === 'placement' && <PlacementView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
-      {route === 'services' && <ServicesView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
+      {isAdminInspectMode && inspectList.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+            padding: '10px 14px',
+            marginBottom: 16,
+            border: '1px solid var(--border-grid)',
+            background: 'var(--bg-surface)',
+          }}
+        >
+          <div style={{ fontSize: 12, fontWeight: 600 }}>
+            Admin inspection (read-only) — viewing {inspectList.length} provisioned students
+          </div>
+          <select
+            className="input select-input"
+            aria-label="Inspect student record"
+            style={{ minWidth: 280 }}
+            value={activeStudentId}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setStudentInspectId(nextId);
+              setInspectStudentId(nextId);
+            }}
+          >
+            {inspectList.map((item) => (
+              <option key={item.studentId} value={item.studentId}>
+                {item.studentId} · {item.fullName} ({item.departmentCode} · {item.classId})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <div key={activeStudentId}>
+        {route === 'dashboard' && <DashboardView csrf={csrf} query={query} onNavigate={navigate} onAuthError={handleAuthError} />}
+        {route === 'profile' && <ProfileView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
+        {route === 'attendance' && <AttendanceTimetableView csrf={csrf} query={query} onAuthError={handleAuthError} />}
+        {route === 'courses' && <CoursesAssignmentsView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
+        {route === 'results' && <ResultsView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
+        {route === 'fees' && <FeesView csrf={csrf} query={query} studentName={activeStudentName} studentId={activeStudentId} onSuccess={flash} onAuthError={handleAuthError} />}
+        {route === 'library' && <LibraryView csrf={csrf} query={query} studentName={activeStudentName} studentId={activeStudentId} onSuccess={flash} onAuthError={handleAuthError} />}
+        {route === 'placement' && <PlacementView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
+        {route === 'services' && <ServicesView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
+      </div>
     </PortalShell>
   );
 }
@@ -630,8 +708,8 @@ function StudentPasswordChange({
           <input className="input" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
         </FormField>
         <FormField label="New password">
-          <input className="input" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
-          <span className="helper">Use at least 12 characters, including upper- and lower-case letters and a number.</span>
+          <input className="input" type="password" autoComplete="new-password" minLength={6} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+          <span className="helper">Use at least 6 characters.</span>
         </FormField>
         <FormField label="Confirm new password">
           <input className="input" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />

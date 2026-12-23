@@ -12,6 +12,31 @@ export function studentIdAllowedForRole(role: string, studentId?: string): boole
   return studentId === undefined || role === 'STUDENT';
 }
 
+/**
+ * Purpose: Ensure student profile payload details are only attached when provisioning a STUDENT account.
+ * Inputs: Target account role string and optional studentDetails payload.
+ * Outputs: Boolean true when studentDetails is absent or role is STUDENT.
+ * Side Effects: None.
+ */
+export function studentDetailsAllowedForRole(role: string, studentDetails?: unknown): boolean {
+  return studentDetails === undefined || role === 'STUDENT';
+}
+
+/**
+ * Purpose: Compute sensible default academic year and four-year admission batch labels from a reference date.
+ * Inputs: Optional reference Date (defaults to current date).
+ * Outputs: Object with academicYear (YYYY-YY) and admissionBatch (YYYY-YYYY).
+ * Side Effects: None.
+ */
+export function buildDefaultAcademicWindow(referenceDate: Date = new Date()): { academicYear: string; admissionBatch: string } {
+  const year = referenceDate.getMonth() >= 5 ? referenceDate.getFullYear() : referenceDate.getFullYear() - 1;
+  const nextYearShort = String((year + 1) % 100).padStart(2, '0');
+  return {
+    academicYear: `${year}-${nextYearShort}`,
+    admissionBatch: `${year}-${year + 4}`,
+  };
+}
+
 export function canManageTarget(actor: Actor, targets: Assignment[], rules: Record<string, string[]>): boolean {
   if (!targets.length) return false;
   const delegated = targets.every((target) => actor.assignments.some((assignment) => rules[assignment.role]?.includes(target.role)));
