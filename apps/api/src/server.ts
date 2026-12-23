@@ -95,6 +95,39 @@ async function ensureInitialProductionState(): Promise<void> {
     { upsert: true },
   );
 
+  // Backfill newly added ERP portals (e.g., Faculty, Parent, Comm) into existing persisted WebsiteContent documents.
+  const siteDoc = await WebsiteContentModel.findOne({ key: 'public-site' });
+  if (siteDoc && siteDoc.content && typeof siteDoc.content === 'object') {
+    const contentObj = siteDoc.content as {
+      header?: { portalShortcuts?: Array<{ label: string; href: string }> };
+      portals?: { entries?: Array<{ id: string; title: string; roleLabel: string; href: string; description: string }> };
+    };
+    const existingShortcuts = contentObj.header?.portalShortcuts ?? [];
+    const existingShortcutHrefs = new Set(existingShortcuts.map((s) => s.href));
+    const missingShortcuts = defaultWebsiteContent.header.portalShortcuts.filter((s) => !existingShortcutHrefs.has(s.href));
+
+    const existingEntries = contentObj.portals?.entries ?? [];
+    const existingEntryIds = new Set(existingEntries.map((e) => e.id));
+    const missingEntries = defaultWebsiteContent.portals.entries.filter((e) => !existingEntryIds.has(e.id));
+
+    if (missingShortcuts.length > 0 || missingEntries.length > 0) {
+      if (contentObj.header && missingShortcuts.length > 0) {
+        const customShortcuts = existingShortcuts.filter(
+          (s) => !defaultWebsiteContent.header.portalShortcuts.some((d) => d.href === s.href),
+        );
+        contentObj.header.portalShortcuts = [...defaultWebsiteContent.header.portalShortcuts, ...customShortcuts];
+      }
+      if (contentObj.portals && missingEntries.length > 0) {
+        const customEntries = existingEntries.filter(
+          (e) => !defaultWebsiteContent.portals.entries.some((d) => d.id === e.id),
+        );
+        contentObj.portals.entries = [...defaultWebsiteContent.portals.entries, ...customEntries];
+      }
+      siteDoc.markModified('content');
+      await siteDoc.save();
+    }
+  }
+
   const bootstrapLogin = process.env.BOOTSTRAP_ADMIN_LOGIN?.trim().toUpperCase();
   const bootstrapPassword = process.env.BOOTSTRAP_ADMIN_PASSWORD;
   if (!bootstrapLogin || !bootstrapPassword) return;
