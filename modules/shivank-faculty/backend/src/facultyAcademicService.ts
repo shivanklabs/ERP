@@ -1022,3 +1022,94 @@ export async function getDepartmentAttendanceMonitor(
     items,
   };
 }
+
+/**
+ * Purpose: Return a side-by-side multi-department breakdown for Dean, Principal, and IT Cell Admin oversight.
+ * Inputs: Authenticated Actor and WorkspaceManifest.
+ * Outputs: Array of department summaries (HOD name, faculty/course/student counts, pending gate passes, open/completed tasks, today's attendance sessions).
+ * Side Effects: Performs read-only MongoDB aggregations scoped to the actor's assigned departments (or all departments for Principal/Admin).
+ */
+export async function getMultiDepartmentSummary(
+  actor: Actor,
+  manifest: WorkspaceManifest,
+) {
+  if (!['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN'].includes(manifest.highestRole)) {
+    throw new FacultyServiceError(403, 'Multi-department comparison requires Dean, Principal, or IT Cell Admin role.');
+  }
+
+  const deptFilter: Record<string, unknown> = { status: 'active', deletedAt: null };
+  if (!isCollegeWideActor(actor)) {
+    const allowedIds = manifest.departmentIds
+      .filter((id) => mongoose.isValidObjectId(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
+    if (!allowedIds.length) return [];
+    deptFilter._id = { $in: allowedIds };
+  }
+
+  const departments = await Department.find(deptFilter).sort({ name: 1 }).lean();
+  if (!departments.length) return [];
+
+  const deptIds = departments.map((d) => d._id);
+  const hodIds = departments.map((d) => d.hodUserId).filter(Boolean);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const { FacultyTask } = await import('../../database/models/FacultyTask.js');
+
+  const [hodUsers, facultyAgg, courseAgg, studentAgg, openTaskAgg, completedTaskAgg, todayAttAgg] = await Promise.all([
+    hodIds.length
+      ? User.find({ _id: { $in: hodIds }, status: 'active', deletedAt: null }).select('displayName').lean()
+      : Promise.resolve([]),
+    User.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
+      { $match: { status: 'active', deletedAt: null } },
+      { $unwind: '$assignments' },
+      { $match: { 'assignments.role': { $in: ['HOD', 'CLASS_MENTOR', 'FACULTY', 'STAFF'] }, 'assignments.departmentId': { $in: deptIds } } },
+      { $group: { _id: '$assignments.departmentId', count: { $sum: 1 } } },
+    ]),
+    CourseOffering.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
+      { $match: { departmentId: { $in: deptIds }, deletedAt: null } },
+      { $group: { _id: '$departmentId', count: { $sum: 1 } } },
+    ]),
+    StudentProfile.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
+      { $match: { departmentId: { $in: deptIds }, status: 'active', deletedAt: null } },
+      { $group: { _id: '$departmentId', count: { $sum: 1 } } },
+    ]),
+    FacultyTask.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
+      { $match: { departmentId: { $in: deptIds }, status: { $in: ['pending', 'in_progress', 'submitted', 'revision_requested'] }, deletedAt: null } },
+      { $group: { _id: '$departmentId', count: { $sum: 1 } } },
+    ]),
+    FacultyTask.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
+      { $match: { departmentId: { $in: deptIds }, status: 'completed', deletedAt: null } },
+      { $group: { _id: '$departmentId', count: { $sum: 1 } } },
+    ]),
+    FacultyAttendanceSession.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
+      { $match: { departmentId: { $in: deptIds }, date: todayIso, deletedAt: null } },
+      { $group: { _id: '$departmentId', count: { $sum: 1 } } },
+    ]),
+  ]);
+
+  const toCountMap = (rows: Array<{ _id: mongoose.Types.ObjectId; count: number }>) =>
+    new Map(rows.map((r) => [String(r._id), r.count]));
+
+  const hodMap = new Map(hodUsers.map((u) => [String(u._id), u.displayName]));
+  const facultyMap = toCountMap(facultyAgg);
+  const courseMap = toCountMap(courseAgg);
+  const studentMap = toCountMap(studentAgg);
+  const openTaskMap = toCountMap(openTaskAgg);
+  const completedTaskMap = toCountMap(completedTaskAgg);
+  const todayAttMap = toCountMap(todayAttAgg);
+
+  return departments.map((dept) => {
+    const id = String(dept._id);
+    return {
+      departmentId: id,
+      code: dept.code,
+      name: dept.name,
+      hodName: dept.hodUserId ? (hodMap.get(String(dept.hodUserId)) ?? 'Unassigned') : 'Unassigned',
+      facultyCount: facultyMap.get(id) ?? 0,
+      coursesCount: courseMap.get(id) ?? 0,
+      studentsCount: studentMap.get(id) ?? 0,
+      openTasksCount: openTaskMap.get(id) ?? 0,
+      completedTasksCount: completedTaskMap.get(id) ?? 0,
+      todayAttendanceMarked: todayAttMap.get(id) ?? 0,
+    };
+  });
+}

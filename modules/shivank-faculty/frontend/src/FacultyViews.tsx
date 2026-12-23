@@ -179,15 +179,33 @@ export function FacultyDashboardView({
   onNavigate: (id: WorkspaceManifest['navigation'][number]['id']) => void;
 }) {
   const [data, setData] = useState<DashboardPayload | null>(null);
+  const [deptSummary, setDeptSummary] = useState<Array<{
+    departmentId: string;
+    code: string;
+    name: string;
+    hodName: string;
+    facultyCount: number;
+    coursesCount: number;
+    studentsCount: number;
+    openTasksCount: number;
+    completedTasksCount: number;
+    todayAttendanceMarked: number;
+  }>>([]);
   const [error, setError] = useState('');
+  const isMultiDeptRole = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN'].includes(manifest.highestRole);
 
   useEffect(() => {
     let active = true;
     api<DashboardPayload>('/faculty/dashboard')
       .then((res) => { if (active) setData(res); })
       .catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : 'Could not load overview.'); });
+    if (isMultiDeptRole) {
+      api<{ items: typeof deptSummary }>('/faculty/departments/summary')
+        .then((res) => { if (active) setDeptSummary(res.items); })
+        .catch(() => { if (active) setDeptSummary([]); });
+    }
     return () => { active = false; };
-  }, [api]);
+  }, [api, isMultiDeptRole]);
 
   const stats: StatItem[] = [];
   if (data) {
@@ -226,6 +244,47 @@ export function FacultyDashboardView({
         </InlineNotice>
       )}
       {stats.length > 0 && <StatStrip items={stats.slice(0, 4)} />}
+
+      {isMultiDeptRole && deptSummary.length > 0 && (
+        <div style={{ marginTop: 16 }}>
+          <SectionBlock
+            title="Department-wise overview"
+            caption={`Comparing ${deptSummary.length} assigned department(s) side-by-side`}
+            flushBody
+          >
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Department</th>
+                    <th>HOD</th>
+                    <th>Faculty</th>
+                    <th>Courses</th>
+                    <th>Students</th>
+                    <th>Open Tasks</th>
+                    <th>Completed</th>
+                    <th>Attendance Today</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {deptSummary.map((d) => (
+                    <tr key={d.departmentId}>
+                      <td><strong>{d.code}</strong><div className="muted" style={{ fontSize: 11 }}>{d.name}</div></td>
+                      <td>{d.hodName}</td>
+                      <td className="tabular-nums">{d.facultyCount}</td>
+                      <td className="tabular-nums">{d.coursesCount}</td>
+                      <td className="tabular-nums">{d.studentsCount}</td>
+                      <td className="tabular-nums">{d.openTasksCount}</td>
+                      <td className="tabular-nums">{d.completedTasksCount}</td>
+                      <td className="tabular-nums">{d.todayAttendanceMarked}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </SectionBlock>
+        </div>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16, marginTop: 16 }}>
         <SectionBlock
@@ -623,6 +682,7 @@ export function FacultyDirectoryView({
   const canInspect = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD'].includes(manifest.highestRole);
   const [items, setItems] = useState<DirectoryDto[]>([]);
   const [localSearch, setLocalSearch] = useState('');
+  const [deptFilter, setDeptFilter] = useState('');
   const [error, setError] = useState('');
   const [detail, setDetail] = useState<FacultyDetailDto | null>(null);
   const [detailTab, setDetailTab] = useState<'courses' | 'students' | 'tasks' | 'attendance'>('courses');
@@ -632,6 +692,10 @@ export function FacultyDirectoryView({
   const [monitor, setMonitor] = useState<AttendanceMonitorDto | null>(null);
 
   const effectiveQuery = (localSearch || searchQuery).trim();
+  const departmentOptions = Array.from(
+    new Map(items.filter((m) => m.departmentCode).map((m) => [m.departmentCode, m.departmentName || m.departmentCode])).entries(),
+  );
+  const visibleItems = deptFilter ? items.filter((m) => m.departmentCode === deptFilter) : items;
 
   useEffect(() => {
     let active = true;
@@ -677,21 +741,35 @@ export function FacultyDirectoryView({
 
       <FilterToolbar
         left={(
-          <input
-            style={{ minWidth: 260 }}
-            placeholder="Search faculty by name, ID, or email..."
-            value={localSearch}
-            onChange={(e) => setLocalSearch(e.target.value)}
-          />
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              style={{ minWidth: 260 }}
+              placeholder="Search faculty by name, ID, or email..."
+              value={localSearch}
+              onChange={(e) => setLocalSearch(e.target.value)}
+            />
+            {departmentOptions.length > 1 && (
+              <select
+                aria-label="Filter by department"
+                value={deptFilter}
+                onChange={(e) => setDeptFilter(e.target.value)}
+              >
+                <option value="">All assigned departments</option>
+                {departmentOptions.map(([code, name]) => (
+                  <option key={code} value={code}>{code} — {name}</option>
+                ))}
+              </select>
+            )}
+          </div>
         )}
       />
 
-      <SectionBlock title="Active faculty members" caption={`${items.length} member(s) in your department`}>
-        {items.length === 0 ? (
+      <SectionBlock title="Active faculty members" caption={`${visibleItems.length} member(s)${deptFilter ? ` in ${deptFilter}` : ' in scope'}`}>
+        {visibleItems.length === 0 ? (
           <EmptyState title="No faculty records" description="No active faculty accounts matched your search." />
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
-            {items.map((m) => (
+            {visibleItems.map((m) => (
               <button
                 key={m.id}
                 type="button"

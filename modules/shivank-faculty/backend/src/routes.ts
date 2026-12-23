@@ -30,6 +30,7 @@ import {
   getCourseMarksSheet,
   getDepartmentAttendanceMonitor,
   getFacultyMemberDetail,
+  getMultiDepartmentSummary,
   handoverCourseBinding,
   listCourseBindings,
   saveAttendanceSession,
@@ -64,6 +65,19 @@ facultyRouter.post('/tasks/:id/updates', addTaskUpdateHandler);
 facultyRouter.delete('/tasks/:id', archiveTaskHandler);
 
 facultyRouter.get('/directory', directoryHandler);
+
+// Dean / Principal / Admin: Side-by-side multi-department comparison
+facultyRouter.get('/departments/summary', async (_req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    const items = await getMultiDepartmentSummary(actor, manifest);
+    res.json({ data: { items } });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
 
 // HOD / Supervisor: Click-through faculty inspection (courses, students, tasks, attendance logs)
 facultyRouter.get('/directory/:userId/detail', async (req, res, next) => {
