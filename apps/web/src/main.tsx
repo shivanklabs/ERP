@@ -48,6 +48,16 @@ function isExamPath(pathname: string): boolean {
 }
 
 /**
+ * Purpose: Determine whether the current browser pathname targets the Official Communication Desk.
+ * Inputs: Browser pathname string.
+ * Outputs: Boolean true for /comm, /comm/*, /communication, or /communication/*.
+ * Side Effects: None.
+ */
+function isCommPath(pathname: string): boolean {
+  return pathname === '/comm' || pathname.startsWith('/comm/') || pathname === '/communication' || pathname.startsWith('/communication/');
+}
+
+/**
  * Purpose: Determine whether the current browser pathname targets the unified ERP sign-in gateway.
  * Inputs: Browser pathname string.
  * Outputs: Boolean true for /erp or /login (including trailing subpaths).
@@ -240,6 +250,7 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
         {/* Temporarily hidden from frontend: <a href="/parent" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/parent</a>,{' '} */}
         <a href="/exam" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/exam</a>,{' '}
         <a href="/finance" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/finance</a>,{' '}
+        <a href="/comm" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/comm</a>,{' '}
         <a href="/admin" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/admin</a>.
       </div>
       {onBackToWebsite && (
@@ -280,7 +291,7 @@ function PortalRouter() {
     window.scrollTo({ top: 0 });
   }, []);
 
-  if (isAdminPath(pathname) || isStudentPath(pathname) || isLibraryPath(pathname) || /* isParentPath(pathname) || */ isExamPath(pathname) || window.location.hash) {
+  if (isAdminPath(pathname) || isStudentPath(pathname) || isLibraryPath(pathname) || /* isParentPath(pathname) || */ isExamPath(pathname) || isCommPath(pathname) || window.location.hash) {
     return <App />;
   }
   if (pathname === '/finance' || pathname.startsWith('/finance/') || isErpGatewayPath(pathname)) {
@@ -294,3 +305,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <PortalRouter />
   </React.StrictMode>,
 );
+
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+  });
+}
