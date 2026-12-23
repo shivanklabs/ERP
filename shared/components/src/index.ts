@@ -11,6 +11,7 @@ export {
   FilterToolbar,
   FormField,
   InlineNotice,
+  LoadingState,
   PageHeader,
   PaginationBar,
   SectionBlock,

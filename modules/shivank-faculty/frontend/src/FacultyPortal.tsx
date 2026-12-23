@@ -181,22 +181,21 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
 
   if (!bootstrap) {
     return (
-      <SwissAuthCard
-        portalLabel="Faculty Portal"
-        title="Sign in to Faculty Workspace"
-        subtitle="Teachers, HODs, Deans, Class Mentors, and Academic Staff"
-        error={authError}
-        onSubmit={(e) => { void handleSignIn(e); }}
-      >
-        <label className="field">
-          <span>Login ID</span>
-          <input required value={loginId} onChange={(e) => setLoginId(e.target.value)} placeholder="e.g. FAC-1A2B3C4D" autoComplete="username" />
-        </label>
-        <label className="field">
-          <span>Password</span>
-          <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter password" autoComplete="current-password" />
-        </label>
-        <button type="submit" className="btn primary" style={{ width: '100%' }}>Sign in</button>
+      <SwissAuthCard portalLabel="Faculty Portal">
+        <h1>Sign in to Faculty Workspace</h1>
+        <p>Teachers, HODs, Deans, Class Mentors, and Academic Staff</p>
+        <form className="login-form" onSubmit={(e) => { void handleSignIn(e); }}>
+          <label className="field">
+            <span>Login ID</span>
+            <input required value={loginId} onChange={(e) => setLoginId(e.target.value)} placeholder="e.g. FAC-1A2B3C4D" autoComplete="username" />
+          </label>
+          <label className="field">
+            <span>Password</span>
+            <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter password" autoComplete="current-password" />
+          </label>
+          {authError && <div className="login-error" role="alert">{authError}</div>}
+          <button type="submit" className="btn primary" style={{ width: '100%' }}>Sign in</button>
+        </form>
       </SwissAuthCard>
     );
   }
