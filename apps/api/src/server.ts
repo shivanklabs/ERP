@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 dotenv.config({ path: '../../.env' });
 import { existsSync } from 'node:fs';
+import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import bcrypt from 'bcryptjs';
@@ -40,6 +41,8 @@ import { initExamContractProvider } from '../../../modules/nishta-exam/backend/s
 
 import { financeRouter } from '../../../modules/yash-finance/backend/routes.js';
 import { initFinance } from '../../../modules/yash-finance/backend/contracts.js';
+import { createCommunicationRouter } from '../../../modules/communication/backend/src/routes.js';
+import { attachCommunicationWs } from '../../../modules/communication/backend/src/wsHub.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -131,6 +134,7 @@ app.use(helmet({
     directives: {
       ...helmet.contentSecurityPolicy.getDefaultDirectives(),
       'img-src': ["'self'", 'data:', 'blob:', 'https:'],
+      'connect-src': ["'self'", 'ws:', 'wss:'],
     },
   },
 }));
@@ -145,12 +149,13 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-File-Name'],
 }));
 app.use(express.json({ limit: '32kb' }));
+const sessionStore = MongoStore.create({ mongoUrl: mongoUri, collectionName: 'sessions', ttl: 60 * 60 * 8, autoRemove: 'native' });
 app.use(session({
   name: 'college_erp.sid',
   secret: sessionSecret,
   resave: false,
   saveUninitialized: false,
-  store: MongoStore.create({ mongoUrl: mongoUri, collectionName: 'sessions', ttl: 60 * 60 * 8, autoRemove: 'native' }),
+  store: sessionStore,
   cookie: { httpOnly: true, secure: isProduction, sameSite: 'strict', maxAge: 8 * 60 * 60 * 1000, path: '/' },
 }));
 
@@ -254,12 +259,21 @@ app.get('/api/health', (_req, res) => res.json({ data: { status: 'ok' } }));
 app.use('/api/auth', authRouter);
 app.use('/api/public', createWebsitePublicRouter(publicInquiryLimiter));
 app.use('/api/admin', adminRouter);
-app.use('/api/faculty', facultyRouter);
+const commWriteLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 40,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many messages sent. Please wait a moment.' },
+});
+
+app.use('/api/faculty', portalAvailabilityGuard('faculty'), facultyRouter);
 app.use('/api/student', portalAvailabilityGuard('student'), studentRouter);
 app.use('/api/library', portalAvailabilityGuard('library'), libraryRouter);
 app.use('/api/parent', portalAvailabilityGuard('parent'), parentRouter);
 app.use('/api/exam', portalAvailabilityGuard('exam'), examRouter);
 app.use('/api/finance', portalAvailabilityGuard('finance'), financeRouter);
+app.use('/api/comm', portalAvailabilityGuard('comm'), createCommunicationRouter(commWriteLimiter));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Route not found.' }));
 
 const webDistDir = isProduction || process.env.SERVE_WEB === 'true' ? resolveWebDistDir() : null;
@@ -315,4 +329,11 @@ app.use((error: unknown, req: express.Request, res: express.Response, _next: exp
 
 await mongoose.connect(mongoUri);
 await ensureInitialProductionState();
-app.listen(port, host, () => console.log(`College ERP API listening on http://${host}:${port}${webDistDir ? ' (serving web UI + API)' : ''}`));
+const httpServer = createServer(app);
+attachCommunicationWs({
+  server: httpServer,
+  store: sessionStore,
+  sessionSecret,
+  allowedOrigins,
+});
+httpServer.listen(port, host, () => console.log(`College ERP API listening on http://${host}:${port}${webDistDir ? ' (serving web UI + API)' : ''} (WS: /api/comm/ws)`));

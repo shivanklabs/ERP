@@ -1,0 +1,77 @@
+import { Router, type RequestHandler } from 'express';
+import { csrfMatches, requireAuthenticated } from '../../../../shared/auth/backend/sessionAuth.js';
+import {
+  handleAcknowledgeBroadcast,
+  handleCreateBroadcast,
+  handleCreateGroup,
+  handleCreateThread,
+  handleGetDirectory,
+  handleGetGroupDetail,
+  handleGetMeta,
+  handleGetThreadDetail,
+  handleListBroadcasts,
+  handleListGroups,
+  handleListThreads,
+  handleReviewBroadcast,
+  handleSendCommunicatorPing,
+  handleSendGroupMessage,
+  handleSendMessage,
+  handleUpdateStatus,
+} from './controller.js';
+
+/**
+ * Purpose: Create the /api/comm Express router with authentication, CSRF protection, no-store headers, and injected rate limiting.
+ * Inputs: Optional writeLimiter RequestHandler provided by the host API server.
+ * Outputs: Configured Express Router.
+ * Side Effects: None.
+ */
+export function createCommunicationRouter(writeLimiter?: RequestHandler): Router {
+  const router = Router();
+  const limitMiddleware: RequestHandler = writeLimiter ?? ((_req, _res, next) => next());
+
+  // Prevent caching of sensitive department-isolated communications.
+  router.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
+  // All communication endpoints require an active authenticated ERP session.
+  router.use(requireAuthenticated);
+
+  // Enforce CSRF validation on all state-changing routes.
+  router.use((req, res, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) {
+      next();
+      return;
+    }
+    const token = req.get('X-CSRF-Token');
+    if (!csrfMatches(req.session.csrfToken, token)) {
+      res.status(403).json({ error: 'Invalid or missing CSRF token.' });
+      return;
+    }
+    next();
+  });
+
+  router.get('/meta', handleGetMeta);
+  router.get('/directory', handleGetDirectory);
+  router.get('/threads', handleListThreads);
+  router.post('/threads', limitMiddleware, handleCreateThread);
+  router.get('/threads/:id', handleGetThreadDetail);
+  router.post('/threads/:id/messages', limitMiddleware, handleSendMessage);
+  router.patch('/threads/:id/status', limitMiddleware, handleUpdateStatus);
+  router.post('/communicator/ping', limitMiddleware, handleSendCommunicatorPing);
+
+  // Official class/batch groups (WhatsApp replacement)
+  router.get('/groups', handleListGroups);
+  router.post('/groups', limitMiddleware, handleCreateGroup);
+  router.get('/groups/:id', handleGetGroupDetail);
+  router.post('/groups/:id/messages', limitMiddleware, handleSendGroupMessage);
+
+  // HOD-approved official notices/datesheets/high-priority alerts
+  router.get('/broadcasts', handleListBroadcasts);
+  router.post('/broadcasts', limitMiddleware, handleCreateBroadcast);
+  router.patch('/broadcasts/:id/review', limitMiddleware, handleReviewBroadcast);
+  router.post('/broadcasts/:id/ack', limitMiddleware, handleAcknowledgeBroadcast);
+
+  return router;
+}
