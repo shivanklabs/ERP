@@ -33,6 +33,7 @@ export const FACULTY_RESOURCES = [
   'marks',
   'announcements',
   'gatepasses',
+  'counselling',
   'reports',
 ] as const;
 
@@ -131,5 +132,6 @@ export const FACULTY_RESOURCE_LABELS: Record<
   marks: { label: 'Marks & Assessment', group: 'operations' },
   announcements: { label: 'Announcements', group: 'operations' },
   gatepasses: { label: 'Gate Passes', group: 'operations', supportsApprove: true },
+  counselling: { label: 'Counselling Dept', group: 'operations' },
   reports: { label: 'Reports', group: 'operations', supportsExport: true },
 };

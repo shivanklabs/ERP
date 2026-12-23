@@ -104,6 +104,7 @@ export const DEFAULT_FACULTY_ACCESS_POLICY: FacultyAccessPolicy = {
       marks: { read: true, write: false },
       announcements: { read: true, write: true },
       gatepasses: { read: true, write: true, approve: true },
+      counselling: { read: true, write: true },
       reports: { read: true, write: false, export: true },
     }),
     DEAN: makeRoleMap({
@@ -118,6 +119,7 @@ export const DEFAULT_FACULTY_ACCESS_POLICY: FacultyAccessPolicy = {
       marks: { read: true, write: true },
       announcements: { read: true, write: true },
       gatepasses: { read: true, write: true, approve: true },
+      counselling: { read: true, write: true },
       reports: { read: true, write: false, export: true },
     }),
     HOD: makeRoleMap({
@@ -132,6 +134,7 @@ export const DEFAULT_FACULTY_ACCESS_POLICY: FacultyAccessPolicy = {
       marks: { read: true, write: true },
       announcements: { read: true, write: true },
       gatepasses: { read: true, write: true, approve: true },
+      counselling: { read: true, write: true },
       reports: { read: true, write: false, export: true },
     }),
     CLASS_MENTOR: makeRoleMap({
@@ -146,6 +149,7 @@ export const DEFAULT_FACULTY_ACCESS_POLICY: FacultyAccessPolicy = {
       marks: { read: true, write: true },
       announcements: { read: true, write: true },
       gatepasses: { read: true, write: true, approve: true },
+      counselling: { read: true, write: true },
       reports: { read: true, write: false, export: false },
     }),
     FACULTY: makeRoleMap({
@@ -158,6 +162,7 @@ export const DEFAULT_FACULTY_ACCESS_POLICY: FacultyAccessPolicy = {
       attendance: { read: true, write: true },
       assignments: { read: true, write: true },
       marks: { read: true, write: true },
+      counselling: { read: true, write: true },
       announcements: { read: true, write: false },
       gatepasses: { read: false, write: false, approve: false },
       reports: { read: false, write: false, export: false },
