@@ -67,8 +67,7 @@ export default function App() {
           if (!readExplicitPortal() && userRoles.length > 0 && !userRoles.some((role) => ADMIN_ROLES.has(role))) {
             if (userRoles.includes('EXAM_ADMIN')) setPortal('exam');
             else if (userRoles.includes('STUDENT')) setPortal('student');
-            // Temporarily hidden from frontend:
-            // else if (userRoles.includes('PARENT')) setPortal('parent');
+            else if (userRoles.includes('PARENT')) setPortal('parent');
             else if (userRoles.includes('FACULTY')) setPortal('faculty');
             else setPortal('library');
           }
