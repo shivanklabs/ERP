@@ -22,6 +22,7 @@ import { studentRouter } from '../../../modules/dev-student/backend/src/routes.j
 import { libraryRouter } from '../../../modules/saurabh-library/backend/src/routes.js';
 import { registerGuardianLinkVerifier, registerSaurabhLibraryContracts } from '../../../modules/saurabh-library/backend/src/contracts.js';
 import { parentRouter } from '../../../modules/shivank-parent/backend/src/routes.js';
+import { facultyRouter } from '../../../modules/shivank-faculty/backend/src/routes.js';
 import { isVerifiedLibraryGuardian } from '../../../modules/shivank-parent/backend/src/services/parentService.js';
 import { examRouter } from '../../../modules/nishta-exam/backend/src/routes.js';
 import { initExamContractProvider } from '../../../modules/nishta-exam/backend/src/examContractProvider.js';
@@ -159,6 +160,7 @@ app.get('/api/health', (_req, res) => res.json({ data: { status: 'ok' } }));
 app.use('/api/auth', authRouter);
 app.use('/api/public', createWebsitePublicRouter(publicInquiryLimiter));
 app.use('/api/admin', adminRouter);
+app.use('/api/faculty', facultyRouter);
 app.use('/api/student', studentRouter);
 app.use('/api/library', libraryRouter);
 app.use('/api/parent', parentRouter);
