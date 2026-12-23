@@ -13,13 +13,28 @@ import {
 } from './service.js';
 import {
   communicatorPingBodySchema,
+  createBroadcastBodySchema,
+  createGroupBodySchema,
   createThreadBodySchema,
   directoryQuerySchema,
+  listBroadcastsQuerySchema,
   listThreadsQuerySchema,
+  reviewBroadcastBodySchema,
+  sendGroupMessageBodySchema,
   sendMessageBodySchema,
   threadIdParamsSchema,
   updateStatusBodySchema,
 } from './validators.js';
+import {
+  acknowledgeBroadcast,
+  createBroadcast,
+  createGroup,
+  getGroupDetail,
+  listBroadcasts,
+  listGroups,
+  reviewBroadcast,
+  sendGroupMessage,
+} from './groupsBroadcastService.js';
 import { getWsStats } from './wsHub.js';
 
 /**
@@ -159,6 +174,135 @@ export async function handleSendCommunicatorPing(req: Request, res: Response, ne
   try {
     const body = communicatorPingBodySchema.parse(req.body);
     const result = await sendCommunicatorPing(actorFrom(res), body);
+    res.json({ data: result });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Return official class/batch groups visible to the actor.
+ * Inputs: Express Request, Response, NextFunction.
+ * Outputs: 200 JSON array of group summaries.
+ * Side Effects: None.
+ */
+export async function handleListGroups(_req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const groups = await listGroups(actorFrom(res));
+    res.json({ data: groups });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Create an official class/batch group (e.g. BCA Sem 1) replacing informal WhatsApp groups.
+ * Inputs: Express Request with validated group body, Response, NextFunction.
+ * Outputs: 201 JSON with created group ID and code.
+ * Side Effects: Inserts CommGroup, emits WS group:created.
+ */
+export async function handleCreateGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const body = createGroupBodySchema.parse(req.body);
+    const created = await createGroup(actorFrom(res), body);
+    res.status(201).json({ data: created });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Fetch an official class group's details and messages.
+ * Inputs: Express Request with group ID param, Response, NextFunction.
+ * Outputs: 200 JSON with group metadata and message list.
+ * Side Effects: None.
+ */
+export async function handleGetGroupDetail(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { id } = threadIdParamsSchema.parse(req.params);
+    const detail = await getGroupDetail(actorFrom(res), id);
+    res.json({ data: detail });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Post a real-time message into an official class group.
+ * Inputs: Express Request with group ID param and message body, Response, NextFunction.
+ * Outputs: 201 JSON with created group message DTO.
+ * Side Effects: Persists message and pushes WS group:message.
+ */
+export async function handleSendGroupMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { id } = threadIdParamsSchema.parse(req.params);
+    const body = sendGroupMessageBodySchema.parse(req.body);
+    const msg = await sendGroupMessage(actorFrom(res), id, body);
+    res.status(201).json({ data: msg });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: List official notices/datesheets visible to the actor (students only see HOD-approved notices).
+ * Inputs: Express Request with optional query filters, Response, NextFunction.
+ * Outputs: 200 JSON array of broadcast notices.
+ * Side Effects: None.
+ */
+export async function handleListBroadcasts(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const query = listBroadcastsQuerySchema.parse(req.query);
+    const items = await listBroadcasts(actorFrom(res), query);
+    res.json({ data: items });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Submit an official notice/datesheet/low-attendance/fine alert (auto-published for HOD/Dean/Principal/Admin).
+ * Inputs: Express Request with validated broadcast body, Response, NextFunction.
+ * Outputs: 201 JSON with broadcast ID and approval status.
+ * Side Effects: Persists CommBroadcast and pushes live WS notification.
+ */
+export async function handleCreateBroadcast(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const body = createBroadcastBodySchema.parse(req.body);
+    const created = await createBroadcast(actorFrom(res), body);
+    res.status(201).json({ data: created });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Approve or reject a pending official notice/datesheet (HOD/Dean/Principal/Admin only).
+ * Inputs: Express Request with broadcast ID param and review body, Response, NextFunction.
+ * Outputs: 200 JSON with updated approval status.
+ * Side Effects: Updates CommBroadcast, logs AuditLog, pushes WS broadcast:published on approval.
+ */
+export async function handleReviewBroadcast(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { id } = threadIdParamsSchema.parse(req.params);
+    const body = reviewBroadcastBodySchema.parse(req.body);
+    const updated = await reviewBroadcast(actorFrom(res), id, body);
+    res.json({ data: updated });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Record a student/faculty acknowledgement on an approved broadcast notice.
+ * Inputs: Express Request with broadcast ID param, Response, NextFunction.
+ * Outputs: 200 JSON with updated acknowledgedCount.
+ * Side Effects: Updates CommBroadcast.acknowledgedByIds.
+ */
+export async function handleAcknowledgeBroadcast(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { id } = threadIdParamsSchema.parse(req.params);
+    const result = await acknowledgeBroadcast(actorFrom(res), id);
     res.json({ data: result });
   } catch (error) {
     handleError(error, res, next);

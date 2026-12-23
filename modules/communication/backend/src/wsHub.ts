@@ -20,6 +20,36 @@ export type CommWsEvent =
       urgency: 'NORMAL' | 'URGENT';
       timestamp: string;
     }
+  | {
+      event: 'group:created';
+      groupId: string;
+      groupCode: string;
+      name: string;
+      timestamp: string;
+    }
+  | {
+      event: 'group:message';
+      groupId: string;
+      message: Record<string, unknown>;
+      timestamp: string;
+    }
+  | {
+      event: 'broadcast:pending';
+      broadcastId: string;
+      broadcastCode: string;
+      title: string;
+      category: string;
+      timestamp: string;
+    }
+  | {
+      event: 'broadcast:published';
+      broadcastId: string;
+      broadcastCode: string;
+      title: string;
+      category: string;
+      priority: string;
+      timestamp: string;
+    }
   | { event: 'pong'; timestamp: string };
 
 interface AuthedSocket extends WebSocket {

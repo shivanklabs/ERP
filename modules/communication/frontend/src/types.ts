@@ -139,6 +139,10 @@ export type CommWsIncoming =
   | { event: 'thread:created'; threadId: string; threadCode: string; subject: string; status: CommStatus; targetCell: CommTargetCell; timestamp: string }
   | { event: 'message:created'; threadId: string; message: CommMessageItem; timestamp: string }
   | { event: 'thread:status'; threadId: string; status: CommStatus; resolutionNote: string; updatedBy: string; timestamp: string }
+  | { event: 'group:created'; groupId: string; groupCode: string; name: string; timestamp: string }
+  | { event: 'group:message'; groupId: string; message: CommGroupMessageItem; timestamp: string }
+  | { event: 'broadcast:pending'; broadcastId: string; broadcastCode: string; title: string; category: string; timestamp: string }
+  | { event: 'broadcast:published'; broadcastId: string; broadcastCode: string; title: string; category: string; priority: string; timestamp: string }
   | {
       event: 'communicator:ping';
       pingId: string;
@@ -160,4 +164,79 @@ export interface IncomingCommPing {
   reason: string;
   urgency: 'NORMAL' | 'URGENT';
   timestamp: string;
+}
+
+export interface CommGroupSummary {
+  id: string;
+  groupCode: string;
+  name: string;
+  classLabel: string;
+  description: string;
+  departmentId: string;
+  department: { code: string; name: string } | null;
+  announcementOnly: boolean;
+  memberCount: number;
+  lastMessagePreview: string;
+  lastMessageAt: string;
+  messageCount: number;
+  canPost: boolean;
+  isGroupAdmin: boolean;
+}
+
+export interface CommGroupMessageItem {
+  id: string;
+  senderId: string;
+  senderLoginId: string;
+  senderName: string;
+  senderRole: string;
+  body: string;
+  isAnnouncement: boolean;
+  createdAt: string;
+}
+
+export interface CommGroupDetail {
+  group: {
+    id: string;
+    groupCode: string;
+    name: string;
+    classLabel: string;
+    description: string;
+    department: { code: string; name: string } | null;
+    announcementOnly: boolean;
+    memberCount: number;
+    canPost: boolean;
+    isGroupAdmin: boolean;
+  };
+  messages: CommGroupMessageItem[];
+}
+
+export type BroadcastCategory =
+  | 'DATESHEET'
+  | 'EXAM_NOTICE'
+  | 'LOW_ATTENDANCE'
+  | 'FINE_ALERT'
+  | 'GENERAL_NOTICE'
+  | 'URGENT_CIRCULAR';
+
+export interface CommBroadcastItem {
+  id: string;
+  broadcastCode: string;
+  title: string;
+  body: string;
+  category: BroadcastCategory;
+  priority: 'NORMAL' | 'HIGH' | 'URGENT';
+  status: 'PENDING_HOD' | 'APPROVED' | 'REJECTED';
+  departmentId: string;
+  department: { code: string; name: string } | null;
+  targetAudience: 'ALL_DEPT' | 'STUDENTS' | 'FACULTY' | 'GROUP';
+  createdByName: string;
+  createdByRole: string;
+  reviewedByName: string;
+  reviewNote: string;
+  publishedAt: string | null;
+  externalDispatchStatus: 'NOT_REQUIRED' | 'QUEUED_PROVIDER' | 'SENT';
+  acknowledgedCount: number;
+  acknowledgedByMe: boolean;
+  canReview: boolean;
+  createdAt: string;
 }

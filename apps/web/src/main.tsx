@@ -250,6 +250,7 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
         {/* Temporarily hidden from frontend: <a href="/parent" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/parent</a>,{' '} */}
         <a href="/exam" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/exam</a>,{' '}
         <a href="/finance" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/finance</a>,{' '}
+        <a href="/comm" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/comm</a>,{' '}
         <a href="/admin" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/admin</a>.
       </div>
       {onBackToWebsite && (

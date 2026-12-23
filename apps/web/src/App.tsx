@@ -150,7 +150,14 @@ export default function App() {
     if (!portalSwitcher.length) portalSwitcher.push({ id: 'library', label: 'Library', onClick: () => switchPortal('library') });
     portalSwitcher.push({ id: 'finance', label: 'Finance', active: portal === 'finance', onClick: () => switchPortal('finance') });
   }
-  if (roles.length > 0) {
+  if (roles.length > 0 && !portalSwitcher.some((entry) => entry.id === 'comm')) {
+    if (portalSwitcher.length === 0) {
+      if (portal === 'library') portalSwitcher.push({ id: 'library', label: 'Library', active: true, onClick: () => switchPortal('library') });
+      else if (portal === 'finance') portalSwitcher.push({ id: 'finance', label: 'Finance', active: true, onClick: () => switchPortal('finance') });
+      else if (portal === 'exam') portalSwitcher.push({ id: 'exam', label: 'Exam Cell', active: true, onClick: () => switchPortal('exam') });
+      else if (portal === 'student') portalSwitcher.push({ id: 'student', label: 'Student', active: true, onClick: () => switchPortal('student') });
+      else if (portal === 'admin') portalSwitcher.push({ id: 'admin', label: 'Admin', active: true, onClick: () => switchPortal('admin') });
+    }
     portalSwitcher.push({ id: 'comm', label: 'Comm Desk', active: portal === 'comm', onClick: () => switchPortal('comm') });
   }
   const switcherProp = portalSwitcher.length > 1 ? portalSwitcher : undefined;

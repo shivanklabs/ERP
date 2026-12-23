@@ -1,0 +1,643 @@
+import { Types } from 'mongoose';
+import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
+import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
+import { Department } from '../../../shivank-admin/database/models/Department.js';
+import { User } from '../../../shivank-admin/database/models/User.js';
+import { CommGroup } from '../../database/models/CommGroup.js';
+import { CommGroupMessage } from '../../database/models/CommGroupMessage.js';
+import {
+  CommBroadcast,
+  type BroadcastCategory,
+  type BroadcastPriority,
+  type BroadcastStatus,
+} from '../../database/models/CommBroadcast.js';
+import { deanCoversDepartment, deriveActorScope, type ActorScope } from './policy.js';
+import { CommServiceError, hydrateActorContext } from './service.js';
+import { emitToUsers } from './wsHub.js';
+
+/**
+ * Purpose: Generate a unique readable code with prefix (GRP or NTC).
+ * Inputs: Prefix string.
+ * Outputs: Formatted code string.
+ * Side Effects: None.
+ */
+function makeCode(prefix: string): string {
+  return `${prefix}-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
+}
+
+/**
+ * Purpose: Determine whether an actor can create or administer official class groups inside a department.
+ * Inputs: ActorScope and target departmentId.
+ * Outputs: Boolean true when authorized.
+ * Side Effects: None.
+ */
+function canManageDepartmentGroup(scope: ActorScope, departmentId: string): boolean {
+  if (scope.isAdmin || scope.isPrincipal) return true;
+  if (deanCoversDepartment(scope, departmentId)) return true;
+  if (scope.isHod && scope.hodDepartmentIds.includes(departmentId)) return true;
+  if (scope.isFaculty && scope.facultyDepartmentIds.includes(departmentId)) return true;
+  return false;
+}
+
+/**
+ * Purpose: Determine whether an actor can approve/reject official department broadcasts/datesheets.
+ * Inputs: ActorScope and target departmentId.
+ * Outputs: Boolean true for HOD of that department, covering Dean, Principal, or IT Cell Admin.
+ * Side Effects: None.
+ */
+function canApproveDepartmentBroadcast(scope: ActorScope, departmentId: string): boolean {
+  if (scope.isAdmin || scope.isPrincipal) return true;
+  if (deanCoversDepartment(scope, departmentId)) return true;
+  if (scope.isHod && scope.hodDepartmentIds.includes(departmentId)) return true;
+  return false;
+}
+
+/**
+ * Purpose: Record group/broadcast governance events in AuditLog without blocking real-time delivery.
+ * Inputs: actorId, actorLoginId, action code, targetId, targetLabel, and summary string.
+ * Outputs: Promise<void>.
+ * Side Effects: Inserts AuditLog document.
+ */
+async function logGovernance(
+  actorId: string,
+  actorLoginId: string,
+  action: string,
+  targetId: string,
+  targetLabel: string,
+  summary: string,
+): Promise<void> {
+  try {
+    await AuditLog.create({
+      action: action.slice(0, 64),
+      actorId: new Types.ObjectId(actorId),
+      actorLabel: actorLoginId.slice(0, 40),
+      targetId: targetId.slice(0, 80),
+      targetLabel: targetLabel.slice(0, 80),
+      summary: summary.slice(0, 240),
+    });
+  } catch {
+    // Non-blocking audit persistence.
+  }
+}
+
+/**
+ * Purpose: List official class/batch groups (e.g. BCA Sem 1) visible to the authenticated actor.
+ * Inputs: Actor from sessionAuth.
+ * Outputs: Array of group summaries with department metadata and post permissions.
+ * Side Effects: Reads CommGroup and Department collections.
+ */
+export async function listGroups(actor: Actor) {
+  const ctx = await hydrateActorContext(actor);
+  const scope = deriveActorScope(ctx);
+  const query: Record<string, unknown> = { deletedAt: null };
+
+  if (!scope.isAdmin && !scope.isPrincipal) {
+    const actorOid = new Types.ObjectId(ctx.id);
+    const orClauses: Array<Record<string, unknown>> = [{ memberIds: actorOid }, { adminIds: actorOid }];
+    const managedDepts = [...scope.hodDepartmentIds, ...(scope.isInstitutionalDean ? [] : scope.deanDepartmentIds)];
+    if (scope.isInstitutionalDean) {
+      // Institutional Dean sees all official class groups.
+      delete query.memberIds;
+    } else {
+      if (managedDepts.length > 0) {
+        orClauses.push({ departmentId: { $in: managedDepts.map((id) => new Types.ObjectId(id)) } });
+      }
+      query.$or = orClauses;
+    }
+  }
+
+  const [groups, departments] = await Promise.all([
+    CommGroup.find(query).sort({ lastMessageAt: -1 }).limit(100).lean(),
+    Department.find({ deletedAt: null }).select('_id code name').lean(),
+  ]);
+  const deptMap = new Map(departments.map((d) => [String(d._id), { code: d.code, name: d.name }]));
+
+  return groups.map((g) => {
+    const deptId = String(g.departmentId);
+    const isGroupAdmin = g.adminIds.some((id) => String(id) === ctx.id) || canApproveDepartmentBroadcast(scope, deptId);
+    return {
+      id: String(g._id),
+      groupCode: g.groupCode,
+      name: g.name,
+      classLabel: g.classLabel,
+      description: g.description,
+      departmentId: deptId,
+      department: deptMap.get(deptId) ?? null,
+      announcementOnly: g.announcementOnly,
+      memberCount: g.memberIds.length,
+      lastMessagePreview: g.lastMessagePreview,
+      lastMessageAt: g.lastMessageAt,
+      messageCount: g.messageCount,
+      canPost: !g.announcementOnly || isGroupAdmin,
+      isGroupAdmin,
+    };
+  });
+}
+
+/**
+ * Purpose: Create an official department/class group (replacing WhatsApp groups) and auto-enroll department students when requested.
+ * Inputs: Actor and validated createGroup payload.
+ * Outputs: Created group summary DTO.
+ * Side Effects: Persists CommGroup, logs audit event, emits WS group:created to enrolled members.
+ */
+export async function createGroup(
+  actor: Actor,
+  input: {
+    name: string;
+    classLabel: string;
+    description: string;
+    departmentId: string;
+    announcementOnly: boolean;
+    autoIncludeDepartmentStudents: boolean;
+    memberIds: string[];
+  },
+) {
+  const ctx = await hydrateActorContext(actor);
+  const scope = deriveActorScope(ctx);
+
+  if (!canManageDepartmentGroup(scope, input.departmentId)) {
+    throw new CommServiceError(403, 'Only Faculty, HOD, Dean, Principal, or IT Cell Admin of this department can create an official class group.');
+  }
+
+  const department = await Department.findOne({ _id: input.departmentId, deletedAt: null }).select('_id code hodUserId').lean();
+  if (!department) throw new CommServiceError(404, 'Department not found.');
+
+  const memberSet = new Set<string>([ctx.id, ...input.memberIds]);
+  if (department.hodUserId) memberSet.add(String(department.hodUserId));
+
+  if (input.autoIncludeDepartmentStudents) {
+    const deptUsers = await User.find({
+      status: 'active',
+      deletedAt: null,
+      assignments: {
+        $elemMatch: {
+          departmentId: new Types.ObjectId(input.departmentId),
+          role: { $in: ['STUDENT', 'CLASS_MENTOR', 'FACULTY', 'HOD'] },
+        },
+      },
+    })
+      .select('_id')
+      .limit(500)
+      .lean();
+    for (const user of deptUsers) memberSet.add(String(user._id));
+  }
+
+  const adminSet = new Set<string>([ctx.id]);
+  if (department.hodUserId) adminSet.add(String(department.hodUserId));
+
+  const groupCode = makeCode('GRP');
+  const now = new Date();
+  const group = await CommGroup.create({
+    groupCode,
+    name: input.name,
+    classLabel: input.classLabel,
+    description: input.description,
+    departmentId: new Types.ObjectId(input.departmentId),
+    createdById: new Types.ObjectId(ctx.id),
+    createdByName: ctx.displayName,
+    announcementOnly: input.announcementOnly,
+    adminIds: Array.from(adminSet).map((id) => new Types.ObjectId(id)),
+    memberIds: Array.from(memberSet).map((id) => new Types.ObjectId(id)),
+    lastMessagePreview: `Official group created by ${ctx.displayName}`,
+    lastMessageAt: now,
+    messageCount: 0,
+  });
+
+  await logGovernance(
+    ctx.id,
+    ctx.loginId,
+    'COMM_GROUP_CREATED',
+    String(group._id),
+    group.groupCode,
+    `Created official group ${group.name} (${department.code}) with ${memberSet.size} members`,
+  );
+
+  emitToUsers(Array.from(memberSet), {
+    event: 'group:created',
+    groupId: String(group._id),
+    groupCode: group.groupCode,
+    name: group.name,
+    timestamp: now.toISOString(),
+  });
+
+  return {
+    id: String(group._id),
+    groupCode: group.groupCode,
+    name: group.name,
+    memberCount: memberSet.size,
+  };
+}
+
+/**
+ * Purpose: Fetch an official group's details and messages after verifying membership or department leadership access.
+ * Inputs: Actor and groupId string.
+ * Outputs: Group metadata and chronological message history.
+ * Side Effects: Reads CommGroup and CommGroupMessage collections.
+ */
+export async function getGroupDetail(actor: Actor, groupId: string) {
+  const ctx = await hydrateActorContext(actor);
+  const scope = deriveActorScope(ctx);
+  const group = await CommGroup.findOne({ _id: groupId, deletedAt: null }).lean();
+  if (!group) throw new CommServiceError(404, 'Official group not found.');
+
+  const deptId = String(group.departmentId);
+  const isMember = group.memberIds.some((id) => String(id) === ctx.id);
+  const isAdmin = group.adminIds.some((id) => String(id) === ctx.id) || canApproveDepartmentBroadcast(scope, deptId);
+  if (!isMember && !isAdmin) {
+    throw new CommServiceError(403, 'You are not a member of this official class group.');
+  }
+
+  const [messages, dept] = await Promise.all([
+    CommGroupMessage.find({ groupId: group._id, deletedAt: null }).sort({ createdAt: 1 }).limit(300).lean(),
+    Department.findOne({ _id: group.departmentId }).select('code name').lean(),
+  ]);
+
+  return {
+    group: {
+      id: String(group._id),
+      groupCode: group.groupCode,
+      name: group.name,
+      classLabel: group.classLabel,
+      description: group.description,
+      department: dept ? { code: dept.code, name: dept.name } : null,
+      announcementOnly: group.announcementOnly,
+      memberCount: group.memberIds.length,
+      canPost: !group.announcementOnly || isAdmin,
+      isGroupAdmin: isAdmin,
+    },
+    messages: messages.map((m) => ({
+      id: String(m._id),
+      senderId: String(m.senderId),
+      senderLoginId: m.senderLoginId,
+      senderName: m.senderName,
+      senderRole: m.senderRole,
+      body: m.body,
+      isAnnouncement: m.isAnnouncement,
+      createdAt: m.createdAt,
+    })),
+  };
+}
+
+/**
+ * Purpose: Post a real-time message to an official class group respecting announcementOnly controls.
+ * Inputs: Actor, groupId, body text, and isAnnouncement flag.
+ * Outputs: Created group message DTO.
+ * Side Effects: Inserts CommGroupMessage, updates CommGroup counters, emits WS group:message to members.
+ */
+export async function sendGroupMessage(
+  actor: Actor,
+  groupId: string,
+  input: { body: string; isAnnouncement: boolean },
+) {
+  const ctx = await hydrateActorContext(actor);
+  const scope = deriveActorScope(ctx);
+  const group = await CommGroup.findOne({ _id: groupId, deletedAt: null });
+  if (!group) throw new CommServiceError(404, 'Official group not found.');
+
+  const deptId = String(group.departmentId);
+  const isMember = group.memberIds.some((id) => String(id) === ctx.id);
+  const isAdmin = group.adminIds.some((id) => String(id) === ctx.id) || canApproveDepartmentBroadcast(scope, deptId);
+  if (!isMember && !isAdmin) {
+    throw new CommServiceError(403, 'You are not a member of this official class group.');
+  }
+  if (group.announcementOnly && !isAdmin) {
+    throw new CommServiceError(403, 'Only assigned teachers, HOD, or Dean can post in this announcement-only group.');
+  }
+
+  const now = new Date();
+  const msg = await CommGroupMessage.create({
+    groupId: group._id,
+    senderId: new Types.ObjectId(ctx.id),
+    senderLoginId: ctx.loginId,
+    senderName: ctx.displayName,
+    senderRole: scope.primaryRole,
+    body: input.body,
+    isAnnouncement: isAdmin && input.isAnnouncement,
+  });
+
+  group.lastMessagePreview = input.body.slice(0, 180);
+  group.lastMessageAt = now;
+  group.messageCount += 1;
+  await group.save();
+
+  const dto = {
+    id: String(msg._id),
+    senderId: String(msg.senderId),
+    senderLoginId: msg.senderLoginId,
+    senderName: msg.senderName,
+    senderRole: msg.senderRole,
+    body: msg.body,
+    isAnnouncement: msg.isAnnouncement,
+    createdAt: msg.createdAt,
+  };
+
+  emitToUsers(
+    group.memberIds.map((id) => String(id)),
+    {
+      event: 'group:message',
+      groupId: String(group._id),
+      message: dto,
+      timestamp: now.toISOString(),
+    },
+  );
+
+  return dto;
+}
+
+/**
+ * Purpose: List official notices/datesheets visible to the actor (students see ONLY HOD-approved broadcasts).
+ * Inputs: Actor and optional status/category filters.
+ * Outputs: Array of broadcast items with acknowledgement flags and review permissions.
+ * Side Effects: Reads CommBroadcast and Department collections.
+ */
+export async function listBroadcasts(
+  actor: Actor,
+  filters: { status?: BroadcastStatus; category?: BroadcastCategory },
+) {
+  const ctx = await hydrateActorContext(actor);
+  const scope = deriveActorScope(ctx);
+  const query: Record<string, unknown> = { deletedAt: null };
+  if (filters.status) query.status = filters.status;
+  if (filters.category) query.category = filters.category;
+
+  if (!scope.isAdmin && !scope.isPrincipal && !scope.isInstitutionalDean) {
+    const deptSet = Array.from(
+      new Set([
+        ...scope.studentDepartmentIds,
+        ...scope.facultyDepartmentIds,
+        ...scope.hodDepartmentIds,
+        ...scope.deanDepartmentIds,
+      ]),
+    );
+    if (deptSet.length > 0) {
+      query.departmentId = { $in: deptSet.map((id) => new Types.ObjectId(id)) };
+    }
+    // Strict approval gate: students only ever see APPROVED official notices/datesheets.
+    const isLeadershipOrFaculty = scope.isHod || scope.isDean || scope.isFaculty || scope.isExamAdmin || scope.isFinanceStaff;
+    if (!isLeadershipOrFaculty) {
+      query.status = 'APPROVED';
+    }
+  }
+
+  const [items, departments] = await Promise.all([
+    CommBroadcast.find(query).sort({ createdAt: -1 }).limit(100).lean(),
+    Department.find({ deletedAt: null }).select('_id code name').lean(),
+  ]);
+  const deptMap = new Map(departments.map((d) => [String(d._id), { code: d.code, name: d.name }]));
+
+  return items.map((b) => {
+    const deptId = String(b.departmentId);
+    return {
+      id: String(b._id),
+      broadcastCode: b.broadcastCode,
+      title: b.title,
+      body: b.body,
+      category: b.category,
+      priority: b.priority,
+      status: b.status,
+      departmentId: deptId,
+      department: deptMap.get(deptId) ?? null,
+      targetAudience: b.targetAudience,
+      createdByName: b.createdByName,
+      createdByRole: b.createdByRole,
+      reviewedByName: b.reviewedByName,
+      reviewNote: b.reviewNote,
+      publishedAt: b.publishedAt,
+      externalDispatchStatus: b.externalDispatchStatus,
+      acknowledgedCount: b.acknowledgedByIds.length,
+      acknowledgedByMe: b.acknowledgedByIds.some((id) => String(id) === ctx.id),
+      canReview: b.status === 'PENDING_HOD' && canApproveDepartmentBroadcast(scope, deptId),
+      createdAt: b.createdAt,
+    };
+  });
+}
+
+/**
+ * Purpose: Create an official notice/datesheet/low-attendance/fine alert (auto-published if created by HOD/Dean/Principal/Admin, otherwise queued as PENDING_HOD).
+ * Inputs: Actor and validated createBroadcast payload.
+ * Outputs: Created broadcast status DTO.
+ * Side Effects: Inserts CommBroadcast, writes AuditLog, pushes live WS event to HOD (for approval) or target recipients (if auto-approved).
+ */
+export async function createBroadcast(
+  actor: Actor,
+  input: {
+    title: string;
+    body: string;
+    category: BroadcastCategory;
+    priority: BroadcastPriority;
+    departmentId: string;
+    targetAudience: 'ALL_DEPT' | 'STUDENTS' | 'FACULTY' | 'GROUP';
+    targetGroupId?: string | null;
+  },
+) {
+  const ctx = await hydrateActorContext(actor);
+  const scope = deriveActorScope(ctx);
+
+  const canDraft =
+    scope.isAdmin ||
+    scope.isPrincipal ||
+    scope.isDean ||
+    scope.isHod ||
+    scope.isFaculty ||
+    scope.isExamAdmin ||
+    scope.isFinanceStaff ||
+    scope.isLibrarian;
+  if (!canDraft) {
+    throw new CommServiceError(403, 'Students cannot publish official department notices or broadcasts.');
+  }
+
+  const department = await Department.findOne({ _id: input.departmentId, deletedAt: null }).select('_id code hodUserId').lean();
+  if (!department) throw new CommServiceError(404, 'Department not found.');
+
+  const autoApprove = canApproveDepartmentBroadcast(scope, input.departmentId);
+  const status: BroadcastStatus = autoApprove ? 'APPROVED' : 'PENDING_HOD';
+  const now = new Date();
+  const needsExternalAlert =
+    autoApprove &&
+    (input.priority === 'URGENT' || input.priority === 'HIGH') &&
+    ['DATESHEET', 'LOW_ATTENDANCE', 'FINE_ALERT', 'URGENT_CIRCULAR'].includes(input.category);
+
+  const broadcast = await CommBroadcast.create({
+    broadcastCode: makeCode('NTC'),
+    title: input.title,
+    body: input.body,
+    category: input.category,
+    priority: input.priority,
+    status,
+    departmentId: new Types.ObjectId(input.departmentId),
+    targetGroupId: input.targetGroupId ? new Types.ObjectId(input.targetGroupId) : null,
+    targetAudience: input.targetAudience,
+    createdById: new Types.ObjectId(ctx.id),
+    createdByName: ctx.displayName,
+    createdByRole: scope.primaryRole,
+    reviewedById: autoApprove ? new Types.ObjectId(ctx.id) : null,
+    reviewedByName: autoApprove ? ctx.displayName : '',
+    publishedAt: autoApprove ? now : null,
+    externalDispatchStatus: needsExternalAlert ? 'QUEUED_PROVIDER' : 'NOT_REQUIRED',
+  });
+
+  await logGovernance(
+    ctx.id,
+    ctx.loginId,
+    autoApprove ? 'COMM_BROADCAST_PUBLISHED' : 'COMM_BROADCAST_SUBMITTED',
+    String(broadcast._id),
+    broadcast.broadcastCode,
+    `${autoApprove ? 'Published' : 'Submitted for HOD approval'}: ${broadcast.title}`,
+  );
+
+  if (autoApprove) {
+    await notifyBroadcastAudience(broadcast._id, broadcast.broadcastCode, broadcast.title, broadcast.category, broadcast.priority, input.departmentId, input.targetAudience, input.targetGroupId ?? null, now);
+  } else if (department.hodUserId) {
+    emitToUsers([String(department.hodUserId)], {
+      event: 'broadcast:pending',
+      broadcastId: String(broadcast._id),
+      broadcastCode: broadcast.broadcastCode,
+      title: broadcast.title,
+      category: broadcast.category,
+      timestamp: now.toISOString(),
+    });
+  }
+
+  return {
+    id: String(broadcast._id),
+    broadcastCode: broadcast.broadcastCode,
+    status: broadcast.status,
+    externalDispatchStatus: broadcast.externalDispatchStatus,
+  };
+}
+
+/**
+ * Purpose: Allow HOD/Dean/Principal/Admin to approve (publish live) or reject a pending official notice.
+ * Inputs: Actor, broadcastId, status ('APPROVED' | 'REJECTED'), and optional reviewNote.
+ * Outputs: Updated broadcast status DTO.
+ * Side Effects: Updates CommBroadcast, logs AuditLog, and pushes WS broadcast:published on approval.
+ */
+export async function reviewBroadcast(
+  actor: Actor,
+  broadcastId: string,
+  input: { status: 'APPROVED' | 'REJECTED'; reviewNote: string },
+) {
+  const ctx = await hydrateActorContext(actor);
+  const scope = deriveActorScope(ctx);
+  const broadcast = await CommBroadcast.findOne({ _id: broadcastId, deletedAt: null });
+  if (!broadcast) throw new CommServiceError(404, 'Official notice not found.');
+
+  const deptId = String(broadcast.departmentId);
+  if (!canApproveDepartmentBroadcast(scope, deptId)) {
+    throw new CommServiceError(403, 'Only the department HOD, covering Dean, Principal, or IT Cell Admin can approve or reject notices.');
+  }
+
+  const now = new Date();
+  broadcast.status = input.status;
+  broadcast.reviewedById = new Types.ObjectId(ctx.id);
+  broadcast.reviewedByName = ctx.displayName;
+  broadcast.reviewNote = input.reviewNote;
+  if (input.status === 'APPROVED') {
+    broadcast.publishedAt = now;
+    if (
+      (broadcast.priority === 'URGENT' || broadcast.priority === 'HIGH') &&
+      ['DATESHEET', 'LOW_ATTENDANCE', 'FINE_ALERT', 'URGENT_CIRCULAR'].includes(broadcast.category)
+    ) {
+      broadcast.externalDispatchStatus = 'QUEUED_PROVIDER';
+    }
+  }
+  await broadcast.save();
+
+  await logGovernance(
+    ctx.id,
+    ctx.loginId,
+    `COMM_BROADCAST_${input.status}`,
+    String(broadcast._id),
+    broadcast.broadcastCode,
+    `${input.status} notice ${broadcast.broadcastCode}: ${broadcast.title}`,
+  );
+
+  if (input.status === 'APPROVED') {
+    await notifyBroadcastAudience(
+      broadcast._id,
+      broadcast.broadcastCode,
+      broadcast.title,
+      broadcast.category,
+      broadcast.priority,
+      deptId,
+      broadcast.targetAudience,
+      broadcast.targetGroupId ? String(broadcast.targetGroupId) : null,
+      now,
+    );
+  }
+
+  return {
+    id: String(broadcast._id),
+    status: broadcast.status,
+    externalDispatchStatus: broadcast.externalDispatchStatus,
+  };
+}
+
+/**
+ * Purpose: Record a student/faculty acknowledgement ("I have read this notice") on an approved broadcast.
+ * Inputs: Actor and broadcastId string.
+ * Outputs: Updated acknowledgement count.
+ * Side Effects: Adds actor ObjectId via $addToSet on CommBroadcast.acknowledgedByIds.
+ */
+export async function acknowledgeBroadcast(actor: Actor, broadcastId: string) {
+  const ctx = await hydrateActorContext(actor);
+  const updated = await CommBroadcast.findOneAndUpdate(
+    { _id: broadcastId, deletedAt: null, status: 'APPROVED' },
+    { $addToSet: { acknowledgedByIds: new Types.ObjectId(ctx.id) } },
+    { new: true },
+  )
+    .select('acknowledgedByIds')
+    .lean();
+  if (!updated) throw new CommServiceError(404, 'Approved notice not found.');
+  return { acknowledgedCount: updated.acknowledgedByIds.length };
+}
+
+/**
+ * Purpose: Push a live WebSocket notification to all users targeted by an approved broadcast notice.
+ * Inputs: Broadcast metadata, target departmentId, audience filter, optional groupId, and timestamp.
+ * Outputs: Promise<void>.
+ * Side Effects: Reads target user IDs and calls emitToUsers.
+ */
+async function notifyBroadcastAudience(
+  broadcastId: Types.ObjectId,
+  broadcastCode: string,
+  title: string,
+  category: string,
+  priority: string,
+  departmentId: string,
+  targetAudience: string,
+  targetGroupId: string | null,
+  now: Date,
+): Promise<void> {
+  let userIds: string[] = [];
+  if (targetAudience === 'GROUP' && targetGroupId) {
+    const group = await CommGroup.findOne({ _id: targetGroupId, deletedAt: null }).select('memberIds').lean();
+    userIds = (group?.memberIds ?? []).map((id) => String(id));
+  } else {
+    const roles =
+      targetAudience === 'STUDENTS'
+        ? ['STUDENT']
+        : targetAudience === 'FACULTY'
+          ? ['FACULTY', 'CLASS_MENTOR', 'HOD']
+          : ['STUDENT', 'FACULTY', 'CLASS_MENTOR', 'HOD'];
+    const users = await User.find({
+      status: 'active',
+      deletedAt: null,
+      assignments: { $elemMatch: { departmentId: new Types.ObjectId(departmentId), role: { $in: roles } } },
+    })
+      .select('_id')
+      .limit(1000)
+      .lean();
+    userIds = users.map((u) => String(u._id));
+  }
+
+  emitToUsers(userIds, {
+    event: 'broadcast:published',
+    broadcastId: String(broadcastId),
+    broadcastCode,
+    title,
+    category,
+    priority,
+    timestamp: now.toISOString(),
+  });
+}

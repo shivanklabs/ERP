@@ -1,12 +1,20 @@
 import { Router, type RequestHandler } from 'express';
 import { csrfMatches, requireAuthenticated } from '../../../../shared/auth/backend/sessionAuth.js';
 import {
+  handleAcknowledgeBroadcast,
+  handleCreateBroadcast,
+  handleCreateGroup,
   handleCreateThread,
   handleGetDirectory,
+  handleGetGroupDetail,
   handleGetMeta,
   handleGetThreadDetail,
+  handleListBroadcasts,
+  handleListGroups,
   handleListThreads,
+  handleReviewBroadcast,
   handleSendCommunicatorPing,
+  handleSendGroupMessage,
   handleSendMessage,
   handleUpdateStatus,
 } from './controller.js';
@@ -52,6 +60,18 @@ export function createCommunicationRouter(writeLimiter?: RequestHandler): Router
   router.post('/threads/:id/messages', limitMiddleware, handleSendMessage);
   router.patch('/threads/:id/status', limitMiddleware, handleUpdateStatus);
   router.post('/communicator/ping', limitMiddleware, handleSendCommunicatorPing);
+
+  // Official class/batch groups (WhatsApp replacement)
+  router.get('/groups', handleListGroups);
+  router.post('/groups', limitMiddleware, handleCreateGroup);
+  router.get('/groups/:id', handleGetGroupDetail);
+  router.post('/groups/:id/messages', limitMiddleware, handleSendGroupMessage);
+
+  // HOD-approved official notices/datesheets/high-priority alerts
+  router.get('/broadcasts', handleListBroadcasts);
+  router.post('/broadcasts', limitMiddleware, handleCreateBroadcast);
+  router.patch('/broadcasts/:id/review', limitMiddleware, handleReviewBroadcast);
+  router.post('/broadcasts/:id/ack', limitMiddleware, handleAcknowledgeBroadcast);
 
   return router;
 }

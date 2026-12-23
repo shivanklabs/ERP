@@ -14,7 +14,11 @@ import {
   type PortalSwitchOption,
 } from '../../../../shared/components/src';
 import type {
+  CommBroadcastItem,
   CommCategory,
+  CommGroupDetail,
+  CommGroupMessageItem,
+  CommGroupSummary,
   CommListResponse,
   CommMessageItem,
   CommMetaResponse,
@@ -28,6 +32,7 @@ import type {
   DirectoryContact,
   IncomingCommPing,
 } from './types';
+import { ClassGroupsView, HodBroadcastsView } from './GroupsAndNoticesViews';
 
 const TARGET_LABELS: Record<CommTargetCell, string> = {
   NONE: 'Direct Department Member',
@@ -107,8 +112,12 @@ function formatStamp(iso: string): string {
 export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher?: PortalSwitchOption[] }) {
   const [csrf, setCsrf] = useState('');
   const [meta, setMeta] = useState<CommMetaResponse | null>(null);
-  const [activeNav, setActiveNav] = useState<'inbox' | 'directory'>('inbox');
+  const [activeNav, setActiveNav] = useState<'inbox' | 'groups' | 'notices' | 'directory'>('inbox');
   const [threads, setThreads] = useState<CommThreadListItem[]>([]);
+  const [groups, setGroups] = useState<CommGroupSummary[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [groupDetail, setGroupDetail] = useState<CommGroupDetail | null>(null);
+  const [broadcasts, setBroadcasts] = useState<CommBroadcastItem[]>([]);
   const [summary, setSummary] = useState({ open: 0, inReview: 0, resolved: 0, urgent: 0 });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<CommThreadDetail | null>(null);
@@ -151,6 +160,9 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
 
+  const selectedGroupIdRef = useRef<string | null>(null);
+  selectedGroupIdRef.current = selectedGroupId;
+
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const loadThreads = useCallback(async (token: string, statusVal: string, searchVal: string) => {
@@ -172,6 +184,22 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
   const loadDirectory = useCallback(async (token: string) => {
     const res = await apiFetch<DirectoryContact[]>('/comm/directory', token);
     setDirectory(res);
+  }, []);
+
+  const loadGroups = useCallback(async (token: string) => {
+    const res = await apiFetch<CommGroupSummary[]>('/comm/groups', token);
+    setGroups(res);
+  }, []);
+
+  const loadGroupDetail = useCallback(async (token: string, groupId: string) => {
+    const res = await apiFetch<CommGroupDetail>(`/comm/groups/${groupId}`, token);
+    setGroupDetail(res);
+    setSelectedGroupId(groupId);
+  }, []);
+
+  const loadBroadcasts = useCallback(async (token: string) => {
+    const res = await apiFetch<CommBroadcastItem[]>('/comm/broadcasts', token);
+    setBroadcasts(res);
   }, []);
 
   useEffect(() => {
@@ -197,6 +225,8 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
         await Promise.all([
           loadThreads(csrfRes.token, '', ''),
           loadDirectory(csrfRes.token),
+          loadGroups(csrfRes.token),
+          loadBroadcasts(csrfRes.token),
         ]);
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : 'Unable to initialize Communication Desk.');
@@ -207,7 +237,7 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
     return () => {
       active = false;
     };
-  }, [loadDirectory, loadThreads]);
+  }, [loadBroadcasts, loadDirectory, loadGroups, loadThreads]);
 
   useEffect(() => {
     if (!csrf) return;
@@ -279,6 +309,26 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
                 body: `${data.location}: ${data.reason}`,
               });
             }
+          } else if (data.event === 'group:message') {
+            if (selectedGroupIdRef.current === data.groupId) {
+              setGroupDetail((prev) => {
+                if (!prev || prev.group.id !== data.groupId) return prev;
+                if (prev.messages.some((m) => m.id === data.message.id)) return prev;
+                return { ...prev, messages: [...prev.messages, data.message as CommGroupMessageItem] };
+              });
+            }
+            void loadGroups(csrf).catch(() => undefined);
+          } else if (data.event === 'group:created') {
+            void loadGroups(csrf).catch(() => undefined);
+          } else if (data.event === 'broadcast:pending') {
+            setNotice(`Pending HOD approval: ${data.title}`);
+            void loadBroadcasts(csrf).catch(() => undefined);
+          } else if (data.event === 'broadcast:published') {
+            setNotice(`Official Notice (${data.category}): ${data.title}`);
+            if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
+              new window.Notification(`Official Notice — ${data.category}`, { body: data.title });
+            }
+            void loadBroadcasts(csrf).catch(() => undefined);
           } else if (data.event === 'thread:created') {
             void loadThreads(csrf, statusFilter, searchFilter).catch(() => undefined);
           } else if (data.event === 'thread:status') {
@@ -328,7 +378,7 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
       if (retryTimer) window.clearTimeout(retryTimer);
       ws?.close();
     };
-  }, [csrf, meta, loadThreads, statusFilter, searchFilter]);
+  }, [csrf, meta, loadBroadcasts, loadGroups, loadThreads, statusFilter, searchFilter]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -484,6 +534,8 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
 
   const canUseCommunicator = Boolean(meta && !meta.actor.studentPrincipalRequestOnly);
 
+  const pendingNoticesCount = broadcasts.filter((b) => b.status === 'PENDING_HOD').length;
+
   const navGroups: NavGroupSpec[] = useMemo(
     () => [
       {
@@ -496,6 +548,18 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
             badge: summary.open > 0 ? summary.open : undefined,
           },
           {
+            id: 'groups',
+            label: 'Class Groups',
+            icon: 'student',
+            badge: groups.length > 0 ? groups.length : undefined,
+          },
+          {
+            id: 'notices',
+            label: 'HOD Notices',
+            icon: 'exam',
+            badge: pendingNoticesCount > 0 ? pendingNoticesCount : undefined,
+          },
+          {
             id: 'directory',
             label: 'Scoped Directory',
             icon: 'users',
@@ -503,7 +567,7 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
         ],
       },
     ],
-    [summary.open],
+    [groups.length, pendingNoticesCount, summary.open],
   );
 
   const liveStatusLabel = wsState === 'live' ? 'Live WS' : wsState === 'connecting' ? 'Connecting' : 'Offline';
@@ -513,10 +577,18 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
       portalLabel="Official Communication"
       brandMark="C"
       breadcrumbRoot="ERP"
-      breadcrumbCurrent={activeNav === 'inbox' ? 'Communication Inbox' : 'Scoped Directory'}
+      breadcrumbCurrent={
+        activeNav === 'inbox'
+          ? 'Communication Inbox'
+          : activeNav === 'groups'
+            ? 'Class Groups'
+            : activeNav === 'notices'
+              ? 'HOD Notices'
+              : 'Scoped Directory'
+      }
       navGroups={navGroups}
       activeNavId={activeNav}
-      onSelectNav={(id) => setActiveNav(id as 'inbox' | 'directory')}
+      onSelectNav={(id) => setActiveNav(id as 'inbox' | 'groups' | 'notices' | 'directory')}
       footerTitle="Department-Isolated"
       footerCaption={`WebSocket: ${liveStatusLabel}`}
       portalSwitcher={portalSwitcher}
@@ -598,6 +670,30 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
         <SectionBlock title="Loading">
           <p>Connecting to department-isolated communication desk…</p>
         </SectionBlock>
+      ) : activeNav === 'groups' && meta ? (
+        <ClassGroupsView
+          meta={meta}
+          csrf={csrf}
+          groups={groups}
+          selectedGroupId={selectedGroupId}
+          groupDetail={groupDetail}
+          apiFetch={apiFetch}
+          onSelectGroup={(id) => loadGroupDetail(csrf, id)}
+          onRefreshGroups={() => loadGroups(csrf)}
+          onError={setError}
+          onNotice={setNotice}
+        />
+      ) : activeNav === 'notices' && meta ? (
+        <HodBroadcastsView
+          meta={meta}
+          csrf={csrf}
+          broadcasts={broadcasts}
+          groups={groups}
+          apiFetch={apiFetch}
+          onRefresh={() => loadBroadcasts(csrf)}
+          onError={setError}
+          onNotice={setNotice}
+        />
       ) : activeNav === 'directory' ? (
         <SectionBlock title="Authorized Recipients">
           {directory.length === 0 ? (
