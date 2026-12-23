@@ -28,6 +28,8 @@ import {
   getAttendanceSession,
   getAttendanceWindowStatus,
   getCourseMarksSheet,
+  getDepartmentAttendanceMonitor,
+  getFacultyMemberDetail,
   handoverCourseBinding,
   listCourseBindings,
   saveAttendanceSession,
@@ -62,6 +64,36 @@ facultyRouter.post('/tasks/:id/updates', addTaskUpdateHandler);
 facultyRouter.delete('/tasks/:id', archiveTaskHandler);
 
 facultyRouter.get('/directory', directoryHandler);
+
+// HOD / Supervisor: Click-through faculty inspection (courses, students, tasks, attendance logs)
+facultyRouter.get('/directory/:userId/detail', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    const userId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid user ID.').parse(req.params.userId);
+    const data = await getFacultyMemberDetail(actor, manifest, userId);
+    res.json({ data });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+// HOD / Supervisor: Department daily attendance compliance monitor (who took attendance, when, which class)
+facultyRouter.get('/attendance/monitor', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format.')
+      .default(() => new Date().toISOString().slice(0, 10))
+      .parse(req.query.date);
+    const data = await getDepartmentAttendanceMonitor(actor, manifest, date);
+    res.json({ data });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
 facultyRouter.get('/courses', coursesHandler);
 facultyRouter.get('/timetable', timetableHandler);
 facultyRouter.get('/students', studentsHandler);

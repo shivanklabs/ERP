@@ -231,7 +231,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
       ) : activeNav === 'tasks' ? (
         <FacultyTasksView api={api} manifest={bootstrap.manifest} currentUserId={bootstrap.user.id} onToast={showToast} />
       ) : activeNav === 'directory' ? (
-        <FacultyDirectoryView api={api} searchQuery={searchQuery} />
+        <FacultyDirectoryView api={api} searchQuery={searchQuery} manifest={bootstrap.manifest} />
       ) : activeNav === 'attendance' ? (
         <FacultyAttendanceDesk api={api} manifest={bootstrap.manifest} onToast={showToast} />
       ) : activeNav === 'assignments' ? (

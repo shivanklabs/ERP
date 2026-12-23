@@ -722,3 +722,303 @@ export async function saveStudentMarksEntries(
 
   return { updated: input.entries.length, courseCode: course.courseCode };
 }
+
+/**
+ * Purpose: Format a Date timestamp into an IST clock label (e.g. "09:14 AM") for HOD attendance compliance tracking.
+ * Inputs: Date or null/undefined.
+ * Outputs: Formatted IST time string or empty string.
+ * Side Effects: None.
+ */
+function formatIstTime(date: Date | null | undefined): string {
+  if (!date) return '';
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  }).format(date);
+}
+
+/**
+ * Purpose: Return a full department-scoped inspection profile for a single faculty member when clicked by HOD/Dean/Principal/Admin.
+ * Inputs: Authenticated supervisor Actor, WorkspaceManifest, and target facultyUserId.
+ * Outputs: Profile metadata, assigned courses, students in those classes, tasks (kaam), and recent attendance session logs.
+ * Side Effects: Performs read-only MongoDB queries scoped strictly to supervisor's department.
+ */
+export async function getFacultyMemberDetail(
+  actor: Actor,
+  manifest: WorkspaceManifest,
+  facultyUserId: string,
+) {
+  if (!['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD'].includes(manifest.highestRole)) {
+    throw new FacultyServiceError(403, 'Only HOD, Dean, Principal, or IT Cell Admin can inspect faculty profiles.');
+  }
+
+  const targetUser = await User.findOne({ _id: facultyUserId, status: 'active', deletedAt: null })
+    .select('-passwordHash')
+    .lean();
+  if (!targetUser) {
+    throw new FacultyServiceError(404, 'Faculty member not found.');
+  }
+
+  const targetDeptIds = targetUser.assignments
+    .filter((a) => a.departmentId)
+    .map((a) => String(a.departmentId));
+  if (!isCollegeWideActor(actor) && !targetDeptIds.some((d) => manifest.departmentIds.includes(d))) {
+    throw new FacultyServiceError(403, 'This faculty member is outside your authorized department.');
+  }
+
+  const allowedDeptObjectIds = isCollegeWideActor(actor)
+    ? targetDeptIds.filter((id) => mongoose.isValidObjectId(id)).map((id) => new mongoose.Types.ObjectId(id))
+    : manifest.departmentIds.filter((id) => mongoose.isValidObjectId(id)).map((id) => new mongoose.Types.ObjectId(id));
+
+  const deptFilter = allowedDeptObjectIds.length > 0 ? { departmentId: { $in: allowedDeptObjectIds } } : {};
+
+  const { FacultyTask } = await import('../../database/models/FacultyTask.js');
+
+  const [departments, bindings, nameCourses, tasks, sessions] = await Promise.all([
+    allowedDeptObjectIds.length
+      ? Department.find({ _id: { $in: allowedDeptObjectIds } }).select('code name').lean()
+      : Promise.resolve([]),
+    CourseTeachingBinding.find({
+      currentFacultyUserId: targetUser._id,
+      deletedAt: null,
+      ...deptFilter,
+    }).lean(),
+    CourseOffering.find({
+      deletedAt: null,
+      ...deptFilter,
+      facultyName: { $regex: `^${targetUser.displayName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' },
+    }).lean(),
+    FacultyTask.find({
+      deletedAt: null,
+      $or: [{ assignedToUserId: targetUser._id }, { assignedByUserId: targetUser._id }],
+      ...deptFilter,
+    })
+      .sort({ createdAt: -1 })
+      .limit(30)
+      .lean(),
+    FacultyAttendanceSession.find({
+      markedByUserId: targetUser._id,
+      deletedAt: null,
+      ...deptFilter,
+    })
+      .sort({ date: -1, updatedAt: -1 })
+      .limit(30)
+      .lean(),
+  ]);
+
+  const boundCourseIds = bindings.map((b) => b.courseOfferingId);
+  const boundCourses = boundCourseIds.length
+    ? await CourseOffering.find({ _id: { $in: boundCourseIds }, deletedAt: null }).lean()
+    : [];
+
+  const courseMap = new Map<string, { id: string; courseCode: string; title: string; classId: string; semester: number; credits: number }>();
+  for (const c of [...boundCourses, ...nameCourses]) {
+    courseMap.set(String(c._id), {
+      id: String(c._id),
+      courseCode: c.courseCode,
+      title: c.title,
+      classId: c.classId,
+      semester: c.semester,
+      credits: c.credits,
+    });
+  }
+  const courses = Array.from(courseMap.values());
+  const classIds = [...new Set(courses.map((c) => c.classId))];
+
+  const students = classIds.length
+    ? await StudentProfile.find({ classId: { $in: classIds }, status: 'active', deletedAt: null, ...deptFilter })
+        .select('studentId rollNumber fullName classId semester')
+        .sort({ classId: 1, rollNumber: 1 })
+        .limit(120)
+        .lean()
+    : [];
+
+  const sessionCourseMap = new Map(courses.map((c) => [c.id, c]));
+
+  return {
+    profile: {
+      id: String(targetUser._id),
+      loginId: targetUser.loginId,
+      displayName: targetUser.displayName,
+      email: targetUser.email ?? '',
+      role: targetUser.assignments[0]?.role ?? 'FACULTY',
+      departmentCode: departments[0]?.code ?? '',
+      departmentName: departments[0]?.name ?? '',
+    },
+    courses,
+    students: students.map((s) => ({
+      studentId: s.studentId,
+      rollNumber: s.rollNumber,
+      fullName: s.fullName,
+      classId: s.classId,
+      semester: s.semester,
+    })),
+    tasks: tasks.map((t) => ({
+      id: String(t._id),
+      title: t.title,
+      status: t.status,
+      priority: t.priority,
+      assignedByName: t.assignedByName,
+      assignedToName: t.assignedToName,
+      dueDate: t.dueDate ? t.dueDate.toISOString() : null,
+    })),
+    attendanceSessions: sessions.map((s) => {
+      const course = sessionCourseMap.get(String(s.courseOfferingId));
+      const presentCount = s.entries.filter((e) => e.status === 'present').length;
+      const absentCount = s.entries.filter((e) => e.status === 'absent').length;
+      const lateCount = s.entries.filter((e) => e.status === 'late').length;
+      const ts = (s as { updatedAt?: Date; createdAt?: Date }).updatedAt ?? (s as { createdAt?: Date }).createdAt ?? null;
+      return {
+        id: String(s._id),
+        date: s.date,
+        courseCode: course?.courseCode ?? '',
+        courseTitle: course?.title ?? '',
+        classId: s.classId,
+        section: s.section,
+        markedAt: ts ? ts.toISOString() : null,
+        markedTimeLabel: formatIstTime(ts),
+        presentCount,
+        absentCount,
+        lateCount,
+        isSundayMaintenance: Boolean(s.isSundayMaintenance),
+      };
+    }),
+  };
+}
+
+/**
+ * Purpose: Build a daily department attendance compliance report for HOD/Dean/Principal/Admin showing
+ * which teacher took attendance in which class, whether it was taken or missed, and the exact IST time.
+ * Inputs: Authenticated supervisor Actor, WorkspaceManifest, and date string (YYYY-MM-DD).
+ * Outputs: Summary counts and joined lecture/session compliance items.
+ * Side Effects: Performs read-only MongoDB queries scoped to supervisor's department.
+ */
+export async function getDepartmentAttendanceMonitor(
+  actor: Actor,
+  manifest: WorkspaceManifest,
+  date: string,
+) {
+  if (!['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD'].includes(manifest.highestRole)) {
+    throw new FacultyServiceError(403, 'Only HOD, Dean, Principal, or IT Cell Admin can view department attendance logs.');
+  }
+
+  const deptObjectIds = manifest.departmentIds
+    .filter((id) => mongoose.isValidObjectId(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
+  const courseFilter: Record<string, unknown> = { deletedAt: null };
+  if (!isCollegeWideActor(actor)) {
+    if (!deptObjectIds.length) return { date, dayOfWeek: '', summary: { totalScheduled: 0, takenCount: 0, pendingCount: 0 }, items: [] };
+    courseFilter.departmentId = { $in: deptObjectIds };
+  }
+
+  const dayCodes = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+  const parsedDate = new Date(`${date}T12:00:00+05:30`);
+  const dayOfWeek = dayCodes[parsedDate.getDay()] ?? 'MON';
+
+  const courses = await CourseOffering.find(courseFilter).lean();
+  const classIds = [...new Set(courses.map((c) => c.classId))];
+  const courseIds = courses.map((c) => c._id);
+
+  const [slots, sessions] = await Promise.all([
+    dayOfWeek !== 'SUN' && classIds.length > 0
+      ? TimetableSlot.find({ classId: { $in: classIds }, dayOfWeek, deletedAt: null }).sort({ startTime: 1 }).lean()
+      : Promise.resolve([]),
+    courseIds.length > 0
+      ? FacultyAttendanceSession.find({ courseOfferingId: { $in: courseIds }, date, deletedAt: null }).lean()
+      : Promise.resolve([]),
+  ]);
+
+  const userIds = [...new Set(sessions.map((s) => String(s.markedByUserId)))];
+  const users = userIds.length
+    ? await User.find({ _id: { $in: userIds } }).select('displayName loginId').lean()
+    : [];
+  const userMap = new Map(users.map((u) => [String(u._id), u]));
+  const courseByCodeClass = new Map(courses.map((c) => [`${c.courseCode}|${c.classId}`, c]));
+  const courseById = new Map(courses.map((c) => [String(c._id), c]));
+  const sessionByCourseClass = new Map(sessions.map((s) => [`${String(s.courseOfferingId)}|${s.classId}`, s]));
+  const matchedSessionIds = new Set<string>();
+
+  const items: Array<{
+    key: string;
+    courseCode: string;
+    courseTitle: string;
+    classId: string;
+    section: string;
+    facultyName: string;
+    scheduledTime: string;
+    status: 'taken' | 'pending';
+    markedByName: string;
+    markedAt: string | null;
+    markedTimeLabel: string;
+    presentCount: number;
+    absentCount: number;
+    lateCount: number;
+    isSundayMaintenance: boolean;
+  }> = [];
+
+  for (const slot of slots) {
+    const course = courseByCodeClass.get(`${slot.courseCode}|${slot.classId}`);
+    const session = course ? sessionByCourseClass.get(`${String(course._id)}|${slot.classId}`) : undefined;
+    if (session) matchedSessionIds.add(String(session._id));
+    const marker = session ? userMap.get(String(session.markedByUserId)) : undefined;
+    const ts = session ? ((session as { updatedAt?: Date; createdAt?: Date }).updatedAt ?? (session as { createdAt?: Date }).createdAt ?? null) : null;
+
+    items.push({
+      key: `slot-${String(slot._id)}`,
+      courseCode: slot.courseCode,
+      courseTitle: slot.courseTitle,
+      classId: slot.classId,
+      section: session?.section ?? 'A',
+      facultyName: slot.facultyName,
+      scheduledTime: `${slot.startTime}–${slot.endTime}`,
+      status: session ? 'taken' : 'pending',
+      markedByName: marker?.displayName ?? '',
+      markedAt: ts ? ts.toISOString() : null,
+      markedTimeLabel: formatIstTime(ts),
+      presentCount: session ? session.entries.filter((e) => e.status === 'present').length : 0,
+      absentCount: session ? session.entries.filter((e) => e.status === 'absent').length : 0,
+      lateCount: session ? session.entries.filter((e) => e.status === 'late').length : 0,
+      isSundayMaintenance: Boolean(session?.isSundayMaintenance),
+    });
+  }
+
+  for (const session of sessions) {
+    if (matchedSessionIds.has(String(session._id))) continue;
+    const course = courseById.get(String(session.courseOfferingId));
+    const marker = userMap.get(String(session.markedByUserId));
+    const ts = (session as { updatedAt?: Date; createdAt?: Date }).updatedAt ?? (session as { createdAt?: Date }).createdAt ?? null;
+    items.push({
+      key: `sess-${String(session._id)}`,
+      courseCode: course?.courseCode ?? '',
+      courseTitle: course?.title ?? '',
+      classId: session.classId,
+      section: session.section,
+      facultyName: course?.facultyName ?? marker?.displayName ?? '',
+      scheduledTime: session.isSundayMaintenance ? 'Sunday Maintenance' : 'Extra / Unscheduled',
+      status: 'taken',
+      markedByName: marker?.displayName ?? '',
+      markedAt: ts ? ts.toISOString() : null,
+      markedTimeLabel: formatIstTime(ts),
+      presentCount: session.entries.filter((e) => e.status === 'present').length,
+      absentCount: session.entries.filter((e) => e.status === 'absent').length,
+      lateCount: session.entries.filter((e) => e.status === 'late').length,
+      isSundayMaintenance: Boolean(session.isSundayMaintenance),
+    });
+  }
+
+  const takenCount = items.filter((i) => i.status === 'taken').length;
+  const pendingCount = items.filter((i) => i.status === 'pending').length;
+
+  return {
+    date,
+    dayOfWeek,
+    summary: {
+      totalScheduled: items.length,
+      takenCount,
+      pendingCount,
+    },
+    items,
+  };
+}

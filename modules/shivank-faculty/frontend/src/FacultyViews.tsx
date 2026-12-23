@@ -552,49 +552,292 @@ export function FacultyTasksView({
   );
 }
 
+type FacultyDetailDto = {
+  profile: {
+    id: string;
+    loginId: string;
+    displayName: string;
+    email: string;
+    role: string;
+    departmentCode: string;
+    departmentName: string;
+  };
+  courses: Array<{ id: string; courseCode: string; title: string; classId: string; semester: number; credits: number }>;
+  students: Array<{ studentId: string; rollNumber: string; fullName: string; classId: string; semester: number }>;
+  tasks: Array<{ id: string; title: string; status: string; priority: string; assignedByName: string; assignedToName: string; dueDate: string | null }>;
+  attendanceSessions: Array<{
+    id: string;
+    date: string;
+    courseCode: string;
+    courseTitle: string;
+    classId: string;
+    section: string;
+    markedAt: string | null;
+    markedTimeLabel: string;
+    presentCount: number;
+    absentCount: number;
+    lateCount: number;
+    isSundayMaintenance: boolean;
+  }>;
+};
+
+type AttendanceMonitorDto = {
+  date: string;
+  dayOfWeek: string;
+  summary: { totalScheduled: number; takenCount: number; pendingCount: number };
+  items: Array<{
+    key: string;
+    courseCode: string;
+    courseTitle: string;
+    classId: string;
+    section: string;
+    facultyName: string;
+    scheduledTime: string;
+    status: 'taken' | 'pending';
+    markedByName: string;
+    markedAt: string | null;
+    markedTimeLabel: string;
+    presentCount: number;
+    absentCount: number;
+    lateCount: number;
+    isSundayMaintenance: boolean;
+  }>;
+};
+
 /**
- * Purpose: Display scoped Faculty & Staff directory with hierarchy rank badges.
- * Inputs: api helper and search query.
- * Outputs: Directory table JSX element.
- * Side Effects: Fetches GET /api/faculty/directory.
+ * Purpose: Display searchable department-scoped Faculty & Staff cards where HOD/Dean/Principal/Admin can tap any card
+ * to inspect courses, students, tasks (kaam), and attendance logs, plus a live Department Daily Attendance Monitor.
+ * Inputs: api helper, search query, and WorkspaceManifest.
+ * Outputs: Interactive Directory & Compliance Monitor JSX element.
+ * Side Effects: Fetches /api/faculty/directory, /directory/:id/detail, and /attendance/monitor.
  */
-export function FacultyDirectoryView({ api, searchQuery }: { api: ApiRequestFn; searchQuery: string }) {
+export function FacultyDirectoryView({
+  api,
+  searchQuery,
+  manifest,
+}: {
+  api: ApiRequestFn;
+  searchQuery: string;
+  manifest: WorkspaceManifest;
+}) {
+  const canInspect = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD'].includes(manifest.highestRole);
   const [items, setItems] = useState<DirectoryDto[]>([]);
+  const [localSearch, setLocalSearch] = useState('');
   const [error, setError] = useState('');
+  const [detail, setDetail] = useState<FacultyDetailDto | null>(null);
+  const [detailTab, setDetailTab] = useState<'courses' | 'students' | 'tasks' | 'attendance'>('courses');
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  const [monitorDate, setMonitorDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [monitor, setMonitor] = useState<AttendanceMonitorDto | null>(null);
+
+  const effectiveQuery = (localSearch || searchQuery).trim();
 
   useEffect(() => {
     let active = true;
-    const qs = searchQuery ? `?q=${encodeURIComponent(searchQuery)}` : '';
+    const qs = effectiveQuery ? `?q=${encodeURIComponent(effectiveQuery)}` : '';
     api<{ items: DirectoryDto[] }>(`/faculty/directory${qs}`)
       .then((res) => { if (active) setItems(res.items); })
       .catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : 'Failed to load directory.'); });
     return () => { active = false; };
-  }, [api, searchQuery]);
+  }, [api, effectiveQuery]);
+
+  useEffect(() => {
+    if (!canInspect) return;
+    let active = true;
+    api<AttendanceMonitorDto>(`/faculty/attendance/monitor?date=${encodeURIComponent(monitorDate)}`)
+      .then((res) => { if (active) setMonitor(res); })
+      .catch(() => { if (active) setMonitor(null); });
+    return () => { active = false; };
+  }, [api, canInspect, monitorDate]);
+
+  async function openFacultyCard(userId: string) {
+    if (!canInspect) return;
+    setDetailLoading(true);
+    setError('');
+    setDetailTab('courses');
+    try {
+      const res = await api<FacultyDetailDto>(`/faculty/directory/${userId}/detail`);
+      setDetail(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load faculty member details.');
+    } finally {
+      setDetailLoading(false);
+    }
+  }
 
   return (
     <>
-      <PageHeader eyebrow="Work & People" title="Faculty Directory" subtitle="Active faculty and staff within your authorized scope." />
+      <PageHeader
+        eyebrow="Department Supervision"
+        title="Faculty Directory"
+        subtitle={canInspect ? 'Search and tap any faculty card to inspect assigned courses, students, tasks, and attendance logs.' : 'Active faculty and staff within your authorized scope.'}
+      />
       {error && <InlineNotice tone="warning" title="Directory error">{error}</InlineNotice>}
-      <SectionBlock title="Members" caption={`${items.length} record(s)`} flushBody>
-        {items.length === 0 ? <EmptyState title="No faculty records" description="No faculty accounts matched your scope." /> : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Rank</th><th>Department</th></tr></thead>
-              <tbody>
-                {items.map((m) => (
-                  <tr key={m.id}>
-                    <td><strong>{m.displayName}</strong><div className="muted" style={{ fontSize: 12 }}>{m.email || '—'}</div></td>
-                    <td className="tabular-nums">{m.loginId}</td>
-                    <td><StatusBadge tone="neutral">{m.role.replaceAll('_', ' ')}</StatusBadge></td>
-                    <td className="tabular-nums">{m.rank}</td>
-                    <td>{m.departmentCode || 'College-wide'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+
+      <FilterToolbar
+        left={(
+          <input
+            style={{ minWidth: 260 }}
+            placeholder="Search faculty by name, ID, or email..."
+            value={localSearch}
+            onChange={(e) => setLocalSearch(e.target.value)}
+          />
+        )}
+      />
+
+      <SectionBlock title="Active faculty members" caption={`${items.length} member(s) in your department`}>
+        {items.length === 0 ? (
+          <EmptyState title="No faculty records" description="No active faculty accounts matched your search." />
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
+            {items.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => { void openFacultyCard(m.id); }}
+                style={{
+                  textAlign: 'left',
+                  padding: 14,
+                  background: 'var(--bg-surface)',
+                  border: '1px solid var(--border-grid)',
+                  cursor: canInspect ? 'pointer' : 'default',
+                  display: 'grid',
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <strong>{m.displayName}</strong>
+                  <StatusBadge tone="neutral">{m.role.replaceAll('_', ' ')}</StatusBadge>
+                </div>
+                <div className="muted tabular-nums" style={{ fontSize: 12 }}>{m.loginId} · Rank {m.rank}</div>
+                <div className="muted" style={{ fontSize: 12 }}>{m.departmentCode || 'College-wide'}</div>
+                {canInspect && (
+                  <div style={{ fontSize: 11, color: 'var(--accent-academic)', fontWeight: 600 }}>
+                    Tap to inspect courses, students &amp; attendance →
+                  </div>
+                )}
+              </button>
+            ))}
           </div>
         )}
       </SectionBlock>
+
+      {canInspect && (
+        <div style={{ marginTop: 16 }}>
+          <SectionBlock
+            title="Department daily attendance log"
+            caption={monitor ? `${monitor.summary.takenCount} taken · ${monitor.summary.pendingCount} pending (${monitor.dayOfWeek})` : 'Track which teacher took attendance and at what time'}
+            action={(
+              <input
+                type="date"
+                aria-label="Attendance monitor date"
+                value={monitorDate}
+                onChange={(e) => setMonitorDate(e.target.value)}
+              />
+            )}
+            flushBody
+          >
+            {!monitor || monitor.items.length === 0 ? (
+              <EmptyState title="No lectures or sessions on this date" description="Pick another date to check faculty attendance compliance." />
+            ) : (
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Course</th>
+                      <th>Class</th>
+                      <th>Teacher</th>
+                      <th>Scheduled</th>
+                      <th>Status</th>
+                      <th>Marked Time (IST)</th>
+                      <th>P / A / L</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {monitor.items.map((item) => (
+                      <tr key={item.key}>
+                        <td><strong>{item.courseCode}</strong><div className="muted" style={{ fontSize: 11 }}>{item.courseTitle}</div></td>
+                        <td>{item.classId}-{item.section}</td>
+                        <td>{item.markedByName || item.facultyName}</td>
+                        <td className="tabular-nums">{item.scheduledTime}</td>
+                        <td>
+                          <StatusBadge tone={item.status === 'taken' ? 'ok' : 'warn'}>
+                            {item.status === 'taken' ? (item.isSundayMaintenance ? 'Taken (Sun)' : 'Taken') : 'Pending'}
+                          </StatusBadge>
+                        </td>
+                        <td className="tabular-nums">{item.markedTimeLabel || '—'}</td>
+                        <td className="tabular-nums">
+                          {item.status === 'taken' ? `${item.presentCount} / ${item.absentCount} / ${item.lateCount}` : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </SectionBlock>
+        </div>
+      )}
+
+      {detailLoading && (
+        <div className="muted" style={{ marginTop: 12 }}>Loading faculty inspection details…</div>
+      )}
+
+      {detail && (
+        <DialogModal
+          title={detail.profile.displayName}
+          subtitle={`${detail.profile.role.replaceAll('_', ' ')} · ${detail.profile.loginId} · ${detail.profile.departmentName || detail.profile.departmentCode || 'College-wide'}`}
+          onClose={() => setDetail(null)}
+        >
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+            <button type="button" className={`btn ${detailTab === 'courses' ? 'primary' : 'ghost'}`} onClick={() => setDetailTab('courses')}>Courses ({detail.courses.length})</button>
+            <button type="button" className={`btn ${detailTab === 'students' ? 'primary' : 'ghost'}`} onClick={() => setDetailTab('students')}>Students ({detail.students.length})</button>
+            <button type="button" className={`btn ${detailTab === 'tasks' ? 'primary' : 'ghost'}`} onClick={() => setDetailTab('tasks')}>Tasks ({detail.tasks.length})</button>
+            <button type="button" className={`btn ${detailTab === 'attendance' ? 'primary' : 'ghost'}`} onClick={() => setDetailTab('attendance')}>Attendance Logs ({detail.attendanceSessions.length})</button>
+          </div>
+
+          {detailTab === 'courses' && (
+            detail.courses.length === 0 ? <EmptyState title="No courses bound" description="No courses are currently assigned in your department." /> : (
+              <div className="table-wrap"><table className="data-table"><thead><tr><th>Code</th><th>Title</th><th>Class</th><th>Sem</th></tr></thead><tbody>
+                {detail.courses.map((c) => <tr key={c.id}><td><strong>{c.courseCode}</strong></td><td>{c.title}</td><td>{c.classId}</td><td>{c.semester}</td></tr>)}
+              </tbody></table></div>
+            )
+          )}
+
+          {detailTab === 'students' && (
+            detail.students.length === 0 ? <EmptyState title="No students" description="No active students found in this faculty member’s classes." /> : (
+              <div className="table-wrap" style={{ maxHeight: 280, overflowY: 'auto' }}><table className="data-table"><thead><tr><th>Roll No</th><th>Student ID</th><th>Name</th><th>Class</th></tr></thead><tbody>
+                {detail.students.map((s) => <tr key={s.studentId}><td className="tabular-nums">{s.rollNumber}</td><td className="tabular-nums">{s.studentId}</td><td><strong>{s.fullName}</strong></td><td>{s.classId}</td></tr>)}
+              </tbody></table></div>
+            )
+          )}
+
+          {detailTab === 'tasks' && (
+            detail.tasks.length === 0 ? <EmptyState title="No tasks" description="No tasks recorded for this faculty member." /> : (
+              <div className="table-wrap"><table className="data-table"><thead><tr><th>Task</th><th>Flow</th><th>Status</th><th>Due</th></tr></thead><tbody>
+                {detail.tasks.map((t) => <tr key={t.id}><td><strong>{t.title}</strong></td><td style={{ fontSize: 12 }}>{t.assignedByName} → {t.assignedToName}</td><td><StatusBadge tone={statusTone(t.status)}>{t.status.replaceAll('_', ' ')}</StatusBadge></td><td className="tabular-nums">{formatDate(t.dueDate)}</td></tr>)}
+              </tbody></table></div>
+            )
+          )}
+
+          {detailTab === 'attendance' && (
+            detail.attendanceSessions.length === 0 ? <EmptyState title="No attendance taken yet" description="No daily attendance sessions recorded by this faculty member." /> : (
+              <div className="table-wrap"><table className="data-table"><thead><tr><th>Date</th><th>Course</th><th>Class</th><th>Marked Time (IST)</th><th>P / A / L</th></tr></thead><tbody>
+                {detail.attendanceSessions.map((a) => (
+                  <tr key={a.id}>
+                    <td className="tabular-nums">{a.date}</td>
+                    <td><strong>{a.courseCode || 'Course'}</strong></td>
+                    <td>{a.classId}-{a.section}</td>
+                    <td className="tabular-nums">{a.markedTimeLabel || '—'}{a.isSundayMaintenance ? ' (Sun)' : ''}</td>
+                    <td className="tabular-nums">{a.presentCount} / {a.absentCount} / {a.lateCount}</td>
+                  </tr>
+                ))}
+              </tbody></table></div>
+            )
+          )}
+        </DialogModal>
+      )}
     </>
   );
 }
