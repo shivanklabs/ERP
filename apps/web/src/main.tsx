@@ -250,6 +250,11 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
           {submitting ? 'Signing in…' : 'Sign in securely'}
         </button>
       </form>
+      <div className="helper">
+        Direct portals:{' '}
+        <a href="/student" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/student</a>,{' '}
+        <a href="/faculty" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/faculty</a>.
+      </div>
       {onBackToWebsite && (
         <div className="helper" style={{ marginTop: 10 }}>
           <button
