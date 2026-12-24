@@ -112,8 +112,11 @@ async function request<T>(path: string, csrf: string, init: RequestInit = {}): P
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrf) headers.set('X-CSRF-Token', csrf);
   const response = await fetch(`/api${path}`, { ...init, method, headers, credentials: 'include' });
-  const body = (await response.json().catch(() => ({}))) as ApiEnvelope<T>;
-  if (!response.ok) throw new Error(body.error || body.message || `Request failed (${response.status})`);
+  const body = (await response.json().catch(() => ({}))) as ApiEnvelope<T> & { requestId?: string };
+  if (!response.ok) {
+    const baseMsg = body.error || body.message || `Request failed (HTTP ${response.status}).`;
+    throw new Error(body.requestId ? `${baseMsg} [Ref: ${body.requestId}]` : baseMsg);
+  }
   return body.data;
 }
 
