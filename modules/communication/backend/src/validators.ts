@@ -62,12 +62,15 @@ export const communicatorPingBodySchema = z.object({
   urgency: z.enum(['NORMAL', 'URGENT']).default('NORMAL'),
 });
 
+import { COMM_GROUP_TYPES } from '../../database/models/CommGroup.js';
+
 export const createGroupBodySchema = z.object({
+  groupType: z.enum(COMM_GROUP_TYPES).default('STUDENT_CHAT'),
   name: z.string().trim().min(2, 'Group name must be at least 2 characters.').max(100),
   classLabel: z.string().trim().max(60).default(''),
   description: z.string().trim().max(300).default(''),
   departmentId: objectIdSchema,
-  announcementOnly: z.boolean().default(true),
+  announcementOnly: z.boolean().default(false),
   autoIncludeDepartmentStudents: z.boolean().default(true),
   memberIds: z.array(objectIdSchema).max(200).default([]),
 });

@@ -1,17 +1,20 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
   DialogModal,
   EmptyState,
   FormField,
   InlineNotice,
+  SearchSuggestInput,
   SectionBlock,
   StatusBadge,
+  type SearchSuggestionItem,
 } from '../../../../shared/components/src';
 import type {
   BroadcastCategory,
   CommBroadcastItem,
   CommGroupDetail,
   CommGroupSummary,
+  CommGroupType,
   CommMetaResponse,
 } from './types';
 
@@ -28,12 +31,86 @@ function formatTime(iso: string): string {
 }
 
 /**
- * Purpose: Render the Official Class/Batch Groups workspace (WhatsApp replacement) with live WebSocket messaging and announcement-only teacher controls.
- * Inputs: Meta, CSRF token, groups list, selected group detail, fetch helper, and refresh callbacks.
- * Outputs: Two-column Swiss Academic group desk and creation modal.
+ * Purpose: Format ISO timestamp as short HH:MM clock string for chat bubbles.
+ * Inputs: ISO timestamp string.
+ * Outputs: Localized HH:MM string.
+ * Side Effects: None.
+ */
+function formatClock(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+}
+
+/**
+ * Purpose: Return a readable WhatsApp-style day divider label for a timestamp.
+ * Inputs: ISO timestamp string.
+ * Outputs: 'Today', 'Yesterday', or formatted date string.
+ * Side Effects: None.
+ */
+function formatDayLabel(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const todayKey = now.toDateString();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (date.toDateString() === todayKey) return 'Today';
+  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+/**
+ * Purpose: Generate 2-letter uppercase monogram initials for group avatars.
+ * Inputs: Group name string.
+ * Outputs: 1-2 uppercase characters.
+ * Side Effects: None.
+ */
+function groupInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'GR';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+}
+
+/**
+ * Purpose: Render crisp double-tick monochrome SVG icon for sent chat messages.
+ * Inputs: None.
+ * Outputs: Inline SVG element.
+ * Side Effects: None.
+ */
+function DoubleTickIcon() {
+  return (
+    <svg width="13" height="10" viewBox="0 0 16 11" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M1 5.5l3.2 3.2L10.5 2" />
+      <path d="M5.5 5.5l3.2 3.2L15 2" />
+    </svg>
+  );
+}
+
+/**
+ * Purpose: Render crisp monochrome paper-plane send icon.
+ * Inputs: None.
+ * Outputs: Inline SVG element.
+ * Side Effects: None.
+ */
+function SendIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M22 2L11 13" />
+      <path d="M22 2l-7 20-4-9-9-4 20-7z" />
+    </svg>
+  );
+}
+
+/**
+ * Purpose: Render the WhatsApp-like live Group Chat workspace supporting both Student Chit-Chat and Official Faculty-Only Group Chat.
+ * Inputs: Meta, CSRF token, mode (STUDENT_CHAT or FACULTY_OFFICIAL), groups list, selected group detail, fetch helper, and callbacks.
+ * Outputs: Two-column Swiss Academic live chat shell with bubbles, avatars, day dividers, Enter-to-send composer, and creation modal.
  * Side Effects: Calls /api/comm/groups endpoints on create/select/send.
  */
 export function ClassGroupsView({
+  mode,
   meta,
   csrf,
   groups,
@@ -45,6 +122,7 @@ export function ClassGroupsView({
   onError,
   onNotice,
 }: {
+  mode: CommGroupType;
   meta: CommMetaResponse;
   csrf: string;
   groups: CommGroupSummary[];
@@ -56,6 +134,11 @@ export function ClassGroupsView({
   onError: (msg: string) => void;
   onNotice: (msg: string) => void;
 }) {
+  const isOfficialFaculty = mode === 'FACULTY_OFFICIAL';
+
+  const [search, setSearch] = useState('');
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [memberSearch, setMemberSearch] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState('');
   const [classLabel, setClassLabel] = useState('');
@@ -63,12 +146,73 @@ export function ClassGroupsView({
   const [departmentId, setDepartmentId] = useState(
     meta.actor.hodDepartmentIds[0] ?? meta.actor.facultyDepartmentIds[0] ?? meta.departments[0]?.id ?? '',
   );
-  const [announcementOnly, setAnnouncementOnly] = useState(true);
+  const [announcementOnly, setAnnouncementOnly] = useState(false);
   const [autoInclude, setAutoInclude] = useState(true);
   const [creating, setCreating] = useState(false);
 
   const [msgBody, setMsgBody] = useState('');
+  const [markOfficial, setMarkOfficial] = useState(false);
   const [sending, setSending] = useState(false);
+
+  const streamEndRef = useRef<HTMLDivElement | null>(null);
+
+  const groupSuggestions: SearchSuggestionItem[] = useMemo(
+    () =>
+      groups
+        .filter((g) => (g.groupType === 'FACULTY_OFFICIAL' ? 'FACULTY_OFFICIAL' : 'STUDENT_CHAT') === mode)
+        .map((g) => ({
+          id: g.id,
+          label: g.name,
+          code: g.groupCode,
+          meta: `${g.department?.code ?? 'DEPT'} • ${g.memberCount} members`,
+          searchValue: g.name,
+        })),
+    [groups, mode],
+  );
+
+  const visibleGroups = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+    return groups.filter((g) => {
+      const grpType: CommGroupType = g.groupType === 'FACULTY_OFFICIAL' ? 'FACULTY_OFFICIAL' : 'STUDENT_CHAT';
+      if (grpType !== mode) return false;
+      if (tokens.length === 0) return true;
+      const haystack = `${g.name} ${g.groupCode} ${g.classLabel} ${g.department?.code ?? ''}`.toLowerCase();
+      return tokens.every((t) => haystack.includes(t));
+    });
+  }, [groups, mode, search]);
+
+  const activeDetail =
+    groupDetail && (groupDetail.group.groupType === 'FACULTY_OFFICIAL' ? 'FACULTY_OFFICIAL' : 'STUDENT_CHAT') === mode
+      ? groupDetail
+      : null;
+
+  const memberSuggestions: SearchSuggestionItem[] = useMemo(
+    () =>
+      (activeDetail?.group.members ?? []).map((m) => ({
+        id: m.id,
+        label: m.displayName,
+        code: m.loginId,
+        meta: `${m.roles.join(', ')}${m.departmentCodes.length ? ` • ${m.departmentCodes.join(', ')}` : ''}`,
+        searchValue: m.loginId,
+      })),
+    [activeDetail?.group.members],
+  );
+
+  const filteredMembers = useMemo(() => {
+    const list = activeDetail?.group.members ?? [];
+    const q = memberSearch.trim().toLowerCase();
+    if (!q) return list;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return list.filter((m) => {
+      const haystack = `${m.displayName} ${m.loginId} ${m.roles.join(' ')} ${m.departmentCodes.join(' ')}`.toLowerCase();
+      return tokens.every((t) => haystack.includes(t));
+    });
+  }, [activeDetail?.group.members, memberSearch]);
+
+  useEffect(() => {
+    streamEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [activeDetail?.messages.length, activeDetail?.group.id]);
 
   const canCreate = !meta.actor.studentPrincipalRequestOnly;
 
@@ -80,6 +224,7 @@ export function ClassGroupsView({
       const created = await apiFetch<{ id: string; groupCode: string }>('/comm/groups', csrf, {
         method: 'POST',
         body: JSON.stringify({
+          groupType: mode,
           name: name.trim(),
           classLabel: classLabel.trim(),
           description: description.trim(),
@@ -93,33 +238,53 @@ export function ClassGroupsView({
       setName('');
       setClassLabel('');
       setDescription('');
-      onNotice(`Official group ${created.groupCode} created.`);
+      setAnnouncementOnly(false);
+      onNotice(
+        isOfficialFaculty
+          ? `Official faculty group ${created.groupCode} created.`
+          : `Student chat group ${created.groupCode} created.`,
+      );
       await onRefreshGroups();
       await onSelectGroup(created.id);
     } catch (cause) {
-      onError(cause instanceof Error ? cause.message : 'Unable to create official group.');
+      onError(cause instanceof Error ? cause.message : 'Unable to create group.');
     } finally {
       setCreating(false);
     }
   };
 
-  const handleSend = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!selectedGroupId || !msgBody.trim()) return;
+  const submitMessage = async () => {
+    if (!activeDetail || !msgBody.trim() || sending) return;
     setSending(true);
     onError('');
     try {
-      await apiFetch(`/comm/groups/${selectedGroupId}/messages`, csrf, {
+      await apiFetch(`/comm/groups/${activeDetail.group.id}/messages`, csrf, {
         method: 'POST',
-        body: JSON.stringify({ body: msgBody.trim(), isAnnouncement: Boolean(groupDetail?.group.announcementOnly) }),
+        body: JSON.stringify({
+          body: msgBody.trim(),
+          isAnnouncement: activeDetail.group.isGroupAdmin && (markOfficial || activeDetail.group.announcementOnly),
+        }),
       });
       setMsgBody('');
-      await onSelectGroup(selectedGroupId);
+      setMarkOfficial(false);
+      await onSelectGroup(activeDetail.group.id);
       await onRefreshGroups();
     } catch (cause) {
-      onError(cause instanceof Error ? cause.message : 'Unable to send group message.');
+      onError(cause instanceof Error ? cause.message : 'Unable to send message.');
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleSend = async (event: FormEvent) => {
+    event.preventDefault();
+    await submitMessage();
+  };
+
+  const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      void submitMessage();
     }
   };
 
@@ -127,119 +292,315 @@ export function ClassGroupsView({
     <>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '12px', flexWrap: 'wrap' }}>
         <InlineNotice tone="info">
-          Official ERP class groups (e.g., BCA Sem 1) replace informal WhatsApp groups with verified student/teacher membership and zero phone-number exposure.
+          {isOfficialFaculty
+            ? 'Official Staff-Only Group Chat: strictly reserved for Faculty, HOD, Dean, Principal, and institutional staff. Students cannot view or join these groups.'
+            : 'Student Group Chit-Chat: real-time WhatsApp-style group messaging for classmates and teachers with zero phone-number exposure.'}
         </InlineNotice>
         {canCreate && (
           <button type="button" className="btn btn-primary" onClick={() => setCreateOpen(true)}>
-            Create Class Group
+            {isOfficialFaculty ? 'New Faculty Group' : 'New Student Group'}
           </button>
         )}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 340px) minmax(0, 1fr)', gap: '16px', alignItems: 'start' }}>
-        <SectionBlock title={`Official Groups (${groups.length})`}>
-          {groups.length === 0 ? (
-            <EmptyState message="No groups yet" detail="Official class groups for your department will appear here." />
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {groups.map((grp) => {
+      <div className="comm-chat-shell">
+        <aside className="comm-chat-sidebar">
+          <div className="comm-chat-sidebar-head">
+            <div className="comm-chat-sidebar-row">
+              <span className="comm-chat-sidebar-title">
+                {isOfficialFaculty ? 'Faculty Chats' : 'Student Groups'} ({visibleGroups.length})
+              </span>
+              <StatusBadge
+                status={isOfficialFaculty ? 'Staff Only' : 'Live Chat'}
+                tone={isOfficialFaculty ? 'neutral' : 'success'}
+              />
+            </div>
+            <SearchSuggestInput
+              value={search}
+              onChange={setSearch}
+              suggestions={groupSuggestions}
+              onSelect={(item) => void onSelectGroup(item.id)}
+              placeholder={isOfficialFaculty ? 'Search faculty name or code…' : 'Search class group or code…'}
+              ariaLabel="Search groups"
+              showOnFocusEmpty={false}
+            />
+          </div>
+
+          <div className="comm-chat-list">
+            {visibleGroups.length === 0 ? (
+              <div style={{ padding: '20px 14px' }}>
+                <EmptyState
+                  message={isOfficialFaculty ? 'No faculty groups yet' : 'No student groups yet'}
+                  detail={
+                    isOfficialFaculty
+                      ? 'Create an official staff-only group for quick department coordination.'
+                      : 'Class and batch chit-chat groups for your department will appear here.'
+                  }
+                />
+              </div>
+            ) : (
+              visibleGroups.map((grp) => {
                 const selected = grp.id === selectedGroupId;
                 return (
                   <button
                     key={grp.id}
                     type="button"
                     onClick={() => void onSelectGroup(grp.id)}
-                    style={{
-                      textAlign: 'left',
-                      padding: '12px',
-                      border: selected ? '1px solid var(--accent-academic, #B83232)' : '1px solid var(--border-grid, #D9D8D2)',
-                      background: selected ? 'var(--bg-paper, #F6F5F0)' : 'var(--bg-surface, #FFFFFF)',
-                      cursor: 'pointer',
-                    }}
+                    className={`comm-chat-item${selected ? ' is-selected' : ''}${isOfficialFaculty ? ' is-official' : ''}`}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px', marginBottom: '4px' }}>
-                      <strong style={{ fontSize: '13px' }}>{grp.name}</strong>
-                      <StatusBadge status={grp.announcementOnly ? 'Broadcast' : 'Open'} tone={grp.announcementOnly ? 'warning' : 'success'} />
+                    <span className={`comm-avatar${isOfficialFaculty ? ' is-official' : ' is-accent'}`}>
+                      {groupInitials(grp.name)}
+                    </span>
+                    <div className="comm-chat-item-body">
+                      <div className="comm-chat-item-top">
+                        <span className="comm-chat-item-name">{grp.name}</span>
+                        <span className="comm-chat-item-time">{formatClock(grp.lastMessageAt)}</span>
+                      </div>
+                      <div className="comm-chat-item-preview">{grp.lastMessagePreview || 'No messages yet.'}</div>
+                      <div className="comm-chat-item-meta">
+                        <span>{grp.department?.code ?? 'DEPT'}</span>
+                        <span>•</span>
+                        <span>{grp.memberCount} members</span>
+                        {grp.announcementOnly && (
+                          <>
+                            <span>•</span>
+                            <span>Broadcast</span>
+                          </>
+                        )}
+                      </div>
                     </div>
-                    <div style={{ fontSize: '11px', opacity: 0.72, marginBottom: '4px' }}>
-                      {grp.department?.code ?? 'DEPT'} {grp.classLabel ? `• ${grp.classLabel}` : ''} • {grp.memberCount} members
-                    </div>
-                    <div style={{ fontSize: '12px', opacity: 0.8 }}>{grp.lastMessagePreview || 'No messages yet.'}</div>
                   </button>
                 );
-              })}
+              })
+            )}
+          </div>
+        </aside>
+
+        <section className="comm-chat-pane">
+          {!activeDetail ? (
+            <div className="comm-chat-empty">
+              <EmptyState
+                message={isOfficialFaculty ? 'Select a faculty group' : 'Select a student chat group'}
+                detail="Pick a group on the left to start live real-time conversation."
+              />
             </div>
-          )}
-        </SectionBlock>
-
-        <SectionBlock title={groupDetail ? `${groupDetail.group.name} (${groupDetail.group.groupCode})` : 'Group Channel'}>
-          {!groupDetail ? (
-            <EmptyState message="Select a class group" detail="Choose an official group to view announcements or participate in discussion." />
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', paddingBottom: '10px', borderBottom: '1px solid var(--border-grid, #D9D8D2)' }}>
-                <StatusBadge status={`${groupDetail.group.memberCount} members`} tone="neutral" />
-                <StatusBadge status={groupDetail.group.announcementOnly ? 'Teacher Broadcast Only' : 'Open Academic Chat'} tone={groupDetail.group.announcementOnly ? 'warning' : 'success'} />
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '380px', overflowY: 'auto' }}>
-                {groupDetail.messages.length === 0 ? (
-                  <EmptyState message="No messages yet" detail="Send the first official update to this class group." />
-                ) : (
-                  groupDetail.messages.map((m) => (
-                    <div
-                      key={m.id}
-                      style={{
-                        padding: '10px 12px',
-                        border: '1px solid var(--border-grid, #D9D8D2)',
-                        borderLeft: m.isAnnouncement ? '3px solid var(--accent-academic, #B83232)' : '3px solid var(--ink-black, #171717)',
-                        background: m.isAnnouncement ? 'var(--bg-paper, #F6F5F0)' : '#FFFFFF',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', marginBottom: '4px' }}>
-                        <strong>
-                          {m.senderName} ({m.senderRole}) {m.isAnnouncement ? '• OFFICIAL' : ''}
-                        </strong>
-                        <span style={{ opacity: 0.7 }}>{formatTime(m.createdAt)}</span>
-                      </div>
-                      <div style={{ fontSize: '13px', whiteSpace: 'pre-wrap' }}>{m.body}</div>
+            <>
+              <header className="comm-chat-header">
+                <div className="comm-chat-header-left">
+                  <span className={`comm-avatar${isOfficialFaculty ? ' is-official' : ' is-accent'}`}>
+                    {groupInitials(activeDetail.group.name)}
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="comm-chat-header-title">{activeDetail.group.name}</div>
+                    <div className="comm-chat-header-sub">
+                      {activeDetail.group.department?.code ?? 'DEPT'}
+                      {activeDetail.group.classLabel ? ` • ${activeDetail.group.classLabel}` : ''} •{' '}
+                      {activeDetail.group.memberCount} members • {activeDetail.group.groupCode}
                     </div>
-                  ))
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      setMemberSearch('');
+                      setMembersOpen(true);
+                    }}
+                  >
+                    Members ({activeDetail.group.members?.length ?? activeDetail.group.memberCount})
+                  </button>
+                  <StatusBadge
+                    status={isOfficialFaculty ? 'OFFICIAL STAFF' : 'STUDENT CHAT'}
+                    tone={isOfficialFaculty ? 'neutral' : 'success'}
+                  />
+                  {activeDetail.group.announcementOnly && <StatusBadge status="Announcement Only" tone="warning" />}
+                </div>
+              </header>
+
+              <div className="comm-chat-stream">
+                {activeDetail.messages.length === 0 ? (
+                  <div className="comm-chat-empty">
+                    <EmptyState
+                      message="Start the conversation"
+                      detail={
+                        isOfficialFaculty
+                          ? 'Post the first official update in this staff group.'
+                          : 'Say hello to your class group — messages arrive live!'
+                      }
+                    />
+                  </div>
+                ) : (
+                  activeDetail.messages.map((m, index) => {
+                    const isMine = m.senderId === meta.actor.id;
+                    const dayLabel = formatDayLabel(m.createdAt);
+                    const prevDayLabel = index > 0 ? formatDayLabel(activeDetail.messages[index - 1].createdAt) : '';
+                    const showDay = dayLabel && dayLabel !== prevDayLabel;
+                    return (
+                      <div key={m.id}>
+                        {showDay && (
+                          <div className="comm-chat-day-divider">
+                            <span>{dayLabel}</span>
+                          </div>
+                        )}
+                        <div className={`comm-bubble-row ${isMine ? 'is-mine' : 'is-theirs'}`}>
+                          <div
+                            className={`comm-bubble ${isMine ? 'is-mine' : 'is-theirs'}${!isOfficialFaculty && isMine ? ' is-student-mode' : ''}${m.isAnnouncement ? ' is-official-note' : ''}`}
+                          >
+                            {!isMine && (
+                              <div className="comm-bubble-sender">
+                                <span>{m.senderName}</span>
+                                <span className="role-tag">{m.senderRole}</span>
+                                {m.isAnnouncement && <span className="comm-bubble-official-tag">Official</span>}
+                              </div>
+                            )}
+                            {isMine && m.isAnnouncement && (
+                              <div style={{ marginBottom: '3px' }}>
+                                <span className="comm-bubble-official-tag">Official</span>
+                              </div>
+                            )}
+                            <div className="comm-bubble-text">{m.body}</div>
+                            <div className="comm-bubble-meta">
+                              <span>{formatClock(m.createdAt)}</span>
+                              {isMine && <DoubleTickIcon />}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
+                <div ref={streamEndRef} />
               </div>
 
-              {groupDetail.group.canPost ? (
-                <form onSubmit={handleSend} style={{ display: 'flex', gap: '8px' }}>
-                  <input
-                    className="input"
-                    style={{ flex: 1 }}
-                    value={msgBody}
-                    onChange={(e) => setMsgBody(e.target.value)}
-                    placeholder="Post an official group message…"
-                    maxLength={2000}
-                    required
-                  />
-                  <button type="submit" className="btn btn-primary" disabled={sending || !msgBody.trim()}>
-                    {sending ? 'Posting…' : 'Post'}
+              {activeDetail.group.canPost ? (
+                <form onSubmit={handleSend} className="comm-chat-composer">
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    {activeDetail.group.isGroupAdmin && !activeDetail.group.announcementOnly && (
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: '#52514B' }}>
+                        <input
+                          type="checkbox"
+                          checked={markOfficial}
+                          onChange={(e) => setMarkOfficial(e.target.checked)}
+                        />
+                        Mark as Official message
+                      </label>
+                    )}
+                    <textarea
+                      className="comm-chat-textarea"
+                      rows={1}
+                      value={msgBody}
+                      onChange={(e) => setMsgBody(e.target.value)}
+                      onKeyDown={handleComposerKeyDown}
+                      placeholder={
+                        isOfficialFaculty
+                          ? 'Type an official staff message… (Enter to send)'
+                          : 'Type a message… (Enter to send, Shift+Enter for newline)'
+                      }
+                      maxLength={2000}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className={`comm-chat-send-btn${isOfficialFaculty ? '' : ' is-accent'}`}
+                    disabled={sending || !msgBody.trim()}
+                    aria-label="Send message"
+                    title="Send message"
+                  >
+                    <SendIcon />
                   </button>
                 </form>
               ) : (
-                <InlineNotice tone="info">This group is configured for teacher/HOD announcements only.</InlineNotice>
+                <div style={{ padding: '10px 14px', borderTop: '1px solid var(--border-grid, #D9D8D2)', background: '#FFFFFF' }}>
+                  <InlineNotice tone="info">This group is configured for teacher/HOD announcements only.</InlineNotice>
+                </div>
               )}
-            </div>
+            </>
           )}
-        </SectionBlock>
+        </section>
       </div>
 
+      {membersOpen && activeDetail && (
+        <DialogModal
+          title={`${activeDetail.group.name} — Members (${activeDetail.group.members?.length ?? activeDetail.group.memberCount})`}
+          onClose={() => setMembersOpen(false)}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <SearchSuggestInput
+              value={memberSearch}
+              onChange={setMemberSearch}
+              suggestions={memberSuggestions}
+              placeholder="Search member by first/last name or unique ID…"
+              ariaLabel="Search group members"
+            />
+            <div style={{ maxHeight: '360px', overflowY: 'auto', border: '1px solid var(--border-grid, #D9D8D2)' }}>
+              {filteredMembers.length === 0 ? (
+                <div style={{ padding: '16px' }}>
+                  <EmptyState message="No matching members" detail="Try a different first/last name or login ID." />
+                </div>
+              ) : (
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Unique ID</th>
+                      <th>Role</th>
+                      <th>Dept</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredMembers.map((member) => (
+                      <tr key={member.id}>
+                        <td>
+                          <strong>{member.displayName}</strong>
+                          {member.isGroupAdmin && (
+                            <span style={{ marginLeft: '6px' }}>
+                              <StatusBadge status="Admin" tone="warning" />
+                            </span>
+                          )}
+                        </td>
+                        <td>{member.loginId}</td>
+                        <td>{member.roles.join(', ')}</td>
+                        <td>{member.departmentCodes.join(', ') || 'Institutional'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="button" className="btn" onClick={() => setMembersOpen(false)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </DialogModal>
+      )}
+
       {createOpen && (
-        <DialogModal title="Create Official Class Group" onClose={() => setCreateOpen(false)}>
+        <DialogModal
+          title={isOfficialFaculty ? 'Create Official Faculty Group' : 'Create Student Chit-Chat Group'}
+          onClose={() => setCreateOpen(false)}
+        >
           <form onSubmit={handleCreate} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <FormField label="Group Name">
-              <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., BCA Sem 1 Official" required />
+              <input
+                className="input"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={isOfficialFaculty ? 'e.g., CS Faculty Official' : 'e.g., BCA Sem 1 Hangout'}
+                required
+              />
             </FormField>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-              <FormField label="Class / Batch Label">
-                <input className="input" value={classLabel} onChange={(e) => setClassLabel(e.target.value)} placeholder="BCA-SEM1" />
+              <FormField label={isOfficialFaculty ? 'Team / Committee Label' : 'Class / Batch Label'}>
+                <input
+                  className="input"
+                  value={classLabel}
+                  onChange={(e) => setClassLabel(e.target.value)}
+                  placeholder={isOfficialFaculty ? 'FACULTY-CS' : 'BCA-SEM1'}
+                />
               </FormField>
               <FormField label="Department">
                 <select className="input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} required>
@@ -250,19 +611,33 @@ export function ClassGroupsView({
               </FormField>
             </div>
             <FormField label="Description">
-              <textarea className="input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Official class updates, notes, and schedules" />
+              <textarea
+                className="input"
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder={
+                  isOfficialFaculty
+                    ? 'Official department coordination for faculty & HOD'
+                    : 'Friendly class discussion, notes, doubts, and updates'
+                }
+              />
             </FormField>
             <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
               <input type="checkbox" checked={announcementOnly} onChange={(e) => setAnnouncementOnly(e.target.checked)} />
-              Announcement-only mode (only teachers, HOD &amp; Dean can post)
+              Announcement-only mode (unchecked = open group chit-chat for all members)
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
               <input type="checkbox" checked={autoInclude} onChange={(e) => setAutoInclude(e.target.checked)} />
-              Auto-include active students &amp; faculty from this department
+              {isOfficialFaculty
+                ? 'Auto-include active faculty, class mentors, HOD & Dean of this department'
+                : 'Auto-include active students & faculty from this department'}
             </label>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
               <button type="button" className="btn" onClick={() => setCreateOpen(false)}>Cancel</button>
-              <button type="submit" className="btn btn-primary" disabled={creating}>{creating ? 'Creating…' : 'Create Group'}</button>
+              <button type="submit" className="btn btn-primary" disabled={creating}>
+                {creating ? 'Creating…' : 'Create Group'}
+              </button>
             </div>
           </form>
         </DialogModal>
@@ -443,6 +818,63 @@ export function HodBroadcastsView({
           </div>
         )}
       </SectionBlock>
+
+      {membersOpen && activeDetail && (
+        <DialogModal
+          title={`${activeDetail.group.name} — Members (${activeDetail.group.members?.length ?? activeDetail.group.memberCount})`}
+          onClose={() => setMembersOpen(false)}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <SearchSuggestInput
+              value={memberSearch}
+              onChange={setMemberSearch}
+              suggestions={memberSuggestions}
+              placeholder="Search member by first/last name or unique ID…"
+              ariaLabel="Search group members"
+            />
+            <div style={{ maxHeight: '360px', overflowY: 'auto', border: '1px solid var(--border-grid, #D9D8D2)' }}>
+              {filteredMembers.length === 0 ? (
+                <div style={{ padding: '16px' }}>
+                  <EmptyState message="No matching members" detail="Try a different first/last name or login ID." />
+                </div>
+              ) : (
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Unique ID</th>
+                      <th>Role</th>
+                      <th>Dept</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredMembers.map((member) => (
+                      <tr key={member.id}>
+                        <td>
+                          <strong>{member.displayName}</strong>
+                          {member.isGroupAdmin && (
+                            <span style={{ marginLeft: '6px' }}>
+                              <StatusBadge status="Admin" tone="warning" />
+                            </span>
+                          )}
+                        </td>
+                        <td>{member.loginId}</td>
+                        <td>{member.roles.join(', ')}</td>
+                        <td>{member.departmentCodes.join(', ') || 'Institutional'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="button" className="btn" onClick={() => setMembersOpen(false)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </DialogModal>
+      )}
 
       {createOpen && (
         <DialogModal title="Publish / Submit Official Notice" onClose={() => setCreateOpen(false)}>

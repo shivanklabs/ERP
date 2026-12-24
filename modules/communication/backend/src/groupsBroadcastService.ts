@@ -3,7 +3,7 @@ import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { Department } from '../../../shivank-admin/database/models/Department.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
-import { CommGroup } from '../../database/models/CommGroup.js';
+import { CommGroup, type CommGroupType } from '../../database/models/CommGroup.js';
 import { CommGroupMessage } from '../../database/models/CommGroupMessage.js';
 import {
   CommBroadcast,
@@ -82,22 +82,48 @@ async function logGovernance(
 }
 
 /**
- * Purpose: List official class/batch groups (e.g. BCA Sem 1) visible to the authenticated actor.
+ * Purpose: Check whether an actor is strictly a student account without any faculty, leadership, or staff privilege.
+ * Inputs: ActorScope.
+ * Outputs: Boolean true when the actor must be blocked from staff-only official groups.
+ * Side Effects: None.
+ */
+function isStudentOnly(scope: ActorScope): boolean {
+  return (
+    scope.isStudent &&
+    !scope.isAdmin &&
+    !scope.isPrincipal &&
+    !scope.isDean &&
+    !scope.isHod &&
+    !scope.isFaculty &&
+    !scope.isExamAdmin &&
+    !scope.isFinanceStaff &&
+    !scope.isLibrarian
+  );
+}
+
+/**
+ * Purpose: List official class/batch and faculty staff groups visible to the authenticated actor.
  * Inputs: Actor from sessionAuth.
- * Outputs: Array of group summaries with department metadata and post permissions.
+ * Outputs: Array of group summaries with groupType, department metadata, and post permissions.
  * Side Effects: Reads CommGroup and Department collections.
  */
 export async function listGroups(actor: Actor) {
   const ctx = await hydrateActorContext(actor);
   const scope = deriveActorScope(ctx);
+  const studentOnly = isStudentOnly(scope);
   const query: Record<string, unknown> = { deletedAt: null };
+
+  // Enforce strict backend isolation: students can never see official faculty-only groups.
+  if (studentOnly) {
+    query.groupType = { $ne: 'FACULTY_OFFICIAL' };
+  }
 
   if (!scope.isAdmin && !scope.isPrincipal) {
     const actorOid = new Types.ObjectId(ctx.id);
     const orClauses: Array<Record<string, unknown>> = [{ memberIds: actorOid }, { adminIds: actorOid }];
     const managedDepts = [...scope.hodDepartmentIds, ...(scope.isInstitutionalDean ? [] : scope.deanDepartmentIds)];
     if (scope.isInstitutionalDean) {
-      // Institutional Dean sees all official class groups.
+      // Institutional Dean sees all official class and faculty groups.
       delete query.memberIds;
     } else {
       if (managedDepts.length > 0) {
@@ -116,9 +142,11 @@ export async function listGroups(actor: Actor) {
   return groups.map((g) => {
     const deptId = String(g.departmentId);
     const isGroupAdmin = g.adminIds.some((id) => String(id) === ctx.id) || canApproveDepartmentBroadcast(scope, deptId);
+    const groupType: CommGroupType = g.groupType === 'FACULTY_OFFICIAL' ? 'FACULTY_OFFICIAL' : 'STUDENT_CHAT';
     return {
       id: String(g._id),
       groupCode: g.groupCode,
+      groupType,
       name: g.name,
       classLabel: g.classLabel,
       description: g.description,
@@ -136,7 +164,7 @@ export async function listGroups(actor: Actor) {
 }
 
 /**
- * Purpose: Create an official department/class group (replacing WhatsApp groups) and auto-enroll department students when requested.
+ * Purpose: Create a student chit-chat group or official faculty-only group and auto-enroll scoped members when requested.
  * Inputs: Actor and validated createGroup payload.
  * Outputs: Created group summary DTO.
  * Side Effects: Persists CommGroup, logs audit event, emits WS group:created to enrolled members.
@@ -144,6 +172,7 @@ export async function listGroups(actor: Actor) {
 export async function createGroup(
   actor: Actor,
   input: {
+    groupType?: CommGroupType;
     name: string;
     classLabel: string;
     description: string;
@@ -155,6 +184,11 @@ export async function createGroup(
 ) {
   const ctx = await hydrateActorContext(actor);
   const scope = deriveActorScope(ctx);
+  const groupType: CommGroupType = input.groupType === 'FACULTY_OFFICIAL' ? 'FACULTY_OFFICIAL' : 'STUDENT_CHAT';
+
+  if (groupType === 'FACULTY_OFFICIAL' && isStudentOnly(scope)) {
+    throw new CommServiceError(403, 'Students cannot create or access official faculty groups.');
+  }
 
   if (!canManageDepartmentGroup(scope, input.departmentId)) {
     throw new CommServiceError(403, 'Only Faculty, HOD, Dean, Principal, or IT Cell Admin of this department can create an official class group.');
@@ -167,13 +201,17 @@ export async function createGroup(
   if (department.hodUserId) memberSet.add(String(department.hodUserId));
 
   if (input.autoIncludeDepartmentStudents) {
+    const autoRoles =
+      groupType === 'FACULTY_OFFICIAL'
+        ? ['FACULTY', 'CLASS_MENTOR', 'HOD', 'DEAN']
+        : ['STUDENT', 'CLASS_MENTOR', 'FACULTY', 'HOD'];
     const deptUsers = await User.find({
       status: 'active',
       deletedAt: null,
       assignments: {
         $elemMatch: {
           departmentId: new Types.ObjectId(input.departmentId),
-          role: { $in: ['STUDENT', 'CLASS_MENTOR', 'FACULTY', 'HOD'] },
+          role: { $in: autoRoles },
         },
       },
     })
@@ -186,10 +224,11 @@ export async function createGroup(
   const adminSet = new Set<string>([ctx.id]);
   if (department.hodUserId) adminSet.add(String(department.hodUserId));
 
-  const groupCode = makeCode('GRP');
+  const groupCode = makeCode(groupType === 'FACULTY_OFFICIAL' ? 'FGP' : 'GRP');
   const now = new Date();
   const group = await CommGroup.create({
     groupCode,
+    groupType,
     name: input.name,
     classLabel: input.classLabel,
     description: input.description,
@@ -199,7 +238,10 @@ export async function createGroup(
     announcementOnly: input.announcementOnly,
     adminIds: Array.from(adminSet).map((id) => new Types.ObjectId(id)),
     memberIds: Array.from(memberSet).map((id) => new Types.ObjectId(id)),
-    lastMessagePreview: `Official group created by ${ctx.displayName}`,
+    lastMessagePreview:
+      groupType === 'FACULTY_OFFICIAL'
+        ? `Official faculty group created by ${ctx.displayName}`
+        : `Student chat group created by ${ctx.displayName}`,
     lastMessageAt: now,
     messageCount: 0,
   });
@@ -207,16 +249,17 @@ export async function createGroup(
   await logGovernance(
     ctx.id,
     ctx.loginId,
-    'COMM_GROUP_CREATED',
+    groupType === 'FACULTY_OFFICIAL' ? 'COMM_FACULTY_GROUP_CREATED' : 'COMM_GROUP_CREATED',
     String(group._id),
     group.groupCode,
-    `Created official group ${group.name} (${department.code}) with ${memberSet.size} members`,
+    `Created ${groupType} group ${group.name} (${department.code}) with ${memberSet.size} members`,
   );
 
   emitToUsers(Array.from(memberSet), {
     event: 'group:created',
     groupId: String(group._id),
     groupCode: group.groupCode,
+    groupType,
     name: group.name,
     timestamp: now.toISOString(),
   });
@@ -224,15 +267,16 @@ export async function createGroup(
   return {
     id: String(group._id),
     groupCode: group.groupCode,
+    groupType,
     name: group.name,
     memberCount: memberSet.size,
   };
 }
 
 /**
- * Purpose: Fetch an official group's details and messages after verifying membership or department leadership access.
+ * Purpose: Fetch an official group's details and messages after verifying membership and staff-only restrictions.
  * Inputs: Actor and groupId string.
- * Outputs: Group metadata and chronological message history.
+ * Outputs: Group metadata (including groupType) and chronological message history.
  * Side Effects: Reads CommGroup and CommGroupMessage collections.
  */
 export async function getGroupDetail(actor: Actor, groupId: string) {
@@ -241,6 +285,11 @@ export async function getGroupDetail(actor: Actor, groupId: string) {
   const group = await CommGroup.findOne({ _id: groupId, deletedAt: null }).lean();
   if (!group) throw new CommServiceError(404, 'Official group not found.');
 
+  const groupType: CommGroupType = group.groupType === 'FACULTY_OFFICIAL' ? 'FACULTY_OFFICIAL' : 'STUDENT_CHAT';
+  if (groupType === 'FACULTY_OFFICIAL' && isStudentOnly(scope)) {
+    throw new CommServiceError(403, 'This group is strictly reserved for faculty and staff.');
+  }
+
   const deptId = String(group.departmentId);
   const isMember = group.memberIds.some((id) => String(id) === ctx.id);
   const isAdmin = group.adminIds.some((id) => String(id) === ctx.id) || canApproveDepartmentBroadcast(scope, deptId);
@@ -248,15 +297,48 @@ export async function getGroupDetail(actor: Actor, groupId: string) {
     throw new CommServiceError(403, 'You are not a member of this official class group.');
   }
 
-  const [messages, dept] = await Promise.all([
+  const [messages, dept, memberUsers, allDepts] = await Promise.all([
     CommGroupMessage.find({ groupId: group._id, deletedAt: null }).sort({ createdAt: 1 }).limit(300).lean(),
     Department.findOne({ _id: group.departmentId }).select('code name').lean(),
+    User.find({ _id: { $in: group.memberIds }, deletedAt: null })
+      .select('_id loginId displayName assignments')
+      .lean(),
+    Department.find({ deletedAt: null }).select('_id code').lean(),
   ]);
+
+  const deptCodeMap = new Map(allDepts.map((d) => [String(d._id), d.code]));
+  const adminIdSet = new Set(group.adminIds.map((id) => String(id)));
+
+  const members = memberUsers
+    .map((u) => {
+      const uid = String(u._id);
+      const roles = Array.from(new Set(u.assignments.map((a) => a.role)));
+      const deptCodes = Array.from(
+        new Set(
+          u.assignments
+            .map((a) => (a.departmentId ? deptCodeMap.get(String(a.departmentId)) : undefined))
+            .filter((code): code is string => Boolean(code)),
+        ),
+      );
+      return {
+        id: uid,
+        loginId: u.loginId,
+        displayName: u.displayName,
+        roles,
+        departmentCodes: deptCodes,
+        isGroupAdmin: adminIdSet.has(uid),
+      };
+    })
+    .sort((a, b) => {
+      if (a.isGroupAdmin !== b.isGroupAdmin) return a.isGroupAdmin ? -1 : 1;
+      return a.displayName.localeCompare(b.displayName);
+    });
 
   return {
     group: {
       id: String(group._id),
       groupCode: group.groupCode,
+      groupType,
       name: group.name,
       classLabel: group.classLabel,
       description: group.description,
@@ -265,6 +347,7 @@ export async function getGroupDetail(actor: Actor, groupId: string) {
       memberCount: group.memberIds.length,
       canPost: !group.announcementOnly || isAdmin,
       isGroupAdmin: isAdmin,
+      members,
     },
     messages: messages.map((m) => ({
       id: String(m._id),
@@ -280,7 +363,7 @@ export async function getGroupDetail(actor: Actor, groupId: string) {
 }
 
 /**
- * Purpose: Post a real-time message to an official class group respecting announcementOnly controls.
+ * Purpose: Post a real-time message to a student or faculty official group respecting staff-only and announcementOnly controls.
  * Inputs: Actor, groupId, body text, and isAnnouncement flag.
  * Outputs: Created group message DTO.
  * Side Effects: Inserts CommGroupMessage, updates CommGroup counters, emits WS group:message to members.
@@ -294,6 +377,11 @@ export async function sendGroupMessage(
   const scope = deriveActorScope(ctx);
   const group = await CommGroup.findOne({ _id: groupId, deletedAt: null });
   if (!group) throw new CommServiceError(404, 'Official group not found.');
+
+  const groupType: CommGroupType = group.groupType === 'FACULTY_OFFICIAL' ? 'FACULTY_OFFICIAL' : 'STUDENT_CHAT';
+  if (groupType === 'FACULTY_OFFICIAL' && isStudentOnly(scope)) {
+    throw new CommServiceError(403, 'Students cannot post in official faculty groups.');
+  }
 
   const deptId = String(group.departmentId);
   const isMember = group.memberIds.some((id) => String(id) === ctx.id);
