@@ -13,6 +13,7 @@ export const listThreadsQuerySchema = z.object({
   status: z.enum(COMM_STATUSES).optional(),
   type: z.enum(COMM_THREAD_TYPES).optional(),
   targetCell: z.enum(COMM_TARGETS).optional(),
+  channel: z.enum(['STUDENT', 'STAFF', 'CELL']).optional(),
   departmentId: objectIdSchema.optional(),
   search: z.string().trim().max(80).optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -63,6 +64,10 @@ export const communicatorPingBodySchema = z.object({
 });
 
 import { COMM_GROUP_TYPES } from '../../database/models/CommGroup.js';
+
+export const listGroupsQuerySchema = z.object({
+  groupType: z.enum(COMM_GROUP_TYPES).optional(),
+});
 
 export const createGroupBodySchema = z.object({
   groupType: z.enum(COMM_GROUP_TYPES).default('STUDENT_CHAT'),

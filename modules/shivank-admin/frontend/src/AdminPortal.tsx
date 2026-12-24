@@ -33,6 +33,7 @@ import {
   type StaffDetailFormValues,
 } from './AdminRoleDetailsAndReplacements';
 import WebsiteContentEditor from './WebsiteContentEditor';
+import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
 
 type Assignment = { role: string; departmentId?: string; classId?: string };
 type CurrentUser = { id: string; displayName: string; loginId: string; assignments: Assignment[]; mustChangePassword: boolean };
@@ -66,6 +67,7 @@ type Section =
   | 'Examinations'
   | 'Gate passes'
   | 'Notifications'
+  | 'Communication'
   | 'Reports'
   | 'System health'
   | 'Active sessions'
@@ -90,6 +92,7 @@ const menu: { section: Section; icon: SwissIconName; group: 'overview' | 'manage
   { section: 'Examinations', icon: 'exam', group: 'operations' },
   { section: 'Gate passes', icon: 'gatepass', group: 'operations' },
   { section: 'Notifications', icon: 'bell', group: 'operations' },
+  { section: 'Communication', icon: 'users', group: 'operations' },
   { section: 'Reports', icon: 'report', group: 'operations' },
   { section: 'System health', icon: 'alert', group: 'system' },
   { section: 'Active sessions', icon: 'power', group: 'system' },
@@ -446,6 +449,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
       )}
       {section === 'Gate passes' && <GatePassesView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />}
       {section === 'Notifications' && <AdminNotificationsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
+      {section === 'Communication' && <EmbeddedCommDesk mode="admin" title="Institutional Communication Desk" />}
       {section === 'Reports' && canUseAdminPortal && <AdminReportsView csrf={csrf} refresh={dataRefresh} />}
       {section !== 'Dashboard' &&
         section !== 'Departments' &&
@@ -466,6 +470,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
         (section !== 'Examinations' || !canUseAdminPortal) &&
         section !== 'Gate passes' &&
         section !== 'Notifications' &&
+        section !== 'Communication' &&
         (section !== 'Reports' || !canUseAdminPortal) && <IntegrationView section={section} />}
     </PortalShell>
   );

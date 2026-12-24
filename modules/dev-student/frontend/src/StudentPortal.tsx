@@ -26,6 +26,7 @@ import { AttendanceTimetableView, CoursesAssignmentsView, ProfileView } from './
 import { ServicesView } from './components/CampusServicesView';
 import { AttendanceSubjectBarGraph, FeeDonutChart } from './components/Charts';
 import { FeesView, LibraryView, PlacementView, ResultsView } from './components/ContractViews';
+import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
 import './student.css';
 
 type StudentRoute =
@@ -37,7 +38,8 @@ type StudentRoute =
   | 'fees'
   | 'library'
   | 'placement'
-  | 'services';
+  | 'services'
+  | 'communication';
 
 const NAV_ITEMS: Array<{
   route: StudentRoute;
@@ -53,6 +55,7 @@ const NAV_ITEMS: Array<{
   { route: 'fees', label: 'Fee Status & Receipts', icon: 'finance', group: 'records' },
   { route: 'library', label: 'Library Management', icon: 'faculty', group: 'campus' },
   { route: 'placement', label: 'Placements', icon: 'report', group: 'campus' },
+  { route: 'communication', label: 'Communication', icon: 'bell', group: 'campus' },
   { route: 'services', label: 'Gatepass & Complaints', icon: 'gatepass', group: 'campus' },
 ];
 
@@ -377,6 +380,7 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
         {route === 'library' && <LibraryView csrf={csrf} query={query} studentName={activeStudentName} studentId={activeStudentId} onSuccess={flash} onAuthError={handleAuthError} />}
         {route === 'placement' && <PlacementView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
         {route === 'services' && <ServicesView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
+        {route === 'communication' && <EmbeddedCommDesk mode="student" />}
       </div>
     </PortalShell>
   );

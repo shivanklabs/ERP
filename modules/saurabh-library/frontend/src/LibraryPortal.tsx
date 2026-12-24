@@ -22,6 +22,7 @@ import {
 } from './LibrarianDeskViews';
 import { ManageOnlineResourcesView, OnlineResourcesBrowseView } from './OnlineResourceViews';
 import { LibrarianPolicyClearanceView, MyAlertsView, MyClearanceView } from './LibraryExtrasViews';
+import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
 import {
   libraryRequest,
   type CatalogBook,
@@ -37,6 +38,7 @@ type LibrarySection =
   | 'My Issued Books'
   | 'My Requests'
   | 'Alerts'
+  | 'Communication'
   | 'No-Dues Clearance'
   | 'Department Overview'
   | 'Manage Books'
@@ -322,6 +324,7 @@ export default function LibraryPortal({
         { id: 'My Issued Books', label: 'My Issued Books', icon: 'refresh' },
         { id: 'My Requests', label: 'My Requests', icon: 'clock' },
         { id: 'Alerts', label: 'Alerts', icon: 'bell', badge: unreadAlerts },
+        { id: 'Communication', label: 'Communication', icon: 'users' },
         { id: 'No-Dues Clearance', label: 'No-Dues Clearance', icon: 'check' },
       ],
     },
@@ -421,6 +424,7 @@ export default function LibraryPortal({
       {section === 'My Issued Books' && <MyIssuesView csrf={csrf} refresh={dataRefresh} />}
       {section === 'My Requests' && <MyRequestsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
       {section === 'Alerts' && <MyAlertsView csrf={csrf} refresh={dataRefresh} onUnreadChange={setUnreadAlerts} />}
+      {section === 'Communication' && <EmbeddedCommDesk mode="cell" cellTarget="LIBRARY" title="Library Communication Desk" />}
       {section === 'No-Dues Clearance' && <MyClearanceView csrf={csrf} refresh={dataRefresh} />}
       {section === 'Department Overview' && activeDept && (
         <LibrarianOverviewView
