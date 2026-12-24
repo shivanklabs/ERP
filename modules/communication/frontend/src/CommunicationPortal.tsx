@@ -2,17 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import {
   DialogModal,
   EmptyState,
-  FilterToolbar,
   FormField,
   InlineNotice,
   PageHeader,
   PortalShell,
+  SearchSuggestInput,
   SectionBlock,
   StatStrip,
   StatusBadge,
   SwissAuthCard,
   type NavGroupSpec,
   type PortalSwitchOption,
+  type SearchSuggestionItem,
 } from '../../../../shared/components/src';
 import type {
   CommBroadcastItem,
@@ -34,6 +35,8 @@ import type {
   IncomingCommPing,
 } from './types';
 import { ClassGroupsView, HodBroadcastsView } from './GroupsAndNoticesViews';
+import { EmailDeskView } from './EmailDeskView';
+import './communication.css';
 
 const TARGET_LABELS: Record<CommTargetCell, string> = {
   NONE: 'Direct Department Member',
@@ -78,36 +81,6 @@ async function apiFetch<T>(path: string, csrf: string, init: RequestInit = {}): 
 }
 
 /**
- * Purpose: Map communication workflow status to Swiss Academic StatusBadge tone.
- * Inputs: CommStatus string.
- * Outputs: StatusBadge tone literal.
- * Side Effects: None.
- */
-function statusTone(status: CommStatus): 'neutral' | 'success' | 'warning' | 'danger' {
-  if (status === 'APPROVED' || status === 'RESOLVED') return 'success';
-  if (status === 'REJECTED') return 'danger';
-  if (status === 'OPEN' || status === 'IN_REVIEW') return 'warning';
-  return 'neutral';
-}
-
-/**
- * Purpose: Format ISO timestamps concisely for message threads and inbox rows.
- * Inputs: ISO timestamp string.
- * Outputs: Localized short date-time label.
- * Side Effects: None.
- */
-function formatStamp(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-/**
  * Purpose: Render the unified live department-isolated official communication portal powered by WebSockets and Swiss Academic Design System.
  * Inputs: Optional portalSwitcher options from root App.
  * Outputs: Full PortalShell workspace with inbox, live thread desk, new request modal, and scoped directory.
@@ -116,7 +89,7 @@ function formatStamp(iso: string): string {
 export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher?: PortalSwitchOption[] }) {
   const [csrf, setCsrf] = useState('');
   const [meta, setMeta] = useState<CommMetaResponse | null>(null);
-  const [activeNav, setActiveNav] = useState<'inbox' | 'groups' | 'notices' | 'directory'>('inbox');
+  const [activeNav, setActiveNav] = useState<'inbox' | 'groups' | 'faculty-groups' | 'notices' | 'directory'>('inbox');
   const [threads, setThreads] = useState<CommThreadListItem[]>([]);
   const [groups, setGroups] = useState<CommGroupSummary[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
@@ -128,6 +101,7 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
   const [directory, setDirectory] = useState<DirectoryContact[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [searchFilter, setSearchFilter] = useState('');
+  const [directorySearch, setDirectorySearch] = useState('');
   const [wsState, setWsState] = useState<'connecting' | 'live' | 'offline'>('connecting');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -166,8 +140,6 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
 
   const selectedGroupIdRef = useRef<string | null>(null);
   selectedGroupIdRef.current = selectedGroupId;
-
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const loadThreads = useCallback(async (token: string, statusVal: string, searchVal: string) => {
     const params = new URLSearchParams();
@@ -384,10 +356,6 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
     };
   }, [csrf, meta, loadBroadcasts, loadGroups, loadThreads, statusFilter, searchFilter]);
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [detail?.messages.length]);
-
   const facultyForcedRequest = Boolean(
     meta?.actor.facultyCrossDeptRequestOnly &&
       ['PRINCIPAL', 'IT_CELL', 'DEAN'].includes(composeTargetCell),
@@ -537,25 +505,89 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
   };
 
   const canUseCommunicator = Boolean(meta && !meta.actor.studentPrincipalRequestOnly);
+  const isStudentMode = Boolean(meta?.actor.studentPrincipalRequestOnly);
+
+  const directorySuggestions: SearchSuggestionItem[] = useMemo(
+    () =>
+      directory.map((p) => ({
+        id: p.id,
+        label: p.displayName,
+        code: p.loginId,
+        meta: `${p.roles.join(', ')}${p.departmentCodes.length ? ` • ${p.departmentCodes.join(', ')}` : ' • Institutional'}`,
+        searchValue: p.loginId,
+      })),
+    [directory],
+  );
+
+  const filteredDirectory = useMemo(() => {
+    const q = directorySearch.trim().toLowerCase();
+    if (!q) return directory;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return directory.filter((p) => {
+      const haystack = `${p.displayName} ${p.loginId} ${p.roles.join(' ')} ${p.departmentCodes.join(' ')}`.toLowerCase();
+      return tokens.every((t) => haystack.includes(t));
+    });
+  }, [directory, directorySearch]);
 
   const pendingNoticesCount = broadcasts.filter((b) => b.status === 'PENDING_HOD').length;
+  const studentGroupsCount = groups.filter((g) => g.groupType !== 'FACULTY_OFFICIAL').length;
+  const facultyGroupsCount = groups.filter((g) => g.groupType === 'FACULTY_OFFICIAL').length;
 
-  const navGroups: NavGroupSpec[] = useMemo(
-    () => [
+  const navGroups: NavGroupSpec[] = useMemo(() => {
+    if (isStudentMode) {
+      return [
+        {
+          label: 'Student Communication',
+          items: [
+            {
+              id: 'groups',
+              label: 'Student Group Chat',
+              icon: 'student',
+              badge: studentGroupsCount > 0 ? studentGroupsCount : undefined,
+            },
+            {
+              id: 'inbox',
+              label: 'Authority Mail',
+              icon: 'bell',
+              badge: summary.open > 0 ? summary.open : undefined,
+            },
+            {
+              id: 'notices',
+              label: 'HOD Notices',
+              icon: 'exam',
+              badge: pendingNoticesCount > 0 ? pendingNoticesCount : undefined,
+            },
+            {
+              id: 'directory',
+              label: 'Scoped Directory',
+              icon: 'users',
+            },
+          ],
+        },
+      ];
+    }
+
+    return [
       {
-        label: 'Communication Desk',
+        label: 'Faculty & Staff Desk',
         items: [
           {
             id: 'inbox',
-            label: 'Department Inbox',
+            label: 'Official Mail',
             icon: 'bell',
             badge: summary.open > 0 ? summary.open : undefined,
           },
           {
+            id: 'faculty-groups',
+            label: 'Faculty Group Chat',
+            icon: 'users',
+            badge: facultyGroupsCount > 0 ? facultyGroupsCount : undefined,
+          },
+          {
             id: 'groups',
-            label: 'Class Groups',
+            label: 'Student Group Chat',
             icon: 'student',
-            badge: groups.length > 0 ? groups.length : undefined,
+            badge: studentGroupsCount > 0 ? studentGroupsCount : undefined,
           },
           {
             id: 'notices',
@@ -570,9 +602,8 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
           },
         ],
       },
-    ],
-    [groups.length, pendingNoticesCount, summary.open],
-  );
+    ];
+  }, [facultyGroupsCount, isStudentMode, pendingNoticesCount, studentGroupsCount, summary.open]);
 
   const liveStatusLabel = wsState === 'live' ? 'Live WS' : wsState === 'connecting' ? 'Connecting' : 'Offline';
 
@@ -605,16 +636,20 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
       breadcrumbRoot="ERP"
       breadcrumbCurrent={
         activeNav === 'inbox'
-          ? 'Communication Inbox'
-          : activeNav === 'groups'
-            ? 'Class Groups'
-            : activeNav === 'notices'
-              ? 'HOD Notices'
-              : 'Scoped Directory'
+          ? isStudentMode
+            ? 'Authority Mail'
+            : 'Official Mail'
+          : activeNav === 'faculty-groups'
+            ? 'Faculty Group Chat'
+            : activeNav === 'groups'
+              ? 'Student Group Chat'
+              : activeNav === 'notices'
+                ? 'HOD Notices'
+                : 'Scoped Directory'
       }
       navGroups={navGroups}
       activeNavId={activeNav}
-      onSelectNav={(id) => setActiveNav(id as 'inbox' | 'groups' | 'notices' | 'directory')}
+      onSelectNav={(id) => setActiveNav(id as 'inbox' | 'groups' | 'faculty-groups' | 'notices' | 'directory')}
       footerTitle="Department-Isolated"
       footerCaption={`WebSocket: ${liveStatusLabel}`}
       portalSwitcher={portalSwitcher}
@@ -631,15 +666,31 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
     >
       <PageHeader
         eyebrow="Department-Isolated Official Channel"
-        title={activeNav === 'inbox' ? 'Department Communication Desk' : 'Authorized Contact Directory'}
+        title={
+          activeNav === 'inbox'
+            ? isStudentMode
+              ? 'Authority Mail'
+              : 'Official Mail'
+            : activeNav === 'faculty-groups'
+              ? 'Official Faculty Group Chat'
+              : activeNav === 'groups'
+                ? 'Student Group Chat'
+                : activeNav === 'notices'
+                  ? 'HOD Notices & Datesheets'
+                  : 'Authorized Contact Directory'
+        }
         subtitle={
-          meta?.actor.isDean
-            ? 'Direct real-time coordination with HODs across assigned departments, Exam Cell, Finance Cell, and Librarian.'
-            : meta?.actor.isHod
-              ? 'Read, reply, and process Student & Faculty issues or requests within your department in real time.'
-              : meta?.actor.facultyCrossDeptRequestOnly
-                ? 'Department-isolated academic channel. Principal, IT Cell, and Dean contacts use formal REQUEST mode.'
-                : 'Official real-time messaging scoped strictly by your role and department.'
+          activeNav === 'groups'
+            ? 'WhatsApp-style live chit-chat for student batches and class teachers — zero phone-number exposure.'
+            : activeNav === 'faculty-groups'
+              ? 'Staff-only official live group chat for Faculty, HOD, Dean, and Principal coordination.'
+              : isStudentMode
+                ? 'Formal email communication for high-authority requests to HOD, Principal, Dean, Exam Cell, Finance, and Library.'
+                : meta?.actor.isDean
+                  ? 'Formal email coordination with HODs across assigned departments, Exam Cell, Finance Cell, and Librarian.'
+                  : meta?.actor.isHod
+                    ? 'Process formal emails, issues, and approvals from students and faculty within your department.'
+                    : 'Formal department-isolated email desk paired with official staff group chat.'
         }
         actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -658,7 +709,7 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
               onClick={() => setComposeOpen(true)}
               disabled={!meta}
             >
-              New Thread / Request
+              {isStudentMode ? 'Compose to Authority' : 'Compose Mail'}
             </button>
           </div>
         }
@@ -698,6 +749,21 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
         </SectionBlock>
       ) : activeNav === 'groups' && meta ? (
         <ClassGroupsView
+          mode="STUDENT_CHAT"
+          meta={meta}
+          csrf={csrf}
+          groups={groups}
+          selectedGroupId={selectedGroupId}
+          groupDetail={groupDetail}
+          apiFetch={apiFetch}
+          onSelectGroup={(id) => loadGroupDetail(csrf, id)}
+          onRefreshGroups={() => loadGroups(csrf)}
+          onError={setError}
+          onNotice={setNotice}
+        />
+      ) : activeNav === 'faculty-groups' && meta && !isStudentMode ? (
+        <ClassGroupsView
+          mode="FACULTY_OFFICIAL"
           meta={meta}
           csrf={csrf}
           groups={groups}
@@ -721,11 +787,20 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
           onNotice={setNotice}
         />
       ) : activeNav === 'directory' ? (
-        <SectionBlock title="Authorized Recipients">
-          {directory.length === 0 ? (
+        <SectionBlock title={`Authorized Recipients (${filteredDirectory.length})`}>
+          <div style={{ marginBottom: '12px', maxWidth: '420px' }}>
+            <SearchSuggestInput
+              value={directorySearch}
+              onChange={setDirectorySearch}
+              suggestions={directorySuggestions}
+              placeholder="Search contact by first/last name or unique ID…"
+              ariaLabel="Search scoped directory"
+            />
+          </div>
+          {filteredDirectory.length === 0 ? (
             <EmptyState
               message="No contacts in scope"
-              detail="No authorized ERP members are currently listed for your department scope."
+              detail="No authorized ERP members match your search or department scope."
             />
           ) : (
             <div style={{ overflowX: 'auto' }}>
@@ -740,7 +815,7 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
                   </tr>
                 </thead>
                 <tbody>
-                  {directory.map((person) => (
+                  {filteredDirectory.map((person) => (
                     <tr key={person.id}>
                       <td>{person.displayName}</td>
                       <td>{person.loginId}</td>
@@ -797,220 +872,37 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
             </div>
           )}
         </SectionBlock>
-      ) : (
-        <>
-          <FilterToolbar
-            left={
-              <input
-                className="input"
-                value={searchFilter}
-                onChange={(e) => setSearchFilter(e.target.value)}
-                placeholder="Search by subject or thread code…"
-                aria-label="Search threads"
-              />
-            }
-            right={
-              <select
-                className="input"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                aria-label="Filter by status"
-              >
-                <option value="">All Statuses</option>
-                <option value="OPEN">Open</option>
-                <option value="IN_REVIEW">In Review</option>
-                <option value="APPROVED">Approved</option>
-                <option value="REJECTED">Rejected</option>
-                <option value="RESOLVED">Resolved</option>
-                <option value="CLOSED">Closed</option>
-              </select>
-            }
-          />
-
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'minmax(280px, 360px) minmax(0, 1fr)',
-              gap: '16px',
-              alignItems: 'start',
-            }}
-          >
-            <SectionBlock title={`Threads (${threads.length})`}>
-              {threads.length === 0 ? (
-                <EmptyState
-                  message="No threads yet"
-                  detail="Start a department issue, formal work request, or cell coordination thread."
-                />
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  {threads.map((item) => {
-                    const isSelected = item.id === selectedId;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => void handleSelectThread(item.id)}
-                        style={{
-                          textAlign: 'left',
-                          padding: '12px',
-                          border: isSelected ? '1px solid var(--accent-academic, #B83232)' : '1px solid var(--border-grid, #D9D8D2)',
-                          background: isSelected ? 'var(--bg-paper, #F6F5F0)' : 'var(--bg-surface, #FFFFFF)',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', marginBottom: '4px' }}>
-                          <span style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.04em' }}>
-                            {item.threadCode}
-                          </span>
-                          <StatusBadge status={item.status} tone={statusTone(item.status)} />
-                        </div>
-                        <div style={{ fontWeight: 600, fontSize: '13px', marginBottom: '4px' }}>{item.subject}</div>
-                        <div style={{ fontSize: '12px', opacity: 0.78, marginBottom: '6px' }}>
-                          {item.lastMessagePreview || 'No messages yet.'}
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', opacity: 0.7 }}>
-                          <span>
-                            {item.originDepartment?.code ?? item.targetCell} • {item.type}
-                          </span>
-                          <span>{formatStamp(item.lastMessageAt)}</span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </SectionBlock>
-
-            <SectionBlock title={detail ? `${detail.thread.threadCode} — ${detail.thread.subject}` : 'Conversation View'}>
-              {!detail ? (
-                <EmptyState
-                  message="Select a thread"
-                  detail="Choose a thread from the left list to read live messages and process requests."
-                />
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: '8px',
-                      alignItems: 'center',
-                      paddingBottom: '12px',
-                      borderBottom: '1px solid var(--border-grid, #D9D8D2)',
-                    }}
-                  >
-                    <StatusBadge status={detail.thread.status} tone={statusTone(detail.thread.status)} />
-                    <StatusBadge status={detail.thread.type} tone="neutral" />
-                    <StatusBadge
-                      status={detail.thread.priority}
-                      tone={detail.thread.priority === 'URGENT' ? 'danger' : 'neutral'}
-                    />
-                    <span style={{ fontSize: '12px', opacity: 0.78 }}>
-                      Target: {TARGET_LABELS[detail.thread.targetCell]}
-                      {detail.thread.targetDepartment ? ` (${detail.thread.targetDepartment.code})` : ''}
-                    </span>
-                  </div>
-
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '10px',
-                      maxHeight: '420px',
-                      overflowY: 'auto',
-                      paddingRight: '4px',
-                    }}
-                  >
-                    {detail.messages.map((msg) => {
-                      const isMine = msg.senderId === meta?.actor.id;
-                      const isStatus = msg.kind === 'STATUS_CHANGE';
-                      return (
-                        <div
-                          key={msg.id}
-                          style={{
-                            padding: '10px 12px',
-                            border: '1px solid var(--border-grid, #D9D8D2)',
-                            background: isStatus
-                              ? 'var(--bg-paper, #F6F5F0)'
-                              : isMine
-                                ? '#FFFFFF'
-                                : 'var(--bg-paper, #F6F5F0)',
-                            borderLeft: isMine ? '3px solid var(--accent-academic, #B83232)' : '3px solid var(--ink-black, #171717)',
-                          }}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', marginBottom: '4px' }}>
-                            <strong>
-                              {msg.senderName} ({msg.senderRole})
-                            </strong>
-                            <span style={{ opacity: 0.7 }}>{formatStamp(msg.createdAt)}</span>
-                          </div>
-                          <div style={{ fontSize: '13px', whiteSpace: 'pre-wrap' }}>{msg.body}</div>
-                        </div>
-                      );
-                    })}
-                    <div ref={messagesEndRef} />
-                  </div>
-
-                  <form onSubmit={handleSendReply} style={{ display: 'flex', gap: '8px' }}>
-                    <input
-                      className="input"
-                      style={{ flex: 1 }}
-                      value={replyText}
-                      onChange={(e) => setReplyText(e.target.value)}
-                      placeholder="Write an official live reply…"
-                      maxLength={2000}
-                      required
-                    />
-                    <button type="submit" className="btn btn-primary" disabled={sendingReply || !replyText.trim()}>
-                      {sendingReply ? 'Sending…' : 'Send'}
-                    </button>
-                  </form>
-
-                  {detail.thread.canUpdateStatus && (
-                    <form
-                      onSubmit={handleUpdateStatus}
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: '180px minmax(0, 1fr) auto',
-                        gap: '8px',
-                        paddingTop: '12px',
-                        borderTop: '1px solid var(--border-grid, #D9D8D2)',
-                      }}
-                    >
-                      <select
-                        className="input"
-                        value={statusDraft}
-                        onChange={(e) => setStatusDraft(e.target.value as CommStatus)}
-                        aria-label="Update status"
-                      >
-                        <option value="OPEN">OPEN</option>
-                        <option value="IN_REVIEW">IN_REVIEW</option>
-                        <option value="APPROVED">APPROVED</option>
-                        <option value="REJECTED">REJECTED</option>
-                        <option value="RESOLVED">RESOLVED</option>
-                        <option value="CLOSED">CLOSED</option>
-                      </select>
-                      <input
-                        className="input"
-                        value={statusNote}
-                        onChange={(e) => setStatusNote(e.target.value)}
-                        placeholder="Optional decision / resolution note"
-                        maxLength={500}
-                      />
-                      <button type="submit" className="btn" disabled={updatingStatus}>
-                        {updatingStatus ? 'Updating…' : 'Process Status'}
-                      </button>
-                    </form>
-                  )}
-                </div>
-              )}
-            </SectionBlock>
-          </div>
-        </>
-      )}
+      ) : meta ? (
+        <EmailDeskView
+          meta={meta}
+          isStudentMode={isStudentMode}
+          threads={threads}
+          selectedId={selectedId}
+          detail={detail}
+          searchFilter={searchFilter}
+          statusFilter={statusFilter}
+          replyText={replyText}
+          sendingReply={sendingReply}
+          statusDraft={statusDraft}
+          statusNote={statusNote}
+          updatingStatus={updatingStatus}
+          onSearchChange={setSearchFilter}
+          onStatusFilterChange={setStatusFilter}
+          onSelectThread={handleSelectThread}
+          onReplyTextChange={setReplyText}
+          onSendReply={handleSendReply}
+          onStatusDraftChange={setStatusDraft}
+          onStatusNoteChange={setStatusNote}
+          onUpdateStatus={handleUpdateStatus}
+          onOpenCompose={() => setComposeOpen(true)}
+        />
+      ) : null}
 
       {composeOpen && meta && (
-        <DialogModal title="New Official Thread / Request" onClose={() => setComposeOpen(false)}>
+        <DialogModal
+          title={isStudentMode ? 'Compose Authority Mail (Formal Request)' : 'Compose Official Email'}
+          onClose={() => setComposeOpen(false)}
+        >
           <form onSubmit={handleCreateThread} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <FormField label="Target Office / Role">
               <select

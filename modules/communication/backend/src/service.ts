@@ -174,7 +174,19 @@ function buildVisibilityFilter(
     const escaped = filters.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const regex = new RegExp(escaped, 'i');
     const existingAnd = Array.isArray(query.$and) ? query.$and : [];
-    query.$and = [...existingAnd, { $or: [{ subject: regex }, { threadCode: regex }, { lastMessagePreview: regex }] }];
+    query.$and = [
+      ...existingAnd,
+      {
+        $or: [
+          { subject: regex },
+          { threadCode: regex },
+          { lastMessagePreview: regex },
+          { createdByName: regex },
+          { 'participants.loginId': regex },
+          { 'participants.displayName': regex },
+        ],
+      },
+    ];
   }
 
   // IT Cell Admin and Principal can oversee official institutional threads.

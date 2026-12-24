@@ -6,6 +6,7 @@ import {
   SwissAuthCard,
   type NavGroupSpec,
   type PortalSwitchOption,
+  type SearchSuggestionItem,
 } from '../../../../shared/components/src';
 import {
   CirculationDeskView,
@@ -72,6 +73,40 @@ export default function LibraryPortal({
   const [section, setSection] = useState<LibrarySection>('Catalog');
   const [activeDeptId, setActiveDeptId] = useState('');
   const [query, setQuery] = useState('');
+  const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestionItem[]>([]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!context || trimmed.length < 1) {
+      setSearchSuggestions([]);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({ q: trimmed, limit: '8', page: '1' });
+      void fetch(`/api/library/catalog?${params.toString()}`, { credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((payload: { items?: CatalogBook[] } | null) => {
+          if (!active || !Array.isArray(payload?.items)) return;
+          setSearchSuggestions(
+            payload.items.slice(0, 8).map((book) => ({
+              id: book._id,
+              label: book.title,
+              code: book.accessionCode,
+              meta: [book.author, book.isbn ? `ISBN: ${book.isbn}` : '', book.category].filter(Boolean).join(' • '),
+              searchValue: book.accessionCode || book.title,
+            })),
+          );
+        })
+        .catch(() => {
+          if (active) setSearchSuggestions([]);
+        });
+    }, 180);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [context, query]);
   const [toast, setToast] = useState('');
   const [dataRefresh, setDataRefresh] = useState(0);
   const [unreadAlerts, setUnreadAlerts] = useState(0);
@@ -356,7 +391,8 @@ export default function LibraryPortal({
       footerCaption={`Default ${context.policy.defaultLoanDays}d · Cross-dept enabled`}
       searchQuery={query}
       onSearchChange={setQuery}
-      searchPlaceholder="Search title, code, ID…"
+      searchPlaceholder="Search title, author, code, ISBN…"
+      searchSuggestions={searchSuggestions}
       portalSwitcher={resolvedSwitcher}
       onNotificationsClick={() => changeSection('Alerts')}
       hasUnreadNotifications={unreadAlerts > 0}

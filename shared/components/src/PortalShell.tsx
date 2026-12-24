@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { SwissIcon, type SwissIconName } from './Icons';
 import { SwissBrand } from './Primitives';
+import { SearchSuggestInput, type SearchSuggestionItem } from './SearchSuggestInput';
 
 export type NavItemSpec = {
   id: string;
@@ -55,6 +56,8 @@ export function PortalShell({
   searchQuery,
   onSearchChange,
   searchPlaceholder = 'Search this page',
+  searchSuggestions,
+  onSearchSelect,
   portalSwitcher,
   onNotificationsClick,
   hasUnreadNotifications = false,
@@ -77,6 +80,8 @@ export function PortalShell({
   searchQuery?: string;
   onSearchChange?: (nextQuery: string) => void;
   searchPlaceholder?: string;
+  searchSuggestions?: SearchSuggestionItem[];
+  onSearchSelect?: (item: SearchSuggestionItem) => void;
   portalSwitcher?: PortalSwitchOption[];
   onNotificationsClick?: () => void;
   hasUnreadNotifications?: boolean;
@@ -180,15 +185,29 @@ export function PortalShell({
             )}
 
             {onSearchChange !== undefined && (
-              <label className="searchbox">
-                <SwissIcon name="search" size={14} />
-                <input
-                  aria-label="Search current page"
-                  placeholder={searchPlaceholder}
-                  value={searchQuery ?? ''}
-                  onChange={(event) => onSearchChange(event.target.value)}
-                />
-              </label>
+              searchSuggestions && searchSuggestions.length > 0 ? (
+                <div className="searchbox" style={{ padding: 0, border: 0, background: 'transparent' }}>
+                  <SearchSuggestInput
+                    value={searchQuery ?? ''}
+                    onChange={onSearchChange}
+                    suggestions={searchSuggestions}
+                    onSelect={onSearchSelect}
+                    placeholder={searchPlaceholder}
+                    ariaLabel="Search current page"
+                    showOnFocusEmpty={false}
+                  />
+                </div>
+              ) : (
+                <label className="searchbox">
+                  <SwissIcon name="search" size={14} />
+                  <input
+                    aria-label="Search current page"
+                    placeholder={searchPlaceholder}
+                    value={searchQuery ?? ''}
+                    onChange={(event) => onSearchChange(event.target.value)}
+                  />
+                </label>
+              )
             )}
 
             {onNotificationsClick && (

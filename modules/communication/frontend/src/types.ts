@@ -139,7 +139,7 @@ export type CommWsIncoming =
   | { event: 'thread:created'; threadId: string; threadCode: string; subject: string; status: CommStatus; targetCell: CommTargetCell; timestamp: string }
   | { event: 'message:created'; threadId: string; message: CommMessageItem; timestamp: string }
   | { event: 'thread:status'; threadId: string; status: CommStatus; resolutionNote: string; updatedBy: string; timestamp: string }
-  | { event: 'group:created'; groupId: string; groupCode: string; name: string; timestamp: string }
+  | { event: 'group:created'; groupId: string; groupCode: string; groupType?: CommGroupType; name: string; timestamp: string }
   | { event: 'group:message'; groupId: string; message: CommGroupMessageItem; timestamp: string }
   | { event: 'broadcast:pending'; broadcastId: string; broadcastCode: string; title: string; category: string; timestamp: string }
   | { event: 'broadcast:published'; broadcastId: string; broadcastCode: string; title: string; category: string; priority: string; timestamp: string }
@@ -166,9 +166,12 @@ export interface IncomingCommPing {
   timestamp: string;
 }
 
+export type CommGroupType = 'STUDENT_CHAT' | 'FACULTY_OFFICIAL';
+
 export interface CommGroupSummary {
   id: string;
   groupCode: string;
+  groupType: CommGroupType;
   name: string;
   classLabel: string;
   description: string;
@@ -194,10 +197,20 @@ export interface CommGroupMessageItem {
   createdAt: string;
 }
 
+export interface CommGroupMember {
+  id: string;
+  loginId: string;
+  displayName: string;
+  roles: string[];
+  departmentCodes: string[];
+  isGroupAdmin: boolean;
+}
+
 export interface CommGroupDetail {
   group: {
     id: string;
     groupCode: string;
+    groupType: CommGroupType;
     name: string;
     classLabel: string;
     description: string;
@@ -206,6 +219,7 @@ export interface CommGroupDetail {
     memberCount: number;
     canPost: boolean;
     isGroupAdmin: boolean;
+    members: CommGroupMember[];
   };
   messages: CommGroupMessageItem[];
 }
