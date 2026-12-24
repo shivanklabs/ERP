@@ -6,6 +6,7 @@ import {
   SwissIcon,
   type NavGroupSpec,
   type PortalSwitchOption,
+  type SearchSuggestionItem,
   type SwissIconName,
 } from '../../../../shared/components/src';
 import {
@@ -351,6 +352,13 @@ export default function ExamPortal({
     topSearch.trim() ? `${n.title} ${n.message}`.toLowerCase().includes(topSearch.trim().toLowerCase()) : true,
   );
 
+  const examSearchSuggestions: SearchSuggestionItem[] = (dashboard?.recentNotifications ?? []).map((n) => ({
+    id: n._id ?? n.title,
+    label: n.title,
+    meta: n.message.slice(0, 72),
+    searchValue: n.title,
+  }));
+
   return (
     <PortalShell
       portalLabel="Examination Cell"
@@ -364,7 +372,8 @@ export default function ExamPortal({
       footerCaption={actor.loginId}
       searchQuery={topSearch}
       onSearchChange={setTopSearch}
-      searchPlaceholder="Filter exam notices..."
+      searchPlaceholder="Search exam notices…"
+      searchSuggestions={examSearchSuggestions}
       portalSwitcher={fallbackSwitcher}
       onNotificationsClick={() => setSection('Notifications')}
       hasUnreadNotifications={(dashboard?.recentNotifications.length ?? 0) > 0}

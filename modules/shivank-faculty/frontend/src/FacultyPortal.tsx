@@ -7,6 +7,7 @@ import {
   SwissAuthCard,
   type NavGroupSpec,
   type PortalSwitchOption,
+  type SearchSuggestionItem,
   type SwissIconName,
 } from '../../../../shared/components/src';
 import type { FacultyResource, WorkspaceManifest } from '../../shared/contracts';
@@ -66,6 +67,40 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
   const [password, setPassword] = useState('');
   const [activeNav, setActiveNav] = useState<FacultyResource>('dashboard');
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestionItem[]>([]);
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!bootstrap || trimmed.length < 1) {
+      setSearchSuggestions([]);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({ q: trimmed });
+      void fetch(`/api/faculty/directory?${params.toString()}`, { credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((payload: { data?: Array<{ id: string; displayName: string; loginId: string; role?: string; departmentCode?: string }> } | null) => {
+          if (!active || !Array.isArray(payload?.data)) return;
+          setSearchSuggestions(
+            payload.data.slice(0, 8).map((u) => ({
+              id: u.id,
+              label: u.displayName,
+              code: u.loginId,
+              meta: [u.role, u.departmentCode].filter(Boolean).join(' • '),
+              searchValue: u.loginId,
+            })),
+          );
+        })
+        .catch(() => {
+          if (active) setSearchSuggestions([]);
+        });
+    }, 180);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [bootstrap, searchQuery]);
   const [toast, setToast] = useState('');
 
   const showToast = useCallback((msg: string) => {
@@ -214,7 +249,8 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
       footerCaption={`Rank ${bootstrap.manifest.hierarchyRank} · ${bootstrap.manifest.scopeSummary}`}
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
-      searchPlaceholder="Search current view"
+      searchPlaceholder="Search name or login ID…"
+      searchSuggestions={searchSuggestions}
       portalSwitcher={portalSwitcher}
       userName={bootstrap.user.displayName}
       userRole={bootstrap.manifest.personaLabel}

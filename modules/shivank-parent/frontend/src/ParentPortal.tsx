@@ -8,6 +8,7 @@ import {
   SwissAuthCard,
   type NavGroupSpec,
   type PortalSwitchOption,
+  type SearchSuggestionItem,
   type SwissIconName,
 } from '../../../../shared/components/src';
 import {
@@ -177,6 +178,54 @@ export default function ParentPortal({
   const [section, setSection] = useState<ParentSection>('Overview');
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [query, setQuery] = useState('');
+  const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestionItem[]>([]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!actor || trimmed.length < 1) {
+      setSearchSuggestions([]);
+      return;
+    }
+    const isStaffManager = actor.assignments.some((a) => GUARDIAN_MANAGER_ROLES.has(a.role));
+    if (!isStaffManager) {
+      setSearchSuggestions([]);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({ q: trimmed });
+      void fetch(`/api/parent/guardian-links/candidates?${params.toString()}`, { credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((payload: {
+          students?: Array<{ id?: string; _id?: string; fullName: string; studentId: string; rollNumber?: string }>;
+          parents?: Array<{ id?: string; _id?: string; displayName: string; loginId: string }>;
+        } | null) => {
+          if (!active || !payload) return;
+          const studentItems: SearchSuggestionItem[] = (payload.students ?? []).slice(0, 4).map((s) => ({
+            id: `stu-${s.id ?? s._id ?? s.studentId}`,
+            label: s.fullName,
+            code: s.studentId,
+            meta: s.rollNumber ? `Student • Roll ${s.rollNumber}` : 'Student',
+            searchValue: s.studentId,
+          }));
+          const parentItems: SearchSuggestionItem[] = (payload.parents ?? []).slice(0, 4).map((p) => ({
+            id: `par-${p.id ?? p._id ?? p.loginId}`,
+            label: p.displayName,
+            code: p.loginId,
+            meta: 'Parent / Guardian',
+            searchValue: p.loginId,
+          }));
+          setSearchSuggestions([...studentItems, ...parentItems]);
+        })
+        .catch(() => {
+          if (active) setSearchSuggestions([]);
+        });
+    }, 180);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [actor, query]);
   const [refresh, setRefresh] = useState(0);
 
   const refreshSession = useCallback(async () => {
@@ -316,7 +365,8 @@ export default function ParentPortal({
         footerCaption="Guardian verification"
         searchQuery={query}
         onSearchChange={setQuery}
-        searchPlaceholder="Search parent or student"
+        searchPlaceholder="Search parent/student name or ID…"
+        searchSuggestions={searchSuggestions}
         portalSwitcher={fallbackSwitcher}
         userName={actor.displayName}
         userRole={actor.assignments[0]?.role.replaceAll('_', ' ') ?? 'STAFF'}
