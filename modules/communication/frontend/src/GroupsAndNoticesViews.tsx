@@ -819,63 +819,6 @@ export function HodBroadcastsView({
         )}
       </SectionBlock>
 
-      {membersOpen && activeDetail && (
-        <DialogModal
-          title={`${activeDetail.group.name} — Members (${activeDetail.group.members?.length ?? activeDetail.group.memberCount})`}
-          onClose={() => setMembersOpen(false)}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <SearchSuggestInput
-              value={memberSearch}
-              onChange={setMemberSearch}
-              suggestions={memberSuggestions}
-              placeholder="Search member by first/last name or unique ID…"
-              ariaLabel="Search group members"
-            />
-            <div style={{ maxHeight: '360px', overflowY: 'auto', border: '1px solid var(--border-grid, #D9D8D2)' }}>
-              {filteredMembers.length === 0 ? (
-                <div style={{ padding: '16px' }}>
-                  <EmptyState message="No matching members" detail="Try a different first/last name or login ID." />
-                </div>
-              ) : (
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Name</th>
-                      <th>Unique ID</th>
-                      <th>Role</th>
-                      <th>Dept</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredMembers.map((member) => (
-                      <tr key={member.id}>
-                        <td>
-                          <strong>{member.displayName}</strong>
-                          {member.isGroupAdmin && (
-                            <span style={{ marginLeft: '6px' }}>
-                              <StatusBadge status="Admin" tone="warning" />
-                            </span>
-                          )}
-                        </td>
-                        <td>{member.loginId}</td>
-                        <td>{member.roles.join(', ')}</td>
-                        <td>{member.departmentCodes.join(', ') || 'Institutional'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button type="button" className="btn" onClick={() => setMembersOpen(false)}>
-                Close
-              </button>
-            </div>
-          </div>
-        </DialogModal>
-      )}
-
       {createOpen && (
         <DialogModal title="Publish / Submit Official Notice" onClose={() => setCreateOpen(false)}>
           <form onSubmit={handleCreate} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
