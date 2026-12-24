@@ -10,6 +10,7 @@ import {
   SectionBlock,
   StatStrip,
   StatusBadge,
+  SwissAuthCard,
   type NavGroupSpec,
   type PortalSwitchOption,
 } from '../../../../shared/components/src';
@@ -571,6 +572,28 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
   );
 
   const liveStatusLabel = wsState === 'live' ? 'Live WS' : wsState === 'connecting' ? 'Connecting' : 'Offline';
+
+  if (loading) {
+    return (
+      <SwissAuthCard portalLabel="Official Communication">
+        <p>Checking your secure session…</p>
+      </SwissAuthCard>
+    );
+  }
+
+  if (!meta) {
+    return (
+      <SwissAuthCard portalLabel="Official Communication">
+        <h1>Sign in required</h1>
+        <p>{error || 'Sign in with your college ERP account to open the Official Communication Desk.'}</p>
+        <div style={{ marginTop: 16 }}>
+          <a href="/erp" className="btn btn-primary" style={{ display: 'inline-block', textAlign: 'center', width: '100%' }}>
+            Go to ERP Sign In
+          </a>
+        </div>
+      </SwissAuthCard>
+    );
+  }
 
   return (
     <PortalShell

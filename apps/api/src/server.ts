@@ -28,7 +28,6 @@ import { facultyRouter } from '../../../modules/shivank-faculty/backend/src/rout
 import { isVerifiedLibraryGuardian } from '../../../modules/shivank-parent/backend/src/services/parentService.js';
 import { AdminSetting } from '../../../modules/shivank-admin/database/models/AdminSetting.js';
 import { SystemErrorEvent } from '../../../modules/shivank-admin/database/models/SystemErrorEvent.js';
-import { User } from '../../../modules/shivank-admin/database/models/User.js';
 import {
   detectModuleFromPath,
   sanitizeRequestPath,
