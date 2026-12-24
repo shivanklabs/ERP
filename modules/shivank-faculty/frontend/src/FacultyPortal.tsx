@@ -293,7 +293,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     }));
     groups.push({
       label: 'Communication',
-      items: [{ id: 'communication' as FacultyResource, label: 'Communication Desk', icon: 'bell' }],
+      items: [{ id: 'communication' as FacultyResource, label: 'Communication Desk', icon: 'bell', badge: undefined }],
     });
     return groups;
   }, [bootstrap]);
