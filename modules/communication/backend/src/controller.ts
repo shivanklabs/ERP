@@ -18,6 +18,7 @@ import {
   createThreadBodySchema,
   directoryQuerySchema,
   listBroadcastsQuerySchema,
+  listGroupsQuerySchema,
   listThreadsQuerySchema,
   reviewBroadcastBodySchema,
   sendGroupMessageBodySchema,
@@ -186,9 +187,10 @@ export async function handleSendCommunicatorPing(req: Request, res: Response, ne
  * Outputs: 200 JSON array of group summaries.
  * Side Effects: None.
  */
-export async function handleListGroups(_req: Request, res: Response, next: NextFunction): Promise<void> {
+export async function handleListGroups(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const groups = await listGroups(actorFrom(res));
+    const query = listGroupsQuerySchema.parse(req.query);
+    const groups = await listGroups(actorFrom(res), query);
     res.json({ data: groups });
   } catch (error) {
     handleError(error, res, next);

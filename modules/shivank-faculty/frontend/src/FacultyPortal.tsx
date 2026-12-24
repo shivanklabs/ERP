@@ -13,6 +13,7 @@ import {
 import type { FacultyResource, WorkspaceManifest } from '../../shared/contracts';
 import { FacultyAssignmentsDesk, FacultyAttendanceDesk, FacultyMarksDesk } from './FacultyAcademicDesks';
 import { FacultyDashboardView, FacultyDirectoryView, FacultyScopedResourceView, FacultyTasksView } from './FacultyViews';
+import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
 
 type ApiEnvelope<T> = { data: T; error?: string; message?: string; requestId?: string };
 
@@ -79,7 +80,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
   const [authError, setAuthError] = useState('');
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
-  const [activeNav, setActiveNav] = useState<FacultyResource>('dashboard');
+  const [activeNav, setActiveNav] = useState<FacultyResource | 'communication'>('dashboard');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestionItem[]>([]);
 
@@ -274,7 +275,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
   const navGroups: NavGroupSpec[] = useMemo(() => {
     if (!bootstrap) return [];
     const order: Array<'overview' | 'work' | 'academics' | 'operations'> = ['overview', 'work', 'academics', 'operations'];
-    return order.map((group) => ({
+    const groups = order.map((group) => ({
       label: GROUP_LABELS[group],
       items: bootstrap.manifest.navigation
         .filter((item) => item.group === group)
@@ -290,6 +291,11 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
                 : undefined,
         })),
     }));
+    groups.push({
+      label: 'Communication',
+      items: [{ id: 'communication' as FacultyResource, label: 'Communication Desk', icon: 'bell' }],
+    });
+    return groups;
   }, [bootstrap]);
 
   if (!authChecked) {
@@ -377,16 +383,16 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     );
   }
 
-  const currentNav = bootstrap.manifest.navigation.find((item) => item.id === activeNav);
+  const currentNav = activeNav === 'communication' ? undefined : bootstrap.manifest.navigation.find((item) => item.id === activeNav);
 
   return (
     <PortalShell
       portalLabel="Faculty Portal"
       breadcrumbRoot={bootstrap.manifest.personaLabel}
-      breadcrumbCurrent={currentNav?.label ?? 'Overview'}
+      breadcrumbCurrent={activeNav === 'communication' ? 'Communication Desk' : (currentNav?.label ?? 'Overview')}
       navGroups={navGroups}
       activeNavId={activeNav}
-      onSelectNav={(id) => { setActiveNav(id as FacultyResource); setSearchQuery(''); }}
+      onSelectNav={(id) => { setActiveNav(id as FacultyResource | 'communication'); setSearchQuery(''); }}
       footerTitle={bootstrap.manifest.highestRole.replaceAll('_', ' ')}
       footerCaption={`Rank ${bootstrap.manifest.hierarchyRank} · ${bootstrap.manifest.scopeSummary}`}
       searchQuery={searchQuery}
@@ -399,7 +405,9 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
       onSignOut={() => { void handleSignOut(); }}
       toast={toast}
     >
-      {bootstrap.manifest.navigation.length === 0 ? (
+      {activeNav === 'communication' ? (
+        <EmbeddedCommDesk mode="faculty" />
+      ) : bootstrap.manifest.navigation.length === 0 ? (
         <InlineNotice tone="warning" title="No modules assigned">
           The IT Cell Administrator has not enabled any Faculty Portal modules for your role yet.
         </InlineNotice>

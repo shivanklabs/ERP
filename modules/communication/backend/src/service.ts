@@ -156,6 +156,7 @@ function buildVisibilityFilter(
     status?: CommStatus;
     type?: CommThreadType;
     targetCell?: CommTargetCell;
+    channel?: 'STUDENT' | 'STAFF' | 'CELL';
     departmentId?: string;
     search?: string;
   },
@@ -166,6 +167,13 @@ function buildVisibilityFilter(
   if (filters.status) query.status = filters.status;
   if (filters.type) query.type = filters.type;
   if (filters.targetCell) query.targetCell = filters.targetCell;
+  if (filters.channel === 'STUDENT') {
+    query.createdByRole = 'STUDENT';
+  } else if (filters.channel === 'STAFF') {
+    query.createdByRole = { $ne: 'STUDENT' };
+  } else if (filters.channel === 'CELL' && !filters.targetCell) {
+    query.targetCell = { $in: ['EXAM_CELL', 'FINANCE_CELL', 'LIBRARY'] };
+  }
   if (filters.departmentId) {
     const deptOid = new Types.ObjectId(filters.departmentId);
     query.$and = [{ $or: [{ originDepartmentId: deptOid }, { targetDepartmentId: deptOid }] }];
@@ -315,6 +323,7 @@ export async function listThreads(
     status?: CommStatus;
     type?: CommThreadType;
     targetCell?: CommTargetCell;
+    channel?: 'STUDENT' | 'STAFF' | 'CELL';
     departmentId?: string;
     search?: string;
     page: number;

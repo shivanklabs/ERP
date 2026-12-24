@@ -31,6 +31,7 @@ import {
   RevaluationView,
 } from './components/ExamMarksResultViews';
 import './exam.css';
+import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
 
 type ExamSection =
   | 'Dashboard'
@@ -42,6 +43,7 @@ type ExamSection =
   | 'Results'
   | 'Revaluation'
   | 'Notifications'
+  | 'Communication'
   | 'Reports & Analytics';
 
 type NavEntry = {
@@ -209,6 +211,7 @@ export default function ExamPortal({
       items.push({ section: 'Revaluation', icon: 'refresh', group: 'evaluation' });
     }
     items.push({ section: 'Notifications', icon: 'bell', group: 'insights' });
+    items.push({ section: 'Communication', icon: 'users', group: 'insights' });
     if (isExamAdmin || isHod) {
       items.push({ section: 'Reports & Analytics', icon: 'report', group: 'insights' });
     }
@@ -573,6 +576,10 @@ export default function ExamPortal({
       {section === 'Revaluation' && (
         <RevaluationView csrf={csrf} context={context} onToast={showToast} onAuthError={handleAuthError} />
       )}
+      {section === 'Communication' && (
+        <EmbeddedCommDesk mode="cell" cellTarget="EXAM_CELL" title="Exam Cell Communication Desk" />
+      )}
+
       {section === 'Notifications' && (
         <NotificationsView csrf={csrf} context={context} onToast={showToast} onAuthError={handleAuthError} />
       )}

@@ -107,7 +107,7 @@ function isStudentOnly(scope: ActorScope): boolean {
  * Outputs: Array of group summaries with groupType, department metadata, and post permissions.
  * Side Effects: Reads CommGroup and Department collections.
  */
-export async function listGroups(actor: Actor) {
+export async function listGroups(actor: Actor, filters?: { groupType?: CommGroupType }) {
   const ctx = await hydrateActorContext(actor);
   const scope = deriveActorScope(ctx);
   const studentOnly = isStudentOnly(scope);
@@ -115,6 +115,13 @@ export async function listGroups(actor: Actor) {
 
   // Enforce strict backend isolation: students can never see official faculty-only groups.
   if (studentOnly) {
+    if (filters?.groupType === 'FACULTY_OFFICIAL') {
+      return [];
+    }
+    query.groupType = { $ne: 'FACULTY_OFFICIAL' };
+  } else if (filters?.groupType === 'FACULTY_OFFICIAL') {
+    query.groupType = 'FACULTY_OFFICIAL';
+  } else if (filters?.groupType === 'STUDENT_CHAT') {
     query.groupType = { $ne: 'FACULTY_OFFICIAL' };
   }
 

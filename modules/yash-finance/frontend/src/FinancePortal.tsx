@@ -6,6 +6,7 @@ import {
 } from '../../../../shared/components/src';
 import { api, money, download, type Fine, type Ledger, type Row, type Workspace } from './api';
 import './finance.css';
+import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
 
 function Table({ headings, children }: { headings: string[]; children: ReactNode }) {
   return <div className="table-wrap"><table className="data-table"><thead><tr>
@@ -17,7 +18,7 @@ function Field({ label, name, type = 'text', ...props }: React.InputHTMLAttribut
   return <label className="field">{label}<input className="input" type={type} name={name} required {...props} /></label>;
 }
 
-const sections = { ledger: 'Fee ledger', structures: 'Fee structures', fines: 'Library fines', access: 'Staff access' };
+const sections = { ledger: 'Fee ledger', structures: 'Fee structures', fines: 'Library fines', access: 'Staff access', communication: 'Communication' };
 const amountProps = { type: 'number', step: '0.01', min: '0.01', max: '9999999.99' };
 const paise = (v: string) => Math.round(Number(v || 0) * 100);
 
@@ -141,6 +142,7 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
     { id: 'ledger', label: sections.ledger, icon: 'finance' },
     { id: 'structures', label: sections.structures, icon: 'academics' },
     { id: 'fines', label: sections.fines, icon: 'report' },
+    { id: 'communication', label: sections.communication, icon: 'bell' },
   ] }];
   if (workspace.admin) nav.push({ label: 'System', items: [{ id: 'access', label: sections.access, icon: 'users' }] });
   const selected = workspace.structures.find(s => s.code === fee);
@@ -150,8 +152,9 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
     structures: 'Create one code per fee and term. Issued invoices retain their original amounts.',
     fines: 'Enter a student ID to compare pending fines with library records. Reviews do not settle fines.',
     access: 'Grant college-wide Finance access to individual staff accounts.',
+    communication: 'Cell-scoped official email and staff group chat for Finance Cell.',
   };
-  const create = section === 'ledger' ? 'invoices' : section === 'fines' ? undefined : section;
+  const create = section === 'ledger' ? 'invoices' : section === 'fines' || section === 'communication' ? undefined : section;
   const structures = workspace.structures.filter(s => (s.code + ' ' + s.title).toLowerCase().includes(q.toLowerCase()));
   const accounts = staff.filter(s => s.loginId.includes(q.toUpperCase()));
   return <PortalShell portalLabel="Finance" breadcrumbRoot="Finance" breadcrumbCurrent={sections[section]}
@@ -167,6 +170,7 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
         }}>{create === 'access' ? 'Grant access' : create === 'structures' || !workspace.structures.length ? 'New structure' : 'Issue invoice'}</button>} />
       {!modal && warning}
       {notice && <InlineNotice>{notice}</InlineNotice>}
+      {section === 'communication' && <EmbeddedCommDesk mode="cell" cellTarget="FINANCE_CELL" title="Finance Communication Desk" />}
       {section === 'ledger' && <>
         {summary && status !== 'void' && <StatStrip items={[
           { label: 'Net billed', value: money(summary.billed / 100), note: summary.count + ' matching invoices' },
