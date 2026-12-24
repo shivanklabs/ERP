@@ -810,11 +810,33 @@ adminRouter.post('/users/:id/reset-password', requireAnyRole(...adminRoles, 'CLA
     account.passwordHash = await bcrypt.hash(temporaryPassword, 12);
     account.mustChangePassword = !isStudent;
     await account.save();
-    try { await audit(actor, 'PASSWORD_RESET', isStudent ? 'Generated a 6-character permanent password for student.' : 'Generated a 6-character one-time temporary password.', String(account._id), account.loginId); }
-    catch (error) { account.passwordHash = oldHash; account.mustChangePassword = oldMustChangePassword; await account.save(); throw error; }
-    await deleteUserSessions(String(account._id));
+    try {
+      await audit(
+        actor,
+        'PASSWORD_RESET',
+        isStudent
+          ? 'Generated a 6-character permanent password for student. Active session preserved.'
+          : 'Generated a 6-character temporary password (no time expiry until login and change). Active session preserved.',
+        String(account._id),
+        account.loginId,
+      );
+    } catch (error) {
+      account.passwordHash = oldHash;
+      account.mustChangePassword = oldMustChangePassword;
+      await account.save();
+      throw error;
+    }
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ data: { loginId: account.loginId, initialPassword: temporaryPassword } });
+    res.json({
+      data: {
+        loginId: account.loginId,
+        initialPassword: temporaryPassword,
+        sessionPreserved: true,
+        message: isStudent
+          ? 'Password reset. Active login session has been preserved.'
+          : 'Password reset. Active login session has been preserved, and the temporary password remains valid until the user signs in and updates it.',
+      },
+    });
   } catch (error) { next(error); }
 });
 
@@ -1156,8 +1178,8 @@ adminRouter.get('/reports', requireAnyRole(...adminRoles), async (_req, res, nex
           { module: 'Admin & Identity (shivank-admin)', status: 'connected', note: 'Accounts, departments, HODs, delegation, and audit logs live.' },
           { module: 'Parent Portal (shivank-parent)', status: 'connected', note: 'Verified guardian-student links and parent notifications live.' },
           { module: 'Student Operations (dev-student)', status: 'connected', note: 'Scoped StudentProfile, CourseOffering, AttendanceRecord, and GatepassRequest summaries connected.' },
-          { module: 'Finance Portal (yash-finance)', status: 'unavailable', note: 'College-wide fee collection and reconciliation APIs pending Finance module integration.' },
-          { module: 'Examination Portal (nishta-exam)', status: 'unavailable', note: 'College-wide exam schedules and result analytics pending Examination module integration.' },
+          { module: 'Finance Portal (yash-finance)', status: 'connected', note: 'Fee structures, ledgers, receipts, and finance contracts connected.' },
+          { module: 'Examination Portal (nishta-exam)', status: 'connected', note: 'Exams, timetables, admit cards, marks, results, and revaluation connected.' },
         ],
       },
     });

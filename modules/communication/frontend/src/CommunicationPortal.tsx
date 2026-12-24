@@ -69,8 +69,11 @@ async function apiFetch<T>(path: string, csrf: string, init: RequestInit = {}): 
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrf) headers.set('X-CSRF-Token', csrf);
   const res = await fetch(`/api${path}`, { ...init, method, headers, credentials: 'include' });
-  const payload = (await res.json().catch(() => ({}))) as { data?: T; error?: string };
-  if (!res.ok) throw new Error(payload.error || `Request failed (${res.status})`);
+  const payload = (await res.json().catch(() => ({}))) as { data?: T; error?: string; requestId?: string };
+  if (!res.ok) {
+    const baseMsg = payload.error || `Request failed (HTTP ${res.status}).`;
+    throw new Error(payload.requestId ? `${baseMsg} [Ref: ${payload.requestId}]` : baseMsg);
+  }
   return payload.data as T;
 }
 
