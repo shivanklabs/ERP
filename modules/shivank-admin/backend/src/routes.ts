@@ -28,9 +28,11 @@ import { computeAgeHours } from './incidentHelpers.js';
 import {
   adminRequestHasValidCsrf,
   buildDefaultAcademicWindow,
+  buildNameLoginIdSlug,
   canAccessStudentScope,
   canManageTarget as canManageAssignments,
   canPublishAnnouncementScope,
+  shouldUseNameBasedLoginId,
   studentDetailsAllowedForRole,
   studentIdAllowedForRole,
 } from './securityPolicy.js';
@@ -223,10 +225,28 @@ async function mayAssign(actor: Actor, role: UserRole, departmentId?: string, cl
 async function audit(actor: Actor, action: string, summary: string, targetId?: string, targetLabel?: string, metadata: Record<string, unknown> = {}) {
   await AuditLog.create({ action, actorId: actor.id, actorLabel: actor.loginId, targetId, targetLabel, summary, metadata });
 }
-async function uniqueLoginId(role: UserRole) {
+/**
+ * Purpose: Allocate a unique institutional loginId using the person's name for faculty/staff roles (e.g. FAC-RAJESH-KUMAR) with collision numbering and random hex fallback.
+ * Inputs: Target UserRole and optional displayName.
+ * Outputs: Unique uppercase loginId string.
+ * Side Effects: Queries User collection to guarantee uniqueness.
+ */
+async function uniqueLoginId(role: UserRole, displayName?: string) {
   const prefix: Record<UserRole, string> = { IT_CELL_ADMIN: 'IT', PRINCIPAL: 'PRI', DEAN: 'DEA', HOD: 'HOD', EXAM_ADMIN: 'EXA', FACULTY: 'FAC', CLASS_MENTOR: 'MEN', STUDENT: 'STU', PARENT: 'PAR', STAFF: 'STF' };
+  const rolePrefix = prefix[role];
+  if (shouldUseNameBasedLoginId(role)) {
+    const slug = buildNameLoginIdSlug(displayName);
+    if (slug) {
+      const base = `${rolePrefix}-${slug}`;
+      if (!(await User.exists({ loginId: base }))) return base;
+      for (let suffix = 2; suffix <= 999; suffix += 1) {
+        const candidate = `${base}-${suffix}`;
+        if (!(await User.exists({ loginId: candidate }))) return candidate;
+      }
+    }
+  }
   for (let attempt = 0; attempt < 8; attempt++) {
-    const candidate = `${prefix[role]}-${randomBytes(4).toString('hex').toUpperCase()}`;
+    const candidate = `${rolePrefix}-${randomBytes(4).toString('hex').toUpperCase()}`;
     if (!(await User.exists({ loginId: candidate }))) return candidate;
   }
   throw new Error('Could not allocate a unique login ID.');
@@ -415,7 +435,7 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
       }
     }
 
-    const loginId = await uniqueLoginId(input.role);
+    const loginId = await uniqueLoginId(input.role, input.displayName);
     const temporaryPassword = generateSixCharPassword();
     const passwordHash = await bcrypt.hash(temporaryPassword, 12);
     const isStudent = input.role === 'STUDENT';

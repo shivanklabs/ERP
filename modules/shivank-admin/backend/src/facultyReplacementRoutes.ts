@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { actorFrom, deleteUserSessions, requireAnyRole, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { AuditLog } from '../../database/models/AuditLog.js';
+import { buildNameLoginIdSlug } from './securityPolicy.js';
 import { Department } from '../../database/models/Department.js';
 import { FacultyReplacementRequest } from '../../database/models/FacultyReplacementRequest.js';
 import { User, type UserRole } from '../../database/models/User.js';
@@ -97,13 +98,22 @@ function generateSixCharPassword(): string {
 }
 
 /**
- * Purpose: Allocate a unique institutional loginId with the role prefix for a replacement faculty account.
- * Inputs: Target UserRole ('FACULTY' | 'CLASS_MENTOR').
+ * Purpose: Allocate a unique institutional loginId using the replacement faculty member's name (e.g. FAC-ANITA-SHARMA) with collision suffix and random fallback.
+ * Inputs: Target UserRole ('FACULTY' | 'CLASS_MENTOR') and optional displayName.
  * Outputs: Unique uppercase loginId string.
  * Side Effects: Queries User collection to guarantee uniqueness.
  */
-async function allocateLoginId(role: UserRole): Promise<string> {
+async function allocateLoginId(role: UserRole, displayName?: string): Promise<string> {
   const prefix = role === 'CLASS_MENTOR' ? 'MEN' : 'FAC';
+  const slug = buildNameLoginIdSlug(displayName);
+  if (slug) {
+    const base = `${prefix}-${slug}`;
+    if (!(await User.exists({ loginId: base }))) return base;
+    for (let suffix = 2; suffix <= 999; suffix += 1) {
+      const candidate = `${base}-${suffix}`;
+      if (!(await User.exists({ loginId: candidate }))) return candidate;
+    }
+  }
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const candidate = `${prefix}-${randomBytes(4).toString('hex').toUpperCase()}`;
     if (!(await User.exists({ loginId: candidate }))) return candidate;
@@ -289,7 +299,7 @@ facultyReplacementRouter.patch('/:id/decision', requireAnyRole('IT_CELL_ADMIN', 
     }
 
     const rep = requestDoc.replacement;
-    const loginId = await allocateLoginId(rep.role as UserRole);
+    const loginId = await allocateLoginId(rep.role as UserRole, rep.displayName);
     const initialPassword = generateSixCharPassword();
     const passwordHash = await bcrypt.hash(initialPassword, 12);
 

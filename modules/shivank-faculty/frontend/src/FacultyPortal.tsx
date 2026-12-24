@@ -318,7 +318,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
               required
               value={loginId}
               onChange={(e) => setLoginId(e.target.value)}
-              placeholder="e.g. FAC-1A2B3C4D"
+              placeholder="e.g. FAC-RAJESH-KUMAR"
               autoComplete="username"
             />
           </div>
