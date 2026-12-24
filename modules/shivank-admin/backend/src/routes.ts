@@ -28,9 +28,11 @@ import { computeAgeHours } from './incidentHelpers.js';
 import {
   adminRequestHasValidCsrf,
   buildDefaultAcademicWindow,
+  buildNameLoginIdSlug,
   canAccessStudentScope,
   canManageTarget as canManageAssignments,
   canPublishAnnouncementScope,
+  shouldUseNameBasedLoginId,
   studentDetailsAllowedForRole,
   studentIdAllowedForRole,
 } from './securityPolicy.js';
@@ -223,10 +225,28 @@ async function mayAssign(actor: Actor, role: UserRole, departmentId?: string, cl
 async function audit(actor: Actor, action: string, summary: string, targetId?: string, targetLabel?: string, metadata: Record<string, unknown> = {}) {
   await AuditLog.create({ action, actorId: actor.id, actorLabel: actor.loginId, targetId, targetLabel, summary, metadata });
 }
-async function uniqueLoginId(role: UserRole) {
+/**
+ * Purpose: Allocate a unique institutional loginId using the person's name for faculty/staff roles (e.g. FAC-RAJESH-KUMAR) with collision numbering and random hex fallback.
+ * Inputs: Target UserRole and optional displayName.
+ * Outputs: Unique uppercase loginId string.
+ * Side Effects: Queries User collection to guarantee uniqueness.
+ */
+async function uniqueLoginId(role: UserRole, displayName?: string) {
   const prefix: Record<UserRole, string> = { IT_CELL_ADMIN: 'IT', PRINCIPAL: 'PRI', DEAN: 'DEA', HOD: 'HOD', EXAM_ADMIN: 'EXA', FACULTY: 'FAC', CLASS_MENTOR: 'MEN', STUDENT: 'STU', PARENT: 'PAR', STAFF: 'STF' };
+  const rolePrefix = prefix[role];
+  if (shouldUseNameBasedLoginId(role)) {
+    const slug = buildNameLoginIdSlug(displayName);
+    if (slug) {
+      const base = `${rolePrefix}-${slug}`;
+      if (!(await User.exists({ loginId: base }))) return base;
+      for (let suffix = 2; suffix <= 999; suffix += 1) {
+        const candidate = `${base}-${suffix}`;
+        if (!(await User.exists({ loginId: candidate }))) return candidate;
+      }
+    }
+  }
   for (let attempt = 0; attempt < 8; attempt++) {
-    const candidate = `${prefix[role]}-${randomBytes(4).toString('hex').toUpperCase()}`;
+    const candidate = `${rolePrefix}-${randomBytes(4).toString('hex').toUpperCase()}`;
     if (!(await User.exists({ loginId: candidate }))) return candidate;
   }
   throw new Error('Could not allocate a unique login ID.');
@@ -415,7 +435,7 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
       }
     }
 
-    const loginId = await uniqueLoginId(input.role);
+    const loginId = await uniqueLoginId(input.role, input.displayName);
     const temporaryPassword = generateSixCharPassword();
     const passwordHash = await bcrypt.hash(temporaryPassword, 12);
     const isStudent = input.role === 'STUDENT';
@@ -810,11 +830,33 @@ adminRouter.post('/users/:id/reset-password', requireAnyRole(...adminRoles, 'CLA
     account.passwordHash = await bcrypt.hash(temporaryPassword, 12);
     account.mustChangePassword = !isStudent;
     await account.save();
-    try { await audit(actor, 'PASSWORD_RESET', isStudent ? 'Generated a 6-character permanent password for student.' : 'Generated a 6-character one-time temporary password.', String(account._id), account.loginId); }
-    catch (error) { account.passwordHash = oldHash; account.mustChangePassword = oldMustChangePassword; await account.save(); throw error; }
-    await deleteUserSessions(String(account._id));
+    try {
+      await audit(
+        actor,
+        'PASSWORD_RESET',
+        isStudent
+          ? 'Generated a 6-character permanent password for student. Active session preserved.'
+          : 'Generated a 6-character temporary password (no time expiry until login and change). Active session preserved.',
+        String(account._id),
+        account.loginId,
+      );
+    } catch (error) {
+      account.passwordHash = oldHash;
+      account.mustChangePassword = oldMustChangePassword;
+      await account.save();
+      throw error;
+    }
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ data: { loginId: account.loginId, initialPassword: temporaryPassword } });
+    res.json({
+      data: {
+        loginId: account.loginId,
+        initialPassword: temporaryPassword,
+        sessionPreserved: true,
+        message: isStudent
+          ? 'Password reset. Active login session has been preserved.'
+          : 'Password reset. Active login session has been preserved, and the temporary password remains valid until the user signs in and updates it.',
+      },
+    });
   } catch (error) { next(error); }
 });
 
@@ -1156,8 +1198,8 @@ adminRouter.get('/reports', requireAnyRole(...adminRoles), async (_req, res, nex
           { module: 'Admin & Identity (shivank-admin)', status: 'connected', note: 'Accounts, departments, HODs, delegation, and audit logs live.' },
           { module: 'Parent Portal (shivank-parent)', status: 'connected', note: 'Verified guardian-student links and parent notifications live.' },
           { module: 'Student Operations (dev-student)', status: 'connected', note: 'Scoped StudentProfile, CourseOffering, AttendanceRecord, and GatepassRequest summaries connected.' },
-          { module: 'Finance Portal (yash-finance)', status: 'unavailable', note: 'College-wide fee collection and reconciliation APIs pending Finance module integration.' },
-          { module: 'Examination Portal (nishta-exam)', status: 'unavailable', note: 'College-wide exam schedules and result analytics pending Examination module integration.' },
+          { module: 'Finance Portal (yash-finance)', status: 'connected', note: 'Fee structures, ledgers, receipts, and finance contracts connected.' },
+          { module: 'Examination Portal (nishta-exam)', status: 'connected', note: 'Exams, timetables, admit cards, marks, results, and revaluation connected.' },
         ],
       },
     });

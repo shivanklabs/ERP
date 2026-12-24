@@ -10,6 +10,7 @@ import {
   SectionBlock,
   StatStrip,
   StatusBadge,
+  SwissAuthCard,
   type NavGroupSpec,
   type PortalSwitchOption,
   type SearchSuggestionItem,
@@ -71,8 +72,11 @@ async function apiFetch<T>(path: string, csrf: string, init: RequestInit = {}): 
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrf) headers.set('X-CSRF-Token', csrf);
   const res = await fetch(`/api${path}`, { ...init, method, headers, credentials: 'include' });
-  const payload = (await res.json().catch(() => ({}))) as { data?: T; error?: string };
-  if (!res.ok) throw new Error(payload.error || `Request failed (${res.status})`);
+  const payload = (await res.json().catch(() => ({}))) as { data?: T; error?: string; requestId?: string };
+  if (!res.ok) {
+    const baseMsg = payload.error || `Request failed (HTTP ${res.status}).`;
+    throw new Error(payload.requestId ? `${baseMsg} [Ref: ${payload.requestId}]` : baseMsg);
+  }
   return payload.data as T;
 }
 
@@ -602,6 +606,28 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
   }, [facultyGroupsCount, isStudentMode, pendingNoticesCount, studentGroupsCount, summary.open]);
 
   const liveStatusLabel = wsState === 'live' ? 'Live WS' : wsState === 'connecting' ? 'Connecting' : 'Offline';
+
+  if (loading) {
+    return (
+      <SwissAuthCard portalLabel="Official Communication">
+        <p>Checking your secure session…</p>
+      </SwissAuthCard>
+    );
+  }
+
+  if (!meta) {
+    return (
+      <SwissAuthCard portalLabel="Official Communication">
+        <h1>Sign in required</h1>
+        <p>{error || 'Sign in with your college ERP account to open the Official Communication Desk.'}</p>
+        <div style={{ marginTop: 16 }}>
+          <a href="/erp" className="btn btn-primary" style={{ display: 'inline-block', textAlign: 'center', width: '100%' }}>
+            Go to ERP Sign In
+          </a>
+        </div>
+      </SwissAuthCard>
+    );
+  }
 
   return (
     <PortalShell

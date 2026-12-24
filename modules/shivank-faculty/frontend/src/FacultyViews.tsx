@@ -786,7 +786,7 @@ export function FacultyDirectoryView({
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <strong>{m.displayName}</strong>
-                  <StatusBadge tone="neutral">{m.role.replaceAll('_', ' ')}</StatusBadge>
+                  <StatusBadge status={m.role.replaceAll('_', ' ')} tone="neutral" />
                 </div>
                 <div className="muted tabular-nums" style={{ fontSize: 12 }}>{m.loginId} · Rank {m.rank}</div>
                 <div className="muted" style={{ fontSize: 12 }}>{m.departmentCode || 'College-wide'}</div>

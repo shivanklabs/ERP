@@ -97,13 +97,25 @@ function isParentOnly(actor: PortalActor): boolean {
 /**
  * Purpose: Determine whether an authenticated actor should route automatically to the Examination Cell Portal.
  * Inputs: Hydrated PortalActor from /api/auth/me.
- * Outputs: Boolean true when user holds EXAM_ADMIN or FACULTY without administrative, mentor, student, or parent roles.
+ * Outputs: Boolean true when user holds EXAM_ADMIN without administrative, mentor, student, or parent roles.
  * Side Effects: None.
  */
 function isExamOnly(actor: PortalActor): boolean {
   const roles = actor.assignments.map((entry) => entry.role);
   const hasAdminOrMentor = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(role));
-  return !hasAdminOrMentor && !roles.includes('STUDENT') && !roles.includes('PARENT') && roles.some((role) => ['EXAM_ADMIN', 'FACULTY'].includes(role));
+  return !hasAdminOrMentor && !roles.includes('STUDENT') && !roles.includes('PARENT') && roles.includes('EXAM_ADMIN');
+}
+
+/**
+ * Purpose: Determine whether an authenticated actor should route automatically to the Faculty Portal.
+ * Inputs: Hydrated PortalActor from /api/auth/me.
+ * Outputs: Boolean true when user holds FACULTY without administrative, mentor, student, parent, or EXAM_ADMIN roles.
+ * Side Effects: None.
+ */
+function isFacultyOnly(actor: PortalActor): boolean {
+  const roles = actor.assignments.map((entry) => entry.role);
+  const hasAdminOrMentor = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(role));
+  return !hasAdminOrMentor && !roles.includes('STUDENT') && !roles.includes('PARENT') && !roles.includes('EXAM_ADMIN') && roles.includes('FACULTY');
 }
 
 /**
@@ -131,8 +143,11 @@ async function fetchJson<T>(path: string, csrf: string, init: RequestInit = {}):
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrf) headers.set('X-CSRF-Token', csrf);
   const res = await fetch(`/api${path}`, { ...init, method, headers, credentials: 'include' });
-  const body = (await res.json().catch(() => ({}))) as { data?: T; error?: string; message?: string };
-  if (!res.ok) throw new Error(body.error || body.message || `Request failed (${res.status})`);
+  const body = (await res.json().catch(() => ({}))) as { data?: T; error?: string; message?: string; requestId?: string };
+  if (!res.ok) {
+    const baseMsg = body.error || body.message || `Request failed (HTTP ${res.status}).`;
+    throw new Error(body.requestId ? `${baseMsg} [Ref: ${body.requestId}]` : baseMsg);
+  }
   return body.data as T;
 }
 
@@ -171,6 +186,10 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
       }
       if (isExamOnly(actor) && !actor.mustChangePassword) {
         onRoute('/exam');
+        return;
+      }
+      if (isFacultyOnly(actor) && !actor.mustChangePassword) {
+        onRoute('/faculty');
         return;
       }
       if (isLibraryOnly(actor) && !actor.mustChangePassword) {

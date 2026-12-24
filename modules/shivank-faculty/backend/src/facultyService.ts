@@ -491,7 +491,14 @@ export async function listAssignableTargets(
       return check.allowed;
     })
     .map((candidate) => {
-      const role = resolveHighestFacultyRole(candidate.assignments.map((a) => ({ role: a.role, departmentId: a.departmentId ? String(a.departmentId) : undefined, classId: a.classId ?? undefined, permissions: a.permissions }))) ?? 'STAFF';
+      const role = resolveHighestFacultyRole(
+        candidate.assignments.map((a) => ({
+          role: a.role,
+          departmentId: a.departmentId ? String(a.departmentId) : undefined,
+          classId: a.classId ?? undefined,
+          permissions: a.permissions,
+        })),
+      ) ?? 'STAFF';
       const primaryDept = candidate.assignments.find((a) => a.departmentId)?.departmentId;
       const dept = primaryDept ? deptMap.get(String(primaryDept)) : undefined;
       return {
@@ -551,7 +558,14 @@ export async function createFacultyTask(
     throw new FacultyServiceError(403, check.reason ?? 'You are not allowed to assign work to this user.');
   }
 
-  const assigneeRole = resolveHighestFacultyRole(assignee.assignments.map((a) => ({ role: a.role, departmentId: a.departmentId ? String(a.departmentId) : undefined, classId: a.classId ?? undefined, permissions: a.permissions })));
+  const assigneeRole = resolveHighestFacultyRole(
+    assignee.assignments.map((a) => ({
+      role: a.role,
+      departmentId: a.departmentId ? String(a.departmentId) : undefined,
+      classId: a.classId ?? undefined,
+      permissions: a.permissions,
+    })),
+  );
   if (!assigneeRole) {
     throw new FacultyServiceError(400, 'Recipient does not have a valid Faculty Portal role.');
   }
@@ -756,7 +770,14 @@ export async function listFacultyDirectory(actor: Actor, manifest: WorkspaceMani
   const deptMap = new Map(departments.map((d) => [String(d._id), d]));
 
   return users.map((u) => {
-    const role = resolveHighestFacultyRole(u.assignments.map((a) => ({ role: a.role, departmentId: a.departmentId ? String(a.departmentId) : undefined, classId: a.classId ?? undefined, permissions: a.permissions }))) ?? 'STAFF';
+    const role = resolveHighestFacultyRole(
+      u.assignments.map((a) => ({
+        role: a.role,
+        departmentId: a.departmentId ? String(a.departmentId) : undefined,
+        classId: a.classId ?? undefined,
+        permissions: a.permissions,
+      })),
+    ) ?? 'STAFF';
     const primaryDept = u.assignments.find((a) => a.departmentId)?.departmentId;
     const dept = primaryDept ? deptMap.get(String(primaryDept)) : undefined;
     return {

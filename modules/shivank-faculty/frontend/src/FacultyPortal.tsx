@@ -14,7 +14,18 @@ import type { FacultyResource, WorkspaceManifest } from '../../shared/contracts'
 import { FacultyAssignmentsDesk, FacultyAttendanceDesk, FacultyMarksDesk } from './FacultyAcademicDesks';
 import { FacultyDashboardView, FacultyDirectoryView, FacultyScopedResourceView, FacultyTasksView } from './FacultyViews';
 
-type ApiEnvelope<T> = { data: T; error?: string; message?: string };
+type ApiEnvelope<T> = { data: T; error?: string; message?: string; requestId?: string };
+
+/**
+ * Purpose: Format API error responses with exact server message and traceable requestId when present.
+ * Inputs: Parsed error body and HTTP status code.
+ * Outputs: Human-readable error string without exposing stack traces.
+ * Side Effects: None.
+ */
+function formatApiError(body: { error?: string; message?: string; requestId?: string }, status: number): string {
+  const message = body.error || body.message || `Request failed (HTTP ${status}).`;
+  return body.requestId ? `${message} [Ref: ${body.requestId}]` : message;
+}
 
 type BootstrapData = {
   user: {
@@ -62,6 +73,9 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
   const [csrf, setCsrf] = useState('');
   const [authChecked, setAuthChecked] = useState(false);
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
@@ -115,25 +129,45 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrf) headers.set('X-CSRF-Token', csrf);
     const res = await fetch(`/api${path}`, { ...init, method, headers, credentials: 'include' });
     const body = (await res.json().catch(() => ({}))) as ApiEnvelope<T>;
-    if (!res.ok) throw new Error(body.error || body.message || `Request failed (${res.status})`);
+    if (!res.ok) throw new Error(formatApiError(body, res.status));
     return body.data;
   }, [csrf]);
 
+  /**
+   * Purpose: Fetch CSRF token, verify active session, detect temporary-password state, and load Faculty Portal bootstrap context.
+   * Inputs: None.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls GET /api/auth/csrf, /api/auth/me, and /api/faculty/bootstrap; updates csrf, bootstrap, mustChangePassword, authError, and authChecked state.
+   */
   const loadBootstrap = useCallback(async () => {
     try {
+      const csrfRes = await fetch('/api/auth/csrf', { credentials: 'include' });
+      const csrfBody = (await csrfRes.json().catch(() => ({}))) as ApiEnvelope<{ token?: string }>;
+      if (csrfRes.ok && csrfBody.data?.token) {
+        setCsrf(csrfBody.data.token);
+      }
+
       const meRes = await fetch('/api/auth/me', { credentials: 'include' });
       if (!meRes.ok) {
         setBootstrap(null);
+        setMustChangePassword(false);
         setAuthChecked(true);
         return;
       }
-      const meBody = (await meRes.json()) as ApiEnvelope<{ csrfToken?: string }>;
-      if (meBody.data?.csrfToken) setCsrf(meBody.data.csrfToken);
+      const meBody = (await meRes.json().catch(() => ({}))) as ApiEnvelope<{ mustChangePassword?: boolean }>;
+      if (meBody.data?.mustChangePassword) {
+        setMustChangePassword(true);
+        setBootstrap(null);
+        setAuthError('');
+        setAuthChecked(true);
+        return;
+      }
+      setMustChangePassword(false);
 
       const bootRes = await fetch('/api/faculty/bootstrap', { credentials: 'include' });
       const bootBody = (await bootRes.json().catch(() => ({}))) as ApiEnvelope<BootstrapData>;
       if (!bootRes.ok) {
-        setAuthError(bootBody.error || 'This account does not have access to the Faculty Portal.');
+        setAuthError(formatApiError(bootBody, bootRes.status));
         setBootstrap(null);
       } else {
         setAuthError('');
@@ -141,8 +175,8 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
         const firstAllowed = bootBody.data.manifest.navigation[0]?.id ?? 'dashboard';
         setActiveNav((prev) => (bootBody.data.manifest.navigation.some((n) => n.id === prev) ? prev : firstAllowed));
       }
-    } catch {
-      setAuthError('Unable to reach the Faculty Portal API.');
+    } catch (cause) {
+      setAuthError(cause instanceof Error ? `Unable to reach the Faculty Portal API: ${cause.message}` : 'Unable to reach the Faculty Portal API.');
     } finally {
       setAuthChecked(true);
     }
@@ -150,27 +184,79 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
 
   useEffect(() => { void loadBootstrap(); }, [loadBootstrap]);
 
+  /**
+   * Purpose: Authenticate faculty credentials with a fresh CSRF token and reload workspace bootstrap.
+   * Inputs: React FormEvent.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls GET /api/auth/csrf, POST /api/auth/login with X-CSRF-Token, and refreshes session state.
+   */
   async function handleSignIn(event: FormEvent) {
     event.preventDefault();
     setAuthError('');
     try {
+      const csrfRes = await fetch('/api/auth/csrf', { credentials: 'include' });
+      const csrfBody = (await csrfRes.json().catch(() => ({}))) as ApiEnvelope<{ token?: string }>;
+      const activeCsrf = csrfRes.ok && csrfBody.data?.token ? csrfBody.data.token : csrf;
+      if (activeCsrf) setCsrf(activeCsrf);
+
       const res = await fetch('/api/auth/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(activeCsrf ? { 'X-CSRF-Token': activeCsrf } : {}),
+        },
         credentials: 'include',
         body: JSON.stringify({ loginId, password }),
       });
-      const body = (await res.json().catch(() => ({}))) as ApiEnvelope<{ csrfToken?: string }>;
+      const body = (await res.json().catch(() => ({}))) as ApiEnvelope<{ signedIn?: boolean }>;
       if (!res.ok) {
-        setAuthError(body.error || 'Invalid credentials.');
+        setAuthError(formatApiError(body, res.status));
         return;
       }
-      if (body.data?.csrfToken) setCsrf(body.data.csrfToken);
       setPassword('');
-      window.dispatchEvent(new Event('campusos:auth-changed'));
       await loadBootstrap();
-    } catch {
-      setAuthError('Could not sign in. Please try again.');
+      window.dispatchEvent(new Event('campusos:auth-changed'));
+    } catch (cause) {
+      setAuthError(cause instanceof Error ? `Could not sign in: ${cause.message}` : 'Could not sign in. Please try again.');
+    }
+  }
+
+  /**
+   * Purpose: Submit a temporary-password update for newly created or admin-reset Faculty Portal users.
+   * Inputs: React FormEvent.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls POST /api/auth/change-password with fresh CSRF token and reloads Faculty Portal bootstrap.
+   */
+  async function handleChangePassword(event: FormEvent) {
+    event.preventDefault();
+    setAuthError('');
+    try {
+      const csrfRes = await fetch('/api/auth/csrf', { credentials: 'include' });
+      const csrfBody = (await csrfRes.json().catch(() => ({}))) as ApiEnvelope<{ token?: string }>;
+      const activeCsrf = csrfRes.ok && csrfBody.data?.token ? csrfBody.data.token : csrf;
+      if (activeCsrf) setCsrf(activeCsrf);
+
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(activeCsrf ? { 'X-CSRF-Token': activeCsrf } : {}),
+        },
+        credentials: 'include',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const body = (await res.json().catch(() => ({}))) as ApiEnvelope<{ changed?: boolean }>;
+      if (!res.ok) {
+        setAuthError(formatApiError(body, res.status));
+        return;
+      }
+      setCurrentPassword('');
+      setNewPassword('');
+      setMustChangePassword(false);
+      await loadBootstrap();
+      window.dispatchEvent(new Event('campusos:auth-changed'));
+    } catch (cause) {
+      setAuthError(cause instanceof Error ? `Could not update password: ${cause.message}` : 'Could not update password. Please try again.');
     }
   }
 
@@ -214,22 +300,78 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     );
   }
 
+  if (mustChangePassword) {
+    return (
+      <SwissAuthCard portalLabel="Faculty Portal">
+        <h1>Update temporary password</h1>
+        <p>Your account requires a password update before opening the Faculty Portal.</p>
+        <form className="login-form" onSubmit={(e) => { void handleChangePassword(e); }}>
+          <div className="field">
+            <label htmlFor="faculty-current-password">Temporary / Current Password</label>
+            <input
+              id="faculty-current-password"
+              className="input"
+              required
+              type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              autoComplete="current-password"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="faculty-new-password">New Password (min 6 characters)</label>
+            <input
+              id="faculty-new-password"
+              className="input"
+              required
+              type="password"
+              minLength={6}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              autoComplete="new-password"
+            />
+          </div>
+          {authError && <div className="login-error" role="alert">{authError}</div>}
+          <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>Update password</button>
+          <button type="button" className="btn btn-sm" onClick={() => { void handleSignOut(); }}>Sign out</button>
+        </form>
+      </SwissAuthCard>
+    );
+  }
+
   if (!bootstrap) {
     return (
       <SwissAuthCard portalLabel="Faculty Portal">
         <h1>Sign in to Faculty Workspace</h1>
         <p>Teachers, HODs, Deans, Class Mentors, and Academic Staff</p>
         <form className="login-form" onSubmit={(e) => { void handleSignIn(e); }}>
-          <label className="field">
-            <span>Login ID</span>
-            <input required value={loginId} onChange={(e) => setLoginId(e.target.value)} placeholder="e.g. FAC-1A2B3C4D" autoComplete="username" />
-          </label>
-          <label className="field">
-            <span>Password</span>
-            <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter password" autoComplete="current-password" />
-          </label>
+          <div className="field">
+            <label htmlFor="faculty-loginId">Login ID</label>
+            <input
+              id="faculty-loginId"
+              className="input"
+              required
+              value={loginId}
+              onChange={(e) => setLoginId(e.target.value)}
+              placeholder="e.g. FAC-RAJESH-KUMAR"
+              autoComplete="username"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="faculty-password">Password</label>
+            <input
+              id="faculty-password"
+              className="input"
+              required
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter password"
+              autoComplete="current-password"
+            />
+          </div>
           {authError && <div className="login-error" role="alert">{authError}</div>}
-          <button type="submit" className="btn primary" style={{ width: '100%' }}>Sign in</button>
+          <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>Sign in</button>
         </form>
       </SwissAuthCard>
     );
