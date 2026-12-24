@@ -496,6 +496,7 @@ export async function listAssignableTargets(
           role: a.role,
           departmentId: a.departmentId ? String(a.departmentId) : undefined,
           classId: a.classId ?? undefined,
+          permissions: a.permissions,
         })),
       ) ?? 'STAFF';
       const primaryDept = candidate.assignments.find((a) => a.departmentId)?.departmentId;
@@ -562,6 +563,7 @@ export async function createFacultyTask(
       role: a.role,
       departmentId: a.departmentId ? String(a.departmentId) : undefined,
       classId: a.classId ?? undefined,
+      permissions: a.permissions,
     })),
   );
   if (!assigneeRole) {
@@ -773,6 +775,7 @@ export async function listFacultyDirectory(actor: Actor, manifest: WorkspaceMani
         role: a.role,
         departmentId: a.departmentId ? String(a.departmentId) : undefined,
         classId: a.classId ?? undefined,
+        permissions: a.permissions,
       })),
     ) ?? 'STAFF';
     const primaryDept = u.assignments.find((a) => a.departmentId)?.departmentId;

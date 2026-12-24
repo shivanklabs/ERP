@@ -25,7 +25,7 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   font-weight: 400;
-  font-size: 14px;
+  font-size: 15.5px;
   line-height: 1.5;
 }
 
@@ -163,7 +163,7 @@ a {
   padding: 8px 10px;
   border-radius: var(--radius-xs);
   text-align: left;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
 }
 
@@ -265,7 +265,7 @@ a {
 }
 
 .crumb {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -473,7 +473,7 @@ a {
   height: 36px;
   padding: 0 14px;
   color: var(--ink-primary);
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -964,7 +964,7 @@ a {
 }
 
 .data-table th {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--ink-muted);
   font-weight: 700;
   text-transform: uppercase;
@@ -975,7 +975,7 @@ a {
 }
 
 .data-table td {
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--ink-secondary);
   padding: 12px 14px;
   border-bottom: 1px solid var(--border-grid);
@@ -1016,7 +1016,7 @@ a {
 }
 
 .secondary-text {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-muted);
   margin-top: 2px;
 }
@@ -1198,7 +1198,7 @@ a {
   background: var(--bg-surface);
   outline: 0;
   color: var(--ink-primary);
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 .input:focus {

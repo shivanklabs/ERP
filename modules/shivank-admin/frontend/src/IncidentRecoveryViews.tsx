@@ -192,7 +192,7 @@ export function ErrorLogsView({
       <SectionBlock
         title="Captured API incidents"
         caption="No request bodies, tokens, passwords, or raw stack traces are stored"
-        actions={
+        action={
           <div style={{ display: 'flex', gap: 8 }}>
             <select className="input" aria-label="Filter by module" value={moduleFilter} onChange={(e) => setModuleFilter(e.target.value)}>
               <option value="all">All modules</option>
@@ -525,21 +525,6 @@ export function RecoveryVaultView({
         <DialogModal
           title={`Restore ${selected.entityType}: ${selected.label}`}
           onClose={() => setSelected(null)}
-          actions={
-            <>
-              <button type="button" className="btn" onClick={() => setSelected(null)} disabled={restoring}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={restoring || reason.trim().length < 4}
-                onClick={() => void confirmRestore()}
-              >
-                {restoring ? 'Restoring…' : 'Confirm restore'}
-              </button>
-            </>
-          }
         >
           <p style={{ marginBottom: 12 }}>
             Restoring <strong>{selected.name}</strong> will reactivate the record and write an entry to the audit ledger.
@@ -553,6 +538,19 @@ export function RecoveryVaultView({
               onChange={(event) => setReason(event.target.value)}
             />
           </FormField>
+          <div className="modal-actions">
+            <button type="button" className="btn" onClick={() => setSelected(null)} disabled={restoring}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={restoring || reason.trim().length < 4}
+              onClick={() => void confirmRestore()}
+            >
+              {restoring ? 'Restoring…' : 'Confirm restore'}
+            </button>
+          </div>
         </DialogModal>
       )}
     </>

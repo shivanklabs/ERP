@@ -209,7 +209,7 @@ export function StatusBadge({
   tone?: 'success' | 'warning' | 'danger' | 'neutral' | 'ok' | 'warn' | 'bad' | 'info';
   children?: ReactNode;
 }) {
-  const rawLabel = status ?? (typeof children === 'string' ? children : '');
+  const rawLabel = status ?? (typeof children === 'string' || typeof children === 'number' ? String(children) : '');
   const normalized = rawLabel.toLowerCase();
   const mappedTone =
     tone === 'ok'
@@ -351,20 +351,6 @@ export function EmptyState({
 }
 
 /**
- * Purpose: Render a consistent Swiss typographic loading placeholder for async portal views.
- * Inputs: optional label/message string.
- * Outputs: LoadingState div element with polite status semantics.
- * Side Effects: None.
- */
-export function LoadingState({ label, message }: { label?: string; message?: string }) {
-  return (
-    <div className="empty-state" role="status" aria-live="polite">
-      <div className="empty-detail">{label ?? message ?? 'Loading…'}</div>
-    </div>
-  );
-}
-
-/**
  * Purpose: Render a centered Swiss authentication/status card over a rotating campus spotlight background.
  * Inputs: portalLabel string, optional mark character, and children card body.
  * Outputs: SwissAuthCard JSX wrapper with auto-refreshing campus backdrop and minimal slide indicator.
@@ -441,6 +427,20 @@ export function SwissAuthCard({
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Purpose: Render a standardized Swiss Academic loading placeholder state.
+ * Inputs: Optional message string.
+ * Outputs: Accessible status container with loading message.
+ * Side Effects: None.
+ */
+export function LoadingState({ message = 'Loading…' }: { message?: string }) {
+  return (
+    <div className="empty-state" role="status" aria-live="polite">
+      <div className="empty-state-title">{message}</div>
     </div>
   );
 }
