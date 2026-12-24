@@ -118,3 +118,48 @@ export function canPublishAnnouncementScope(
   );
 }
 
+const NAME_BASED_LOGIN_ROLES = new Set([
+  'IT_CELL_ADMIN',
+  'PRINCIPAL',
+  'DEAN',
+  'HOD',
+  'EXAM_ADMIN',
+  'FACULTY',
+  'CLASS_MENTOR',
+  'STAFF',
+]);
+
+const HONORIFIC_PREFIXES = new Set(['DR', 'PROF', 'MR', 'MRS', 'MS', 'ER', 'SHRI', 'SMT', 'KM']);
+
+/**
+ * Purpose: Convert a faculty/staff display name into a clean uppercase hyphenated login ID slug without honorifics.
+ * Inputs: Raw displayName string and optional maxLength (default 26).
+ * Outputs: Normalized uppercase slug (e.g. "RAJESH-KUMAR") or empty string if no alphanumeric tokens remain.
+ * Side Effects: None.
+ */
+export function buildNameLoginIdSlug(displayName: string | undefined, maxLength = 26): string {
+  if (!displayName) return '';
+  const tokens = displayName
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  while (tokens.length > 1 && HONORIFIC_PREFIXES.has(tokens[0])) {
+    tokens.shift();
+  }
+  const joined = tokens.join('-');
+  if (!joined) return '';
+  return joined.slice(0, maxLength).replace(/-+$/, '');
+}
+
+/**
+ * Purpose: Determine whether a role should use name-based readable login IDs instead of random hex suffixes.
+ * Inputs: User role string.
+ * Outputs: Boolean true for faculty, academic leadership, and staff roles.
+ * Side Effects: None.
+ */
+export function shouldUseNameBasedLoginId(role: string): boolean {
+  return NAME_BASED_LOGIN_ROLES.has(role);
+}
+
