@@ -279,6 +279,7 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Route not found.' 
 
 const webDistDir = isProduction || process.env.SERVE_WEB === 'true' ? resolveWebDistDir() : null;
 if (webDistDir) {
+  app.use('/assets', express.static(path.join(webDistDir, 'assets'), { index: false, maxAge: '1y', immutable: true }));
   app.use(express.static(webDistDir, { index: false, maxAge: '1h' }));
   app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');

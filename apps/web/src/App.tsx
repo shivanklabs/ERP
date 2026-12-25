@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react';
-import FinancePortal from '../../../modules/yash-finance/frontend/src/FinancePortal';
-import AdminPortal from '../../../modules/shivank-admin/frontend/src/AdminPortal';
-import FacultyPortal from '../../../modules/shivank-faculty/frontend/src/FacultyPortal';
-import StudentPortal from '../../../modules/dev-student/frontend/src/StudentPortal';
-import LibraryPortal from '../../../modules/saurabh-library/frontend/src/LibraryPortal';
-import ParentPortal from '../../../modules/shivank-parent/frontend/src/ParentPortal';
-import ExamPortal from '../../../modules/nishta-exam/frontend/src/ExamPortal';
-import CommunicationPortal from '../../../modules/communication/frontend/src/CommunicationPortal';
-import type { PortalSwitchOption } from '../../../shared/components/src';
+import { Suspense, lazy, useEffect, useState } from 'react';
+import { LoadingState, type PortalSwitchOption } from '../../../shared/components/src';
+
+const FinancePortal = lazy(() => import('../../../modules/yash-finance/frontend/src/FinancePortal'));
+const AdminPortal = lazy(() => import('../../../modules/shivank-admin/frontend/src/AdminPortal'));
+const FacultyPortal = lazy(() => import('../../../modules/shivank-faculty/frontend/src/FacultyPortal'));
+const StudentPortal = lazy(() => import('../../../modules/dev-student/frontend/src/StudentPortal'));
+const LibraryPortal = lazy(() => import('../../../modules/saurabh-library/frontend/src/LibraryPortal'));
+const ParentPortal = lazy(() => import('../../../modules/shivank-parent/frontend/src/ParentPortal'));
+const ExamPortal = lazy(() => import('../../../modules/nishta-exam/frontend/src/ExamPortal'));
+const CommunicationPortal = lazy(() => import('../../../modules/communication/frontend/src/CommunicationPortal'));
 
 type PortalMode = 'admin' | 'faculty' | 'student' | 'library' | 'parent' | 'exam' | 'finance' | 'comm';
 const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR']);
@@ -136,28 +137,28 @@ export default function App() {
   }
   const switcherProp = portalSwitcher.length > 1 ? portalSwitcher : undefined;
 
-  if (portal === 'comm') return <CommunicationPortal portalSwitcher={switcherProp} />;
-  if (portal === 'finance') return <FinancePortal portalSwitcher={switcherProp} />;
+  const content =
+    portal === 'comm' ? (
+      <CommunicationPortal portalSwitcher={switcherProp} />
+    ) : portal === 'finance' ? (
+      <FinancePortal portalSwitcher={switcherProp} />
+    ) : portal === 'faculty' ? (
+      <FacultyPortal portalSwitcher={switcherProp} />
+    ) : portal === 'student' ? (
+      <StudentPortal portalSwitcher={switcherProp} />
+    ) : portal === 'library' ? (
+      <LibraryPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />
+    ) : portal === 'parent' ? (
+      <ParentPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />
+    ) : portal === 'exam' ? (
+      <ExamPortal onSwitchPortal={switchPortal} portalSwitcher={switcherProp} />
+    ) : (
+      <AdminPortal portalSwitcher={switcherProp} />
+    );
 
-  if (portal === 'faculty') {
-    return <FacultyPortal portalSwitcher={switcherProp} />;
-  }
-
-  if (portal === 'student') {
-    return <StudentPortal portalSwitcher={switcherProp} />;
-  }
-
-  if (portal === 'library') {
-    return <LibraryPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />;
-  }
-
-  if (portal === 'parent') {
-    return <ParentPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />;
-  }
-
-  if (portal === 'exam') {
-    return <ExamPortal onSwitchPortal={switchPortal} portalSwitcher={switcherProp} />;
-  }
-
-  return <AdminPortal portalSwitcher={switcherProp} />;
+  return (
+    <Suspense fallback={<LoadingState message="Loading portal…" />}>
+      {content}
+    </Suspense>
+  );
 }

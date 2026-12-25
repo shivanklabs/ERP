@@ -14,23 +14,44 @@ const inquirySchema = z
   })
   .strict();
 
+const WEBSITE_CONTENT_CACHE_TTL_MS = 60_000;
+let cachedWebsiteContent: { payload: unknown; expiresAt: number } | null = null;
+
+/**
+ * Purpose: Clear the in-memory public website content cache immediately after an admin CMS update.
+ * Inputs: None.
+ * Outputs: None.
+ * Side Effects: Resets cachedWebsiteContent to null so the next public read fetches fresh MongoDB state.
+ */
+export function invalidateWebsiteContentCache(): void {
+  cachedWebsiteContent = null;
+}
+
 /**
  * Purpose: Construct the public website CMS router with caller-supplied rate limiting middleware from apps/api.
  * Inputs: Express RequestHandler middleware enforcing rate limits on admission inquiry submissions.
  * Outputs: Configured Express Router handling /website-content, /admission-inquiries, and /website-media/:id.
- * Side Effects: Registers GET/POST handlers querying WebsiteContent, AdmissionInquiry, and GridFS websiteMedia.
+ * Side Effects: Registers GET/POST handlers querying WebsiteContent, AdmissionInquiry, and GridFS websiteMedia with 60s in-memory caching for public content.
  */
 export function createWebsitePublicRouter(inquiryLimiter: RequestHandler): Router {
   const router = Router();
 
   router.get('/website-content', async (_req, res, next) => {
     try {
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      if (cachedWebsiteContent && cachedWebsiteContent.expiresAt > Date.now()) {
+        res.json({ data: cachedWebsiteContent.payload });
+        return;
+      }
       const record = await WebsiteContentModel.findOne({ key: 'public-site' }).lean();
       if (!record) {
         res.status(503).json({ error: 'Website content is not initialized.' });
         return;
       }
-      res.setHeader('Cache-Control', 'public, max-age=60');
+      cachedWebsiteContent = {
+        payload: record.content,
+        expiresAt: Date.now() + WEBSITE_CONTENT_CACHE_TTL_MS,
+      };
       res.json({ data: record.content });
     } catch (error) {
       next(error);
