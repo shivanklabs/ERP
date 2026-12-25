@@ -1,6 +1,8 @@
+export type NotificationChannel = 'email' | 'whatsapp' | 'sms' | 'in_app';
+
 export type DispatchChannelResult = {
-  channel: 'email' | 'whatsapp';
-  status: 'SENT' | 'NOT_CONFIGURED' | 'FAILED';
+  channel: NotificationChannel;
+  status: 'SENT' | 'NOT_CONFIGURED' | 'FAILED' | 'SKIPPED_IN_APP_ONLY';
   detail?: string;
 };
 
@@ -10,20 +12,22 @@ export type DispatchCredentialsPayload = {
   phone?: string;
   subject: string;
   message: string;
+  /** Sends strictly to this single user-preferred channel (never blasts all channels simultaneously). */
+  preferredChannel?: NotificationChannel;
 };
 
 const DISPATCH_TIMEOUT_MS = 8_000;
 
 /**
- * Purpose: Send an env-configured webhook notification (Email or WhatsApp) with a strict timeout and zero secret hardcoding.
- * Inputs: Webhook URL, optional bearer token, JSON payload, and channel label.
+ * Purpose: Send an env-configured webhook notification (Email, WhatsApp, or SMS) with a strict timeout and zero secret hardcoding.
+ * Inputs: Webhook URL, optional bearer token, channel label, and JSON payload.
  * Outputs: DispatchChannelResult indicating SENT, NOT_CONFIGURED, or FAILED without throwing.
  * Side Effects: Performs outbound HTTP POST request only when the corresponding env URL is configured.
  */
 async function postWebhook(
   url: string | undefined,
   token: string | undefined,
-  channel: 'email' | 'whatsapp',
+  channel: Exclude<NotificationChannel, 'in_app'>,
   payload: Record<string, unknown>,
 ): Promise<DispatchChannelResult> {
   const trimmedUrl = url?.trim();
@@ -58,35 +62,59 @@ async function postWebhook(
 }
 
 /**
- * Purpose: Dispatch credential or OTP notifications across configured Email and WhatsApp webhooks in parallel.
- * Inputs: Recipient contact metadata, subject, and message body.
- * Outputs: Array of DispatchChannelResult items for Email and WhatsApp.
- * Side Effects: Invokes configured outbound webhooks with an 8s timeout; never throws.
+ * Purpose: Dispatch a notification to exactly ONE user-preferred channel (Email, WhatsApp, SMS, or In-App only).
+ * Inputs: Recipient contact metadata, subject, message body, and optional preferredChannel (defaults to email if available, else whatsapp/sms).
+ * Outputs: Single-element DispatchChannelResult array confirming the chosen channel result.
+ * Side Effects: Invokes at most ONE outbound webhook with an 8s timeout; never throws.
  */
 export async function dispatchAccountNotification(
   input: DispatchCredentialsPayload,
 ): Promise<DispatchChannelResult[]> {
-  const tasks: Promise<DispatchChannelResult>[] = [];
-  if (input.email) {
-    tasks.push(
-      postWebhook(process.env.EMAIL_WEBHOOK_URL, process.env.EMAIL_WEBHOOK_TOKEN, 'email', {
+  const chosen: NotificationChannel =
+    input.preferredChannel ??
+    (input.email ? 'email' : input.phone ? 'whatsapp' : 'in_app');
+
+  if (chosen === 'in_app') {
+    return [{ channel: 'in_app', status: 'SKIPPED_IN_APP_ONLY' }];
+  }
+
+  if (chosen === 'email') {
+    if (!input.email) {
+      return [{ channel: 'email', status: 'FAILED', detail: 'No email address on file.' }];
+    }
+    return [
+      await postWebhook(process.env.EMAIL_WEBHOOK_URL, process.env.EMAIL_WEBHOOK_TOKEN, 'email', {
         to: input.email,
         recipientName: input.recipientName,
         subject: input.subject,
         text: input.message,
       }),
-    );
+    ];
   }
-  if (input.phone) {
-    tasks.push(
-      postWebhook(process.env.WHATSAPP_WEBHOOK_URL, process.env.WHATSAPP_WEBHOOK_TOKEN, 'whatsapp', {
+
+  if (chosen === 'sms') {
+    if (!input.phone) {
+      return [{ channel: 'sms', status: 'FAILED', detail: 'No phone number on file.' }];
+    }
+    return [
+      await postWebhook(process.env.SMS_WEBHOOK_URL, process.env.SMS_WEBHOOK_TOKEN, 'sms', {
         to: input.phone,
         recipientName: input.recipientName,
         message: input.message,
       }),
-    );
+    ];
   }
-  return Promise.all(tasks);
+
+  if (!input.phone) {
+    return [{ channel: 'whatsapp', status: 'FAILED', detail: 'No phone number on file.' }];
+  }
+  return [
+    await postWebhook(process.env.WHATSAPP_WEBHOOK_URL, process.env.WHATSAPP_WEBHOOK_TOKEN, 'whatsapp', {
+      to: input.phone,
+      recipientName: input.recipientName,
+      message: input.message,
+    }),
+  ];
 }
 
 /**

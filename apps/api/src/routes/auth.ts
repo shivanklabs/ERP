@@ -33,6 +33,9 @@ const updateLoginIdSchema = z.object({
     .max(40, 'Login ID must be at most 40 characters.')
     .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$/, 'Use only letters, numbers, dot (.), underscore (_), or hyphen (-).'),
 });
+const updateNotificationChannelSchema = z.object({
+  channel: z.enum(['email', 'whatsapp', 'sms', 'in_app']),
+});
 const forgotRequestSchema = z.object({ email: z.string().trim().email('Enter a valid email address.').max(254) });
 const forgotResetSchema = z.object({
   email: z.string().trim().email('Enter a valid email address.').max(254),
@@ -161,7 +164,34 @@ authRouter.post('/update-login-id', requireAuthenticated, async (req, res, next)
 });
 
 /**
- * Purpose: Send a 6-digit email/WhatsApp OTP code for recovering forgotten Login ID or creating a new password.
+ * Purpose: Persist the authenticated user's single preferred notification channel (email, whatsapp, sms, or in_app).
+ * Inputs: Request body { channel } and valid X-CSRF-Token header.
+ * Outputs: JSON { data: { preferredNotificationChannel } }.
+ * Side Effects: Updates User.preferredNotificationChannel.
+ */
+authRouter.post('/update-notification-channel', requireAuthenticated, async (req, res, next) => {
+  try {
+    if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) {
+      res.status(403).json({ error: 'Security token expired. Refresh and try again.' });
+      return;
+    }
+    const actor = res.locals.actor as Actor;
+    const input = updateNotificationChannelSchema.parse(req.body ?? {});
+    const account = await User.findByIdAndUpdate(
+      actor.id,
+      { $set: { preferredNotificationChannel: input.channel } },
+      { new: true },
+    ).select('preferredNotificationChannel').lean();
+    if (!account) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+    res.json({ data: { preferredNotificationChannel: account.preferredNotificationChannel } });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Send a 6-digit OTP code strictly to the user's single preferred channel for recovering Login ID or resetting password.
  * Inputs: Request body { email }.
  * Outputs: Generic success JSON preventing account enumeration, plus delivery metadata.
  * Side Effects: Stores a bcrypt-hashed 15-minute OTP in PasswordResetCode and invokes configured notification webhooks.
@@ -171,7 +201,7 @@ authRouter.post('/forgot/request', forgotLimiter, async (req, res, next) => {
     const input = forgotRequestSchema.parse(req.body ?? {});
     const normalizedEmail = input.email.toLowerCase();
     const account = await User.findOne({ email: normalizedEmail, status: 'active', deletedAt: null })
-      .select('_id loginId displayName email staffDetails.phone')
+      .select('_id loginId displayName email staffDetails.phone preferredNotificationChannel')
       .lean();
 
     if (!account) {
@@ -204,12 +234,14 @@ authRouter.post('/forgot/request', forgotLimiter, async (req, res, next) => {
       `Open ${loginUrl} to verify the code and set a new password if needed.`,
     ].join('\n');
 
+    const preferredChannel = (account.preferredNotificationChannel as 'email' | 'whatsapp' | 'sms' | 'in_app' | undefined) ?? 'email';
     const dispatch = await dispatchAccountNotification({
       recipientName: account.displayName,
       email: normalizedEmail,
       phone,
       subject: 'CampusOS ERP Recovery Code & Login ID',
       message,
+      preferredChannel: preferredChannel === 'in_app' ? 'email' : preferredChannel,
     });
 
     res.json({

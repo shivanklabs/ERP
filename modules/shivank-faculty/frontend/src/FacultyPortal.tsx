@@ -82,6 +82,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
   const [newLoginIdInput, setNewLoginIdInput] = useState('');
   const [accountCurrentPass, setAccountCurrentPass] = useState('');
   const [accountNewPass, setAccountNewPass] = useState('');
+  const [notifChannel, setNotifChannel] = useState<'email' | 'whatsapp' | 'sms' | 'in_app'>('email');
   const [accountMsg, setAccountMsg] = useState('');
   const [accountErr, setAccountErr] = useState('');
   const [accountBusy, setAccountBusy] = useState(false);
@@ -568,6 +569,52 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
             </div>
             <button type="submit" className="btn btn-primary btn-sm" disabled={accountBusy}>
               Update Password
+            </button>
+          </form>
+          <form
+            className="login-form"
+            style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--border-grid)' }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              setAccountErr('');
+              setAccountMsg('');
+              setAccountBusy(true);
+              void (async () => {
+                try {
+                  const res = await api<{ preferredNotificationChannel: 'email' | 'whatsapp' | 'sms' | 'in_app' }>(
+                    '/auth/update-notification-channel',
+                    {
+                      method: 'POST',
+                      body: JSON.stringify({ channel: notifChannel }),
+                    },
+                  );
+                  setNotifChannel(res.preferredNotificationChannel);
+                  setAccountMsg(`Alerts will now be sent only via ${res.preferredNotificationChannel.toUpperCase()}.`);
+                  showToast(`Notification channel set to ${res.preferredNotificationChannel.toUpperCase()}.`);
+                } catch (cause) {
+                  setAccountErr(cause instanceof Error ? cause.message : 'Could not save notification preference.');
+                } finally {
+                  setAccountBusy(false);
+                }
+              })();
+            }}
+          >
+            <div className="field">
+              <label htmlFor="my-notif-channel">Preferred Alert Channel (only 1 at a time)</label>
+              <select
+                id="my-notif-channel"
+                className="input"
+                value={notifChannel}
+                onChange={(e) => setNotifChannel(e.target.value as 'email' | 'whatsapp' | 'sms' | 'in_app')}
+              >
+                <option value="email">Email only</option>
+                <option value="whatsapp">WhatsApp only</option>
+                <option value="sms">SMS only</option>
+                <option value="in_app">In-App only (no external alert)</option>
+              </select>
+            </div>
+            <button type="submit" className="btn btn-sm" disabled={accountBusy}>
+              Save Alert Preference
             </button>
           </form>
         </DialogModal>
