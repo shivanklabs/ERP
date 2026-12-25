@@ -152,9 +152,22 @@ function formatDate(value: string): string {
  */
 export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: PortalSwitchOption[] }) {
   const [csrf, setCsrf] = useState('');
-  const [user, setUser] = useState<CurrentUser | null>(null);
+  const [user, setUser] = useState<CurrentUser | null>(() => {
+    try {
+      const raw = window.sessionStorage.getItem('campusos:admin-user-hint');
+      return raw ? (JSON.parse(raw) as CurrentUser) : null;
+    } catch {
+      return null;
+    }
+  });
   const [section, setSection] = useState<Section>('Dashboard');
-  const [loadingSession, setLoadingSession] = useState(true);
+  const [loadingSession, setLoadingSession] = useState(() => {
+    try {
+      return !window.sessionStorage.getItem('campusos:admin-user-hint');
+    } catch {
+      return true;
+    }
+  });
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -225,15 +238,30 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
   }, []);
 
   const refreshSession = useCallback(async () => {
-    const token = await request<{ token: string }>('/auth/csrf', '');
-    setCsrf(token.token);
-    try {
-      setUser(await request<CurrentUser>('/auth/me', token.token));
-    } catch {
-      setUser(null);
-    } finally {
-      setLoadingSession(false);
+    const [csrfResult, meResult] = await Promise.allSettled([
+      request<{ token: string }>('/auth/csrf', ''),
+      request<CurrentUser>('/auth/me', ''),
+    ]);
+    if (csrfResult.status === 'fulfilled') {
+      setCsrf(csrfResult.value.token);
     }
+    if (meResult.status === 'fulfilled') {
+      setUser(meResult.value);
+      try {
+        window.sessionStorage.setItem('campusos:admin-user-hint', JSON.stringify(meResult.value));
+      } catch {
+        // Ignore storage errors.
+      }
+    } else {
+      setUser(null);
+      try {
+        window.sessionStorage.removeItem('campusos:admin-user-hint');
+        window.sessionStorage.removeItem('campusos:last-portal-hint');
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+    setLoadingSession(false);
   }, []);
 
   useEffect(() => {
@@ -281,6 +309,12 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
     } finally {
       setUser(null);
       setSection('Dashboard');
+      try {
+        window.sessionStorage.removeItem('campusos:admin-user-hint');
+        window.sessionStorage.removeItem('campusos:last-portal-hint');
+      } catch {
+        // Ignore storage errors.
+      }
       window.dispatchEvent(new Event('campusos:auth-changed'));
     }
   }

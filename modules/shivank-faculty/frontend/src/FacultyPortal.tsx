@@ -135,24 +135,26 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
   }, [csrf]);
 
   /**
-   * Purpose: Fetch CSRF token, verify active session, detect temporary-password state, and load Faculty Portal bootstrap context.
+   * Purpose: Fetch CSRF token, verify active session, detect temporary-password state, and load Faculty Portal bootstrap in parallel.
    * Inputs: None.
    * Outputs: Promise<void>.
-   * Side Effects: Calls GET /api/auth/csrf, /api/auth/me, and /api/faculty/bootstrap; updates csrf, bootstrap, mustChangePassword, authError, and authChecked state.
+   * Side Effects: Calls GET /api/auth/csrf, /api/auth/me, and /api/faculty/bootstrap concurrently; updates csrf, bootstrap, mustChangePassword, authError, and authChecked state.
    */
   const loadBootstrap = useCallback(async () => {
     try {
-      const csrfRes = await fetch('/api/auth/csrf', { credentials: 'include' });
+      const [csrfRes, meRes, bootRes] = await Promise.all([
+        fetch('/api/auth/csrf', { credentials: 'include' }),
+        fetch('/api/auth/me', { credentials: 'include' }),
+        fetch('/api/faculty/bootstrap', { credentials: 'include' }),
+      ]);
       const csrfBody = (await csrfRes.json().catch(() => ({}))) as ApiEnvelope<{ token?: string }>;
       if (csrfRes.ok && csrfBody.data?.token) {
         setCsrf(csrfBody.data.token);
       }
 
-      const meRes = await fetch('/api/auth/me', { credentials: 'include' });
       if (!meRes.ok) {
         setBootstrap(null);
         setMustChangePassword(false);
-        setAuthChecked(true);
         return;
       }
       const meBody = (await meRes.json().catch(() => ({}))) as ApiEnvelope<{ mustChangePassword?: boolean }>;
@@ -160,12 +162,10 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
         setMustChangePassword(true);
         setBootstrap(null);
         setAuthError('');
-        setAuthChecked(true);
         return;
       }
       setMustChangePassword(false);
 
-      const bootRes = await fetch('/api/faculty/bootstrap', { credentials: 'include' });
       const bootBody = (await bootRes.json().catch(() => ({}))) as ApiEnvelope<BootstrapData>;
       if (!bootRes.ok) {
         setAuthError(formatApiError(bootBody, bootRes.status));
