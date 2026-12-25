@@ -13,6 +13,7 @@ import {
 } from '../../database/models/FacultyAccountRequest.js';
 import { User, type UserRole } from '../../database/models/User.js';
 import { buildNameLoginIdSlug } from './securityPolicy.js';
+import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 
 const createRequestSchema = z.object({
   displayName: z.string().trim().min(2, 'Full name is required.').max(120),
@@ -349,6 +350,24 @@ facultyAccountRequestAdminRouter.patch(
         },
       });
 
+      const loginUrl = `${resolveErpPublicUrl()}/faculty`;
+      const message = [
+        `Hello ${requestDoc.displayName},`,
+        `Your CampusOS ERP Faculty account has been approved.`,
+        `Login URL: ${loginUrl}`,
+        `Login ID: ${loginId}`,
+        `Temporary Password: ${initialPassword}`,
+        `Please sign in and update your temporary password on first login. You can also update your Login ID inside My Account.`,
+      ].join('\n');
+
+      const dispatch = await dispatchAccountNotification({
+        recipientName: requestDoc.displayName,
+        email: requestDoc.email,
+        phone: requestDoc.phone,
+        subject: 'Your CampusOS Faculty Account Credentials',
+        message,
+      });
+
       res.setHeader('Cache-Control', 'no-store');
       res.status(201).json({
         data: {
@@ -358,8 +377,12 @@ facultyAccountRequestAdminRouter.patch(
             initialPassword,
             displayName: requestDoc.displayName,
             role: requestDoc.requestedRole,
+            email: requestDoc.email,
+            phone: requestDoc.phone,
+            loginUrl,
+            dispatch,
           },
-          message: `Account ${loginId} created successfully. Share the temporary password securely.`,
+          message: `Account ${loginId} created successfully. Credentials dispatch attempted via Email & WhatsApp.`,
         },
       });
     } catch (error) {

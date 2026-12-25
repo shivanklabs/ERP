@@ -19,6 +19,7 @@ export type Actor = {
   assignments: Array<{ role: string; departmentId?: string; classId?: string; permissions: string[] }>;
   status: string;
   mustChangePassword: boolean;
+  preferredNotificationChannel?: 'email' | 'whatsapp' | 'sms' | 'in_app';
 };
 
 /**
@@ -31,7 +32,7 @@ export async function requireAuthenticated(req: Request, res: Response, next: Ne
   try {
     if (!req.session.userId) { res.status(401).json({ error: 'Authentication required.' }); return; }
     const account = await User.findOne({ _id: req.session.userId, status: 'active', deletedAt: null })
-      .select('_id loginId displayName studentId parentProfileId assignments status mustChangePassword')
+      .select('_id loginId displayName studentId parentProfileId assignments status mustChangePassword preferredNotificationChannel')
       .lean();
     if (!account) { req.session.destroy(() => undefined); res.status(401).json({ error: 'Authentication required.' }); return; }
     res.locals.actor = {
@@ -41,6 +42,7 @@ export async function requireAuthenticated(req: Request, res: Response, next: Ne
       assignments: account.assignments.map((entry) => ({ role: entry.role, departmentId: entry.departmentId ? String(entry.departmentId) : undefined, classId: entry.classId ?? undefined, permissions: entry.permissions ?? [] })),
       status: account.status,
       mustChangePassword: account.mustChangePassword,
+      preferredNotificationChannel: (account.preferredNotificationChannel as Actor['preferredNotificationChannel']) ?? 'email',
     } satisfies Actor;
     const authPath = `${req.baseUrl}${req.path}`.replace(/^\/api(?=\/)/, '');
     const passwordChangeAllowlist = ['/auth/change-password', '/auth/me', '/auth/logout'];

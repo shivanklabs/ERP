@@ -31,6 +31,7 @@ const userSchema = new Schema({
   assignments: { type: [assignmentSchema], default: [] },
   status: { type: String, enum: ['active', 'inactive'], default: 'active', index: true },
   mustChangePassword: { type: Boolean, default: true },
+  preferredNotificationChannel: { type: String, enum: ['email', 'whatsapp', 'sms', 'in_app'], default: 'email' },
   studentId: { type: String, trim: true, maxlength: 80, sparse: true, unique: true },
   parentProfileId: { type: String, trim: true, maxlength: 80, sparse: true, unique: true },
   deletedAt: { type: Date, default: null, index: true },

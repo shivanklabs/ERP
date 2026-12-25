@@ -49,6 +49,10 @@ type ApprovedAccountResult = {
   initialPassword: string;
   displayName: string;
   role: string;
+  email?: string;
+  phone?: string;
+  loginUrl?: string;
+  dispatch?: Array<{ channel: 'email' | 'whatsapp'; status: 'SENT' | 'NOT_CONFIGURED' | 'FAILED'; detail?: string }>;
 };
 
 /**
@@ -152,19 +156,62 @@ export default function FacultyRequestsView({
 
       {error && <InlineNotice tone="error">{error}</InlineNotice>}
 
-      {approvedInfo && (
-        <InlineNotice tone="info" title={`Account created: ${approvedInfo.loginId}`}>
-          <div>
-            <strong>{approvedInfo.displayName}</strong> ({approvedInfo.role.replaceAll('_', ' ')}) — Temporary Password:{' '}
-            <code className="tabular-nums">{approvedInfo.initialPassword}</code>. Share securely; it remains valid until the user signs in and updates it.
-          </div>
-          <div style={{ marginTop: 8 }}>
-            <button type="button" className="btn btn-sm" onClick={() => setApprovedInfo(null)}>
-              Dismiss
-            </button>
-          </div>
-        </InlineNotice>
-      )}
+      {approvedInfo && (() => {
+        const shareText = [
+          `Hello ${approvedInfo.displayName},`,
+          `Your CampusOS ERP Faculty account is approved.`,
+          `Login URL: ${approvedInfo.loginUrl || `${window.location.origin}/faculty`}`,
+          `Login ID: ${approvedInfo.loginId}`,
+          `Temporary Password: ${approvedInfo.initialPassword}`,
+          `Please update your temporary password after first login.`,
+        ].join('\n');
+        const waDigits = (approvedInfo.phone ?? '').replace(/\D/g, '');
+        const waHref = waDigits
+          ? `https://wa.me/${waDigits}?text=${encodeURIComponent(shareText)}`
+          : '';
+        const mailHref = approvedInfo.email
+          ? `mailto:${encodeURIComponent(approvedInfo.email)}?subject=${encodeURIComponent('Your CampusOS Faculty Account Credentials')}&body=${encodeURIComponent(shareText)}`
+          : '';
+        return (
+          <InlineNotice tone="info" title={`Account created: ${approvedInfo.loginId}`}>
+            <div>
+              <strong>{approvedInfo.displayName}</strong> ({approvedInfo.role.replaceAll('_', ' ')}) — Temporary Password:{' '}
+              <code className="tabular-nums">{approvedInfo.initialPassword}</code>.
+            </div>
+            {approvedInfo.dispatch && approvedInfo.dispatch.length > 0 && (
+              <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                Auto-dispatch:{' '}
+                {approvedInfo.dispatch.map((d) => `${d.channel.toUpperCase()}: ${d.status}`).join(' · ')}
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(shareText);
+                  onChanged('Credentials copied to clipboard.');
+                }}
+              >
+                Copy Credentials
+              </button>
+              {waHref && (
+                <a className="btn btn-sm" href={waHref} target="_blank" rel="noreferrer">
+                  Send on WhatsApp
+                </a>
+              )}
+              {mailHref && (
+                <a className="btn btn-sm" href={mailHref}>
+                  Send via Email
+                </a>
+              )}
+              <button type="button" className="btn btn-sm" onClick={() => setApprovedInfo(null)}>
+                Dismiss
+              </button>
+            </div>
+          </InlineNotice>
+        );
+      })()}
 
       <SectionBlock title="Submitted requests" caption="Department-scoped for Dean/HOD; college-wide for IT Cell Admin & Principal" flushBody>
         <FilterToolbar

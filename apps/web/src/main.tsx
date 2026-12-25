@@ -6,6 +6,7 @@ import './styles.css';
 
 const CollegeWebsite = lazy(() => import('./CollegeWebsite'));
 const FacultyAccountRequestForm = lazy(() => import('../../../modules/shivank-faculty/frontend/src/FacultyAccountRequestForm'));
+const ForgotCredentialsForm = lazy(() => import('../../../modules/shivank-faculty/frontend/src/ForgotCredentialsForm'));
 
 type PortalActor = {
   id: string;
@@ -200,6 +201,7 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [showFacultyRegister, setShowFacultyRegister] = useState(false);
+  const [showForgot, setShowForgot] = useState(false);
 
   /**
    * Purpose: Resolve the authenticated actor's target portal path.
@@ -295,6 +297,14 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
     );
   }
 
+  if (showForgot) {
+    return (
+      <Suspense fallback={<LoadingState message="Loading account recovery…" />}>
+        <ForgotCredentialsForm onBack={() => setShowForgot(false)} />
+      </Suspense>
+    );
+  }
+
   if (checking) {
     return (
       <SwissAuthCard portalLabel="College ERP">
@@ -348,6 +358,14 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
         <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>
           Only for Faculty &amp; Academic Staff. Student &amp; Parent accounts are issued by the college.
         </div>
+        <button
+          type="button"
+          className="btn btn-sm"
+          style={{ width: '100%', marginTop: 8 }}
+          onClick={() => setShowForgot(true)}
+        >
+          Forgot Login ID / Password?
+        </button>
       </div>
       {onBackToWebsite && (
         <div className="helper" style={{ marginTop: 10 }}>
