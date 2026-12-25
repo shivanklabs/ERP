@@ -152,74 +152,130 @@ async function fetchJson<T>(path: string, csrf: string, init: RequestInit = {}):
   return body.data as T;
 }
 
+const PORTAL_HINT_KEY = 'campusos:last-portal-hint';
+
 /**
- * Purpose: Render the unified CampusOS ERP authentication gateway and route signed-in users to their assigned portal.
+ * Purpose: Read the non-sensitive last-portal routing hint from sessionStorage to avoid a blocking session-check flash on refresh.
+ * Inputs: None.
+ * Outputs: Cached portal route string or null.
+ * Side Effects: Reads window.sessionStorage safely.
+ */
+function readPortalHint(): string | null {
+  try {
+    return window.sessionStorage.getItem(PORTAL_HINT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Purpose: Save or clear the non-sensitive last-portal routing hint in sessionStorage.
+ * Inputs: Target route string or null to clear.
+ * Outputs: None.
+ * Side Effects: Writes or removes key in window.sessionStorage safely.
+ */
+function writePortalHint(route: string | null): void {
+  try {
+    if (route) window.sessionStorage.setItem(PORTAL_HINT_KEY, route);
+    else window.sessionStorage.removeItem(PORTAL_HINT_KEY);
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+}
+
+/**
+ * Purpose: Render the unified CampusOS ERP authentication gateway with instant refresh routing and parallel background session verification.
  * Inputs: onRoute navigation callback and optional onBackToWebsite callback.
  * Outputs: Authenticated portal App or SwissAuthCard sign-in view.
- * Side Effects: Checks /api/auth/csrf and /api/auth/me; posts credentials to /api/auth/login on form submit.
+ * Side Effects: Checks /api/auth/csrf and /api/auth/me in parallel; stores only a non-sensitive UI route hint in sessionStorage; posts credentials to /api/auth/login on form submit.
  */
 function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => void; onBackToWebsite?: () => void }) {
-  const [checking, setChecking] = useState(true);
-  const [delegateToAdmin, setDelegateToAdmin] = useState(false);
+  const initialHint = readPortalHint();
+  const [checking, setChecking] = useState(false);
+  const [delegateToAdmin, setDelegateToAdmin] = useState(() => initialHint === '/admin');
   const [csrf, setCsrf] = useState('');
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const checkSession = useCallback(async () => {
-    setChecking(true);
+  /**
+   * Purpose: Resolve the authenticated actor's target portal path.
+   * Inputs: Verified PortalActor from /api/auth/me.
+   * Outputs: Target pathname string.
+   * Side Effects: None.
+   */
+  const resolveActorRoute = useCallback((actor: PortalActor): string => {
+    if (window.location.pathname.split('/')[1] === 'finance') return '/finance';
+    if (isStudentOnly(actor) && !actor.mustChangePassword) return '/student/dashboard';
+    if (isParentOnly(actor) && !actor.mustChangePassword) return '/parent/overview';
+    if (isExamOnly(actor) && !actor.mustChangePassword) return '/exam';
+    if (isFacultyOnly(actor) && !actor.mustChangePassword) return '/faculty';
+    if (isLibraryOnly(actor) && !actor.mustChangePassword) return '/library';
+    return '/admin';
+  }, []);
+
+  /**
+   * Purpose: Fetch CSRF token and verify server session in parallel without blocking initial paint when a cached route hint exists.
+   * Inputs: Optional showSpinner boolean (true only after explicit login submission).
+   * Outputs: Promise<void>.
+   * Side Effects: Updates csrf, delegateToAdmin, sessionStorage hint, and triggers navigation.
+   */
+  const checkSession = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setChecking(true);
     try {
-      const token = await fetchJson<{ token: string }>('/auth/csrf', '');
-      setCsrf(token.token);
-      const actor = await fetchJson<PortalActor>('/auth/me', token.token);
-      if (window.location.pathname.split('/')[1] === 'finance') {
+      const [csrfResult, meResult] = await Promise.allSettled([
+        fetchJson<{ token: string }>('/auth/csrf', ''),
+        fetchJson<PortalActor>('/auth/me', ''),
+      ]);
+      if (csrfResult.status === 'fulfilled') {
+        setCsrf(csrfResult.value.token);
+      }
+      if (meResult.status !== 'fulfilled') {
+        writePortalHint(null);
+        setDelegateToAdmin(false);
+        return;
+      }
+      const target = resolveActorRoute(meResult.value);
+      writePortalHint(target);
+      if (target === '/admin' || target === '/finance') {
         setDelegateToAdmin(true);
         return;
       }
-      if (isStudentOnly(actor) && !actor.mustChangePassword) {
-        onRoute('/student/dashboard');
-        return;
-      }
-      if (isParentOnly(actor) && !actor.mustChangePassword) {
-        onRoute('/parent/overview');
-        return;
-      }
-      if (isExamOnly(actor) && !actor.mustChangePassword) {
-        onRoute('/exam');
-        return;
-      }
-      if (isFacultyOnly(actor) && !actor.mustChangePassword) {
-        onRoute('/faculty');
-        return;
-      }
-      if (isLibraryOnly(actor) && !actor.mustChangePassword) {
-        onRoute('/library');
-        return;
-      }
-      setDelegateToAdmin(true);
+      onRoute(target);
     } catch {
+      writePortalHint(null);
       setDelegateToAdmin(false);
     } finally {
-      setChecking(false);
+      if (showSpinner) setChecking(false);
     }
-  }, [onRoute]);
+  }, [onRoute, resolveActorRoute]);
 
   useEffect(() => {
-    void checkSession();
-  }, [checkSession]);
+    if (initialHint && initialHint !== '/admin' && initialHint !== '/finance' && window.location.pathname.startsWith('/erp')) {
+      onRoute(initialHint);
+      return;
+    }
+    void checkSession(false);
+  }, [checkSession, initialHint, onRoute]);
 
   async function handleLogin(event: FormEvent) {
     event.preventDefault();
     setError('');
     setSubmitting(true);
     try {
-      await fetchJson('/auth/login', csrf, {
+      let activeCsrf = csrf;
+      if (!activeCsrf) {
+        const token = await fetchJson<{ token: string }>('/auth/csrf', '');
+        activeCsrf = token.token;
+        setCsrf(activeCsrf);
+      }
+      await fetchJson('/auth/login', activeCsrf, {
         method: 'POST',
         body: JSON.stringify({ loginId, password }),
       });
       setPassword('');
-      await checkSession();
+      await checkSession(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Sign in failed.');
     } finally {
