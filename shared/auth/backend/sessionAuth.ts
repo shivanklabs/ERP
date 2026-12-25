@@ -29,7 +29,9 @@ export type Actor = {
 export async function requireAuthenticated(req: Request, res: Response, next: NextFunction) {
   try {
     if (!req.session.userId) { res.status(401).json({ error: 'Authentication required.' }); return; }
-    const account = await User.findOne({ _id: req.session.userId, status: 'active', deletedAt: null }).lean();
+    const account = await User.findOne({ _id: req.session.userId, status: 'active', deletedAt: null })
+      .select('_id loginId displayName studentId parentProfileId assignments status mustChangePassword')
+      .lean();
     if (!account) { req.session.destroy(() => undefined); res.status(401).json({ error: 'Authentication required.' }); return; }
     res.locals.actor = {
       id: String(account._id), loginId: account.loginId, displayName: account.displayName,
