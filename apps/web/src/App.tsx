@@ -1,14 +1,25 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, startTransition, useEffect, useState } from 'react';
 import { LoadingState, type PortalSwitchOption } from '../../../shared/components/src';
 
-const FinancePortal = lazy(() => import('../../../modules/yash-finance/frontend/src/FinancePortal'));
-const AdminPortal = lazy(() => import('../../../modules/shivank-admin/frontend/src/AdminPortal'));
-const FacultyPortal = lazy(() => import('../../../modules/shivank-faculty/frontend/src/FacultyPortal'));
-const StudentPortal = lazy(() => import('../../../modules/dev-student/frontend/src/StudentPortal'));
-const LibraryPortal = lazy(() => import('../../../modules/saurabh-library/frontend/src/LibraryPortal'));
-const ParentPortal = lazy(() => import('../../../modules/shivank-parent/frontend/src/ParentPortal'));
-const ExamPortal = lazy(() => import('../../../modules/nishta-exam/frontend/src/ExamPortal'));
-const CommunicationPortal = lazy(() => import('../../../modules/communication/frontend/src/CommunicationPortal'));
+const portalLoaders = {
+  finance: () => import('../../../modules/yash-finance/frontend/src/FinancePortal'),
+  admin: () => import('../../../modules/shivank-admin/frontend/src/AdminPortal'),
+  faculty: () => import('../../../modules/shivank-faculty/frontend/src/FacultyPortal'),
+  student: () => import('../../../modules/dev-student/frontend/src/StudentPortal'),
+  library: () => import('../../../modules/saurabh-library/frontend/src/LibraryPortal'),
+  parent: () => import('../../../modules/shivank-parent/frontend/src/ParentPortal'),
+  exam: () => import('../../../modules/nishta-exam/frontend/src/ExamPortal'),
+  comm: () => import('../../../modules/communication/frontend/src/CommunicationPortal'),
+};
+
+const FinancePortal = lazy(portalLoaders.finance);
+const AdminPortal = lazy(portalLoaders.admin);
+const FacultyPortal = lazy(portalLoaders.faculty);
+const StudentPortal = lazy(portalLoaders.student);
+const LibraryPortal = lazy(portalLoaders.library);
+const ParentPortal = lazy(portalLoaders.parent);
+const ExamPortal = lazy(portalLoaders.exam);
+const CommunicationPortal = lazy(portalLoaders.comm);
 
 type PortalMode = 'admin' | 'faculty' | 'student' | 'library' | 'parent' | 'exam' | 'finance' | 'comm';
 const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR']);
@@ -41,7 +52,16 @@ function readExplicitPortal(): PortalMode | null {
  */
 export default function App() {
   const [portal, setPortal] = useState<PortalMode>(() => readExplicitPortal() ?? 'admin');
-  const [roles, setRoles] = useState<string[]>([]);
+  const [roles, setRoles] = useState<string[]>(() => {
+    try {
+      const raw = window.sessionStorage.getItem('campusos:admin-user-hint');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as { assignments?: Array<{ role: string }> };
+      return (parsed.assignments ?? []).map((entry) => entry.role);
+    } catch {
+      return [];
+    }
+  });
 
   useEffect(() => {
     const syncFromLocation = () => {
@@ -83,31 +103,31 @@ export default function App() {
     };
   }, []);
 
+  // Warm sibling portal chunks once after idle for IT_CELL_ADMIN so switching portals feels instantaneous.
+  useEffect(() => {
+    if (!roles.includes('IT_CELL_ADMIN')) return;
+    const timer = window.setTimeout(() => {
+      (Object.keys(portalLoaders) as PortalMode[]).forEach((key) => {
+        if (key !== portal) void portalLoaders[key]().catch(() => undefined);
+      });
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [roles, portal]);
+
   /**
-   * Purpose: Switch the active portal view and synchronize browser URL.
+   * Purpose: Switch the active portal view with startTransition so React keeps UI responsive instead of flashing a blocking fallback.
    * Inputs: next target PortalMode.
    * Outputs: None.
-   * Side Effects: Updates React state and browser history.
+   * Side Effects: Updates browser history and triggers non-blocking portal transition.
    */
   function switchPortal(next: PortalMode) {
-    if (next === 'finance') {
-      window.history.pushState(null, '', '/finance');
-    } else if (next === 'comm') {
-      window.history.pushState(null, '', '/comm');
-    } else if (next === 'faculty') {
-      window.history.pushState(null, '', '/faculty');
-    } else if (next === 'student') {
-      window.history.pushState(null, '', '/student');
-    } else if (next === 'library') {
-      window.history.pushState(null, '', '/library');
-    } else if (next === 'parent') {
-      window.history.pushState(null, '', '/parent');
-    } else if (next === 'exam') {
-      window.history.pushState(null, '', '/exam');
-    } else {
-      window.history.pushState(null, '', '/admin');
+    const targetPath = next === 'admin' ? '/admin' : `/${next}`;
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState(null, '', targetPath);
     }
-    setPortal(next);
+    startTransition(() => {
+      setPortal(next);
+    });
   }
 
   const isItCellAdmin = roles.includes('IT_CELL_ADMIN');
