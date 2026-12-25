@@ -16,6 +16,7 @@ const inquirySchema = z
 
 const WEBSITE_CONTENT_CACHE_TTL_MS = 60_000;
 let cachedWebsiteContent: { payload: unknown; expiresAt: number } | null = null;
+let refreshingWebsiteContent: Promise<unknown | null> | null = null;
 
 /**
  * Purpose: Clear the in-memory public website content cache immediately after an admin CMS update.
@@ -28,31 +29,55 @@ export function invalidateWebsiteContentCache(): void {
 }
 
 /**
+ * Purpose: Refresh the cached public website content from MongoDB with single-flight deduplication to prevent cache stampedes.
+ * Inputs: None.
+ * Outputs: Latest website content object or null if uninitialized.
+ * Side Effects: Queries WebsiteContentModel and updates cachedWebsiteContent.
+ */
+function refreshWebsiteContent(): Promise<unknown | null> {
+  if (!refreshingWebsiteContent) {
+    refreshingWebsiteContent = WebsiteContentModel.findOne({ key: 'public-site' })
+      .lean()
+      .then((record) => {
+        if (!record) return null;
+        cachedWebsiteContent = {
+          payload: record.content,
+          expiresAt: Date.now() + WEBSITE_CONTENT_CACHE_TTL_MS,
+        };
+        return record.content;
+      })
+      .finally(() => {
+        refreshingWebsiteContent = null;
+      });
+  }
+  return refreshingWebsiteContent;
+}
+
+/**
  * Purpose: Construct the public website CMS router with caller-supplied rate limiting middleware from apps/api.
  * Inputs: Express RequestHandler middleware enforcing rate limits on admission inquiry submissions.
  * Outputs: Configured Express Router handling /website-content, /admission-inquiries, and /website-media/:id.
- * Side Effects: Registers GET/POST handlers querying WebsiteContent, AdmissionInquiry, and GridFS websiteMedia with 60s in-memory caching for public content.
+ * Side Effects: Registers GET/POST handlers querying WebsiteContent, AdmissionInquiry, and GridFS websiteMedia with stale-while-revalidate caching.
  */
 export function createWebsitePublicRouter(inquiryLimiter: RequestHandler): Router {
   const router = Router();
 
   router.get('/website-content', async (_req, res, next) => {
     try {
-      res.setHeader('Cache-Control', 'public, max-age=60');
-      if (cachedWebsiteContent && cachedWebsiteContent.expiresAt > Date.now()) {
+      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      if (cachedWebsiteContent) {
+        if (cachedWebsiteContent.expiresAt <= Date.now()) {
+          void refreshWebsiteContent().catch(() => undefined);
+        }
         res.json({ data: cachedWebsiteContent.payload });
         return;
       }
-      const record = await WebsiteContentModel.findOne({ key: 'public-site' }).lean();
-      if (!record) {
+      const content = await refreshWebsiteContent();
+      if (!content) {
         res.status(503).json({ error: 'Website content is not initialized.' });
         return;
       }
-      cachedWebsiteContent = {
-        payload: record.content,
-        expiresAt: Date.now() + WEBSITE_CONTENT_CACHE_TTL_MS,
-      };
-      res.json({ data: record.content });
+      res.json({ data: content });
     } catch (error) {
       next(error);
     }
