@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { z } from 'zod';
+import { AuditLog } from '../../../../modules/shivank-admin/database/models/AuditLog.js';
 import { User } from '../../../../modules/shivank-admin/database/models/User.js';
 import { createCsrfToken, csrfMatches, deleteUserSessions, requireAuthenticated, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 
@@ -45,8 +46,21 @@ authRouter.post('/login', loginLimiter, loginIdLimiter, async (req, res, next) =
     const valid = await bcrypt.compare(input.password, account.passwordHash);
     if (!valid) { res.status(401).json({ error: 'Password is incorrect.' }); return; }
     await new Promise<void>((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
+    const loginAt = new Date().toISOString();
     req.session.userId = String(account._id);
     req.session.csrfToken = createCsrfToken();
+    req.session.loginAt = loginAt;
+    const primaryRole = account.assignments?.[0]?.role ?? 'USER';
+    const userAgent = String(req.header('user-agent') ?? '').slice(0, 160);
+    void AuditLog.create({
+      action: 'USER_LOGIN',
+      actorId: account._id,
+      actorLabel: account.loginId,
+      targetId: String(account._id),
+      targetLabel: account.loginId,
+      summary: `${account.displayName} (${primaryRole}) signed in.`,
+      metadata: { event: 'LOGIN', loginAt, role: primaryRole, userAgent },
+    }).catch(() => undefined);
     res.setHeader('Cache-Control', 'no-store');
     res.json({ data: { signedIn: true } });
   } catch (error) { next(error); }
@@ -80,8 +94,28 @@ authRouter.post('/change-password', requireAuthenticated, async (req, res, next)
 
 authRouter.post('/logout', requireAuthenticated, (req, res) => {
   if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) { res.status(403).json({ error: 'Security token expired. Refresh and try again.' }); return; }
+  const actor = res.locals.actor as Actor;
+  const loginAt = req.session.loginAt ?? null;
+  const logoutAt = new Date().toISOString();
+  const durationMinutes =
+    loginAt && !Number.isNaN(Date.parse(loginAt))
+      ? Math.max(0, Math.round((Date.parse(logoutAt) - Date.parse(loginAt)) / 60000))
+      : null;
+  const userAgent = String(req.header('user-agent') ?? '').slice(0, 160);
   req.session.destroy((error) => {
     if (error) { res.status(500).json({ error: 'Could not end the session.' }); return; }
+    void AuditLog.create({
+      action: 'USER_LOGOUT',
+      actorId: actor.id,
+      actorLabel: actor.loginId,
+      targetId: actor.id,
+      targetLabel: actor.loginId,
+      summary:
+        durationMinutes !== null
+          ? `${actor.displayName} signed out after ${durationMinutes} min.`
+          : `${actor.displayName} signed out.`,
+      metadata: { event: 'LOGOUT', loginAt, logoutAt, durationMinutes, userAgent },
+    }).catch(() => undefined);
     res.clearCookie('college_erp.sid', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/' });
     res.json({ data: { signedOut: true } });
   });

@@ -33,6 +33,7 @@ import {
   type StaffDetailFormValues,
 } from './AdminRoleDetailsAndReplacements';
 import WebsiteContentEditor from './WebsiteContentEditor';
+import FacultyRequestsView from './FacultyRequestsView';
 import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
 
 type Assignment = { role: string; departmentId?: string; classId?: string };
@@ -52,13 +53,26 @@ type DashboardData = {
 };
 type Department = { _id: string; code: string; name: string; description?: string; status: 'active' | 'inactive'; facultyCount?: number; hodName?: string };
 type UserRecord = { _id: string; loginId: string; displayName: string; email?: string; avatarUrl?: string; studentId?: string; assignments: Assignment[]; status: 'active' | 'inactive'; createdAt: string };
-type AuditEntry = { _id: string; action: string; actorLabel: string; targetLabel?: string; createdAt: string; summary: string };
+type AuditEntry = {
+  _id: string;
+  action: string;
+  actorLabel: string;
+  targetLabel?: string;
+  createdAt: string;
+  summary: string;
+  metadata?: {
+    loginAt?: string | null;
+    logoutAt?: string | null;
+    durationMinutes?: number | null;
+  };
+};
 type Notice = { title: string; message: string; tone: 'info' | 'warning' };
 type Section =
   | 'Dashboard'
   | 'Users & Roles'
   | 'Students'
   | 'Faculty'
+  | 'Faculty requests'
   | 'Departments'
   | 'Finance overview'
   | 'Academics'
@@ -84,6 +98,7 @@ const menu: { section: Section; icon: SwissIconName; group: 'overview' | 'manage
   { section: 'Users & Roles', icon: 'users', group: 'management' },
   { section: 'Students', icon: 'student', group: 'management' },
   { section: 'Faculty', icon: 'faculty', group: 'management' },
+  { section: 'Faculty requests', icon: 'check', group: 'management' },
   { section: 'Departments', icon: 'department', group: 'management' },
   { section: 'Finance overview', icon: 'finance', group: 'management' },
   { section: 'Academics', icon: 'academics', group: 'management' },
@@ -142,6 +157,23 @@ function initials(name: string): string {
  */
 function formatDate(value: string): string {
   return new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/**
+ * Purpose: Format an ISO timestamp into a readable date and time string for login/logout audit inspection.
+ * Inputs: ISO timestamp string.
+ * Outputs: Localized date-time string including hours, minutes, and seconds.
+ * Side Effects: None.
+ */
+function formatDateTime(value: string): string {
+  return new Date(value).toLocaleString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
 }
 
 /**
@@ -448,6 +480,9 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
       {(section === 'Users & Roles' || section === 'Students' || section === 'Faculty') && (
         <Users csrf={csrf} query={query} refresh={dataRefresh} section={section} user={user} onChanged={afterChange} />
       )}
+      {section === 'Faculty requests' && canUseAdminPortal && (
+        <FacultyRequestsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />
+      )}
       {section === 'Audit logs' && <AuditLogs csrf={csrf} query={query} refresh={dataRefresh} />}
       {section === 'System health' && isItCellAdmin && (
         <SystemHealthView csrf={csrf} refresh={dataRefresh} portalSwitcher={portalSwitcher} />
@@ -489,6 +524,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
         section !== 'Users & Roles' &&
         section !== 'Students' &&
         section !== 'Faculty' &&
+        (section !== 'Faculty requests' || !canUseAdminPortal) &&
         section !== 'Audit logs' &&
         section !== 'System health' &&
         section !== 'Active sessions' &&
@@ -1982,16 +2018,18 @@ function Users({
  */
 function AuditLogs({ csrf, query, refresh }: { csrf: string; query: string; refresh: number }) {
   const [items, setItems] = useState<AuditEntry[]>([]);
+  const [category, setCategory] = useState<'all' | 'auth'>('all');
   const [error, setError] = useState('');
 
   useEffect(() => {
-    request<{ items: AuditEntry[] }>('/admin/audit-logs?limit=100', csrf)
+    const suffix = category === 'auth' ? '&category=auth' : '';
+    request<{ items: AuditEntry[] }>(`/admin/audit-logs?limit=100${suffix}`, csrf)
       .then((result) => {
         setItems(result.items);
         setError('');
       })
       .catch((cause) => setError(cause instanceof Error ? cause.message : 'Unable to load audit history.'));
-  }, [csrf, refresh]);
+  }, [csrf, refresh, category]);
 
   const shown = items.filter((item) =>
     `${item.actorLabel} ${item.targetLabel ?? ''} ${item.action} ${item.summary}`.toLowerCase().includes(query.toLowerCase()),
@@ -2002,7 +2040,7 @@ function AuditLogs({ csrf, query, refresh }: { csrf: string; query: string; refr
       <PageHeader
         eyebrow="SECURITY & COMPLIANCE"
         title="Audit logs"
-        subtitle="Review sensitive account, delegation, and administrative activity."
+        subtitle="Review per-user login/logout timestamps, account changes, and administrative activity."
         actions={
           <button type="button" className="btn" onClick={() => window.print()}>
             <SwissIcon name="download" size={14} />
@@ -2011,28 +2049,70 @@ function AuditLogs({ csrf, query, refresh }: { csrf: string; query: string; refr
         }
       />
       {error && <InlineNotice tone="warning">{error}</InlineNotice>}
-      <SectionBlock title="Event ledger" caption="Immutable trail of administrative mutations" flushBody>
+      <SectionBlock
+        title="Event ledger"
+        caption="Immutable trail of logins, logouts, and administrative mutations"
+        action={
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${category === 'all' ? 'btn-primary' : ''}`}
+              onClick={() => setCategory('all')}
+            >
+              All events
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${category === 'auth' ? 'btn-primary' : ''}`}
+              onClick={() => setCategory('auth')}
+            >
+              Logins &amp; Logouts
+            </button>
+          </div>
+        }
+        flushBody
+      >
         <div className="table-wrap">
           <table className="data-table">
             <thead>
               <tr>
                 <th>Action</th>
-                <th>Performed by</th>
+                <th>User</th>
                 <th>Target</th>
-                <th>Summary</th>
-                <th>Date</th>
+                <th>Summary / Session</th>
+                <th>Date &amp; Time</th>
               </tr>
             </thead>
             <tbody>
-              {shown.map((item) => (
-                <tr key={item._id}>
-                  <td><StatusBadge status={item.action} tone="neutral" /></td>
-                  <td className="tabular-nums">{item.actorLabel}</td>
-                  <td className="tabular-nums">{item.targetLabel || '—'}</td>
-                  <td>{item.summary}</td>
-                  <td className="tabular-nums">{formatDate(item.createdAt)}</td>
-                </tr>
-              ))}
+              {shown.map((item) => {
+                const loginAt = item.metadata?.loginAt;
+                const logoutAt = item.metadata?.logoutAt;
+                const duration = item.metadata?.durationMinutes;
+                return (
+                  <tr key={item._id}>
+                    <td>
+                      <StatusBadge
+                        status={item.action}
+                        tone={item.action === 'USER_LOGIN' ? 'success' : item.action === 'USER_LOGOUT' ? 'warning' : 'neutral'}
+                      />
+                    </td>
+                    <td className="tabular-nums">{item.actorLabel}</td>
+                    <td className="tabular-nums">{item.targetLabel || '—'}</td>
+                    <td>
+                      <div>{item.summary}</div>
+                      {(loginAt || logoutAt) && (
+                        <div className="muted tabular-nums" style={{ fontSize: 11, marginTop: 2 }}>
+                          {loginAt ? `In: ${formatDateTime(loginAt)}` : ''}
+                          {loginAt && logoutAt ? ' · ' : ''}
+                          {logoutAt ? `Out: ${formatDateTime(logoutAt)}` : ''}
+                          {typeof duration === 'number' ? ` (${duration} min)` : ''}
+                        </div>
+                      )}
+                    </td>
+                    <td className="tabular-nums">{formatDateTime(item.createdAt)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
           {!shown.length && <EmptyState message="No matching audit events yet." />}
