@@ -364,10 +364,21 @@ function PortalRouter() {
     window.scrollTo({ top: 0 });
   }, []);
 
-  if (isAdminPath(pathname) || isFacultyPath(pathname) || isStudentPath(pathname) || isLibraryPath(pathname) || isParentPath(pathname) || isExamPath(pathname) || isCommPath(pathname) || window.location.hash) {
+  if (
+    isAdminPath(pathname) ||
+    isFacultyPath(pathname) ||
+    isStudentPath(pathname) ||
+    isLibraryPath(pathname) ||
+    isParentPath(pathname) ||
+    isExamPath(pathname) ||
+    isCommPath(pathname) ||
+    pathname === '/finance' ||
+    pathname.startsWith('/finance/') ||
+    window.location.hash
+  ) {
     return <App />;
   }
-  if (pathname === '/finance' || pathname.startsWith('/finance/') || isErpGatewayPath(pathname)) {
+  if (isErpGatewayPath(pathname)) {
     return <RootGateway onRoute={navigate} onBackToWebsite={() => navigate('/')} />;
   }
   return (
