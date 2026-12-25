@@ -2,6 +2,7 @@ services:
   - type: web
     name: college-erp
     runtime: node
+    region: singapore
     plan: free
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
