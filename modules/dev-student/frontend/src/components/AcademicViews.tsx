@@ -68,6 +68,9 @@ export function ProfileView({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [changingPass, setChangingPass] = useState(false);
 
+  const [alertChannel, setAlertChannel] = useState<'email' | 'whatsapp' | 'sms' | 'in_app'>('email');
+  const [savingAlertChannel, setSavingAlertChannel] = useState(false);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -173,6 +176,34 @@ export function ProfileView({
       setError(cause instanceof Error ? cause.message : 'Password change failed.');
     } finally {
       setChangingPass(false);
+    }
+  }
+
+  /**
+   * Purpose: Save the student's single preferred alert channel (email, whatsapp, sms, or in_app).
+   * Inputs: React FormEvent.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls POST /api/auth/update-notification-channel with CSRF token.
+   */
+  async function submitAlertChannel(event: FormEvent) {
+    event.preventDefault();
+    setError('');
+    setSavingAlertChannel(true);
+    try {
+      const res = await studentRequest<{ preferredNotificationChannel: 'email' | 'whatsapp' | 'sms' | 'in_app' }>(
+        '/auth/update-notification-channel',
+        csrf,
+        {
+          method: 'POST',
+          body: JSON.stringify({ channel: alertChannel }),
+        },
+      );
+      setAlertChannel(res.preferredNotificationChannel);
+      onSuccess(`Alerts will now be sent only via ${res.preferredNotificationChannel.toUpperCase()}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not update alert preference.');
+    } finally {
+      setSavingAlertChannel(false);
     }
   }
 
@@ -415,6 +446,32 @@ export function ProfileView({
             <div>
               <button className="btn btn-primary" type="submit" disabled={changingPass}>
                 {changingPass ? 'Updating…' : 'Update Password'}
+              </button>
+            </div>
+          </form>
+
+          <form
+            className="view-grid"
+            style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--border-grid)' }}
+            onSubmit={submitAlertChannel}
+          >
+            <div className="field">
+              <label htmlFor="student-alert-channel">Preferred Alert Channel (only 1 at a time)</label>
+              <select
+                id="student-alert-channel"
+                className="input"
+                value={alertChannel}
+                onChange={(e) => setAlertChannel(e.target.value as 'email' | 'whatsapp' | 'sms' | 'in_app')}
+              >
+                <option value="email">Email only</option>
+                <option value="whatsapp">WhatsApp only</option>
+                <option value="sms">SMS only</option>
+                <option value="in_app">In-App only (no external alert)</option>
+              </select>
+            </div>
+            <div>
+              <button className="btn" type="submit" disabled={savingAlertChannel}>
+                {savingAlertChannel ? 'Saving…' : 'Save Alert Preference'}
               </button>
             </div>
           </form>
