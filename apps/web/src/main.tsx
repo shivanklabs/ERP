@@ -321,9 +321,85 @@ function PortalRouter() {
   );
 }
 
+/**
+ * Purpose: Catch any runtime or lazy-chunk error inside portals and render the exact error message with a recovery action instead of a blank white screen.
+ * Inputs: React children subtree.
+ * Outputs: Rendered subtree or SwissAuthCard error recovery UI.
+ * Side Effects: Logs caught errors to console and auto-reloads once on stale chunk load failures.
+ */
+class PortalErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; errorMessage: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error: unknown) {
+    const message = error instanceof Error ? error.message : 'An unexpected rendering error occurred.';
+    return { hasError: true, errorMessage: message };
+  }
+
+  componentDidCatch(error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error('Portal render error:', error);
+    const isChunkError =
+      /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk/i.test(message);
+    if (isChunkError && typeof window !== 'undefined') {
+      const key = 'campusos:chunk-reload-attempted';
+      if (!window.sessionStorage.getItem(key)) {
+        window.sessionStorage.setItem(key, '1');
+        window.location.reload();
+      }
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <SwissAuthCard portalLabel="College ERP">
+          <h1>Could not open portal</h1>
+          <p>A runtime error interrupted this screen. Refreshing usually resolves updates after a deployment.</p>
+          <div className="login-error" role="alert" style={{ marginTop: 12, wordBreak: 'break-word' }}>
+            {this.state.errorMessage}
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                window.sessionStorage.removeItem('campusos:chunk-reload-attempted');
+                window.location.reload();
+              }}
+            >
+              Reload page
+            </button>
+            <a className="btn" href="/erp">Go to Sign In</a>
+          </div>
+        </SwissAuthCard>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    const key = 'campusos:chunk-reload-attempted';
+    if (!window.sessionStorage.getItem(key)) {
+      window.sessionStorage.setItem(key, '1');
+      window.location.reload();
+    }
+  });
+}
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <PortalRouter />
+    <PortalErrorBoundary>
+      <PortalRouter />
+    </PortalErrorBoundary>
   </React.StrictMode>,
 );
 
