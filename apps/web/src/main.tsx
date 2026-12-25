@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useState, type FormEvent } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState, type FormEvent } from 'react';
 import ReactDOM from 'react-dom/client';
-import { SwissAuthCard } from '../../../shared/components/src';
+import { LoadingState, SwissAuthCard } from '../../../shared/components/src';
 import App from './App';
-import CollegeWebsite from './CollegeWebsite';
 import './styles.css';
+
+const CollegeWebsite = lazy(() => import('./CollegeWebsite'));
 
 type PortalActor = {
   id: string;
@@ -313,7 +314,11 @@ function PortalRouter() {
   if (pathname === '/finance' || pathname.startsWith('/finance/') || isErpGatewayPath(pathname)) {
     return <RootGateway onRoute={navigate} onBackToWebsite={() => navigate('/')} />;
   }
-  return <CollegeWebsite onNavigate={navigate} />;
+  return (
+    <Suspense fallback={<LoadingState message="Loading DPG Degree College…" />}>
+      <CollegeWebsite onNavigate={navigate} />
+    </Suspense>
+  );
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
