@@ -229,6 +229,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
               src={COLLEGE_INFO.logoSrc}
               alt="DPG Degree College Crest and Title"
               className="cw-logo-img"
+              decoding="async"
             />
             <div className="cw-brand-meta">
               <div className="cw-brand-accreditation">{COLLEGE_INFO.accreditationLine}</div>
@@ -368,6 +369,8 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                     src={currentHero.image}
                     alt={currentHero.title}
                     className="cw-hero-img"
+                    decoding="async"
+                    fetchPriority="high"
                   />
                   <div className="cw-media-caption">
                     <div>
@@ -437,6 +440,8 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                   src={content.about.image}
                   alt={content.copy.aboutImageAlt}
                   className="cw-about-img"
+                  loading="lazy"
+                  decoding="async"
                 />
                 <div className="cw-about-photo-foot">
                   <span>{COLLEGE_INFO.shortName}, Gurugram — Faculty &amp; Academic Leadership</span>
@@ -695,6 +700,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                       alt={facility.title}
                       className="cw-facility-img"
                       loading="lazy"
+                      decoding="async"
                     />
                   </button>
                   <div className="cw-facility-body">
@@ -896,6 +902,8 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
               src={activeFacility.image}
               alt={activeFacility.title}
               className="cw-modal-img"
+              loading="lazy"
+              decoding="async"
             />
             <div className="cw-facility-cat">{activeFacility.categoryLabel}</div>
             <p className="cw-body-copy">{activeFacility.caption}</p>
