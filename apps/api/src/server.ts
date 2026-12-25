@@ -16,6 +16,7 @@ import helmet from 'helmet';
 import mongoose from 'mongoose';
 import { authRouter } from './routes/auth.js';
 import { createWebsitePublicRouter } from '../../../modules/shivank-admin/backend/src/websitePublicRoutes.js';
+import { createFacultyAccountRequestPublicRouter } from '../../../modules/shivank-admin/backend/src/facultyAccountRequestRoutes.js';
 import { adminRouter } from '../../../modules/shivank-admin/backend/src/routes.js';
 import { User } from '../../../modules/shivank-admin/database/models/User.js';
 import { WebsiteContentModel } from '../../../modules/shivank-admin/database/models/WebsiteContent.js';
@@ -266,6 +267,7 @@ app.use((_req, res, next) => {
 app.get('/api/health', (_req, res) => res.json({ data: { status: 'ok' } }));
 app.use('/api/auth', authRouter);
 app.use('/api/public', createWebsitePublicRouter(publicInquiryLimiter));
+app.use('/api/public', createFacultyAccountRequestPublicRouter(publicInquiryLimiter));
 app.use('/api/admin', adminRouter);
 const commWriteLimiter = rateLimit({
   windowMs: 60 * 1000,

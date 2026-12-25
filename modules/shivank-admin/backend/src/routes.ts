@@ -8,6 +8,7 @@ import { AdminSetting } from '../../database/models/AdminSetting.js';
 import { academicAdminRouter } from './academicAdminRoutes.js';
 import { examAdminRouter } from './examAdminRoutes.js';
 import { facultyReplacementRouter } from './facultyReplacementRoutes.js';
+import { facultyAccountRequestAdminRouter } from './facultyAccountRequestRoutes.js';
 import { websiteAdminRouter } from './websiteAdminRoutes.js';
 import { AuditLog } from '../../database/models/AuditLog.js';
 import { Department } from '../../database/models/Department.js';
@@ -864,7 +865,12 @@ adminRouter.get('/audit-logs', requireAnyRole(...adminRoles), async (req, res, n
   try {
     const actor = actorFrom(res);
     const { limit, page } = paginationSchema.parse(req.query);
-    const items = await AuditLog.find(inRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL') ? {} : { actorId: actor.id }).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean();
+    const category = typeof req.query.category === 'string' ? req.query.category.trim().toLowerCase() : '';
+    const filter: Record<string, unknown> = inRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL') ? {} : { actorId: actor.id };
+    if (category === 'auth') {
+      filter.action = { $in: ['USER_LOGIN', 'USER_LOGOUT'] };
+    }
+    const items = await AuditLog.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean();
     res.json({ data: { items: items.map((item) => ({ ...item, _id: String(item._id), actorId: String(item.actorId), createdAt: item.createdAt.toISOString() })) } });
   } catch (error) { next(error); }
 });
@@ -1850,5 +1856,6 @@ adminRouter.put('/users/:id/details', requireAnyRole(...adminRoles, 'CLASS_MENTO
 
 adminRouter.use('/examinations', examAdminRouter);
 adminRouter.use('/faculty-replacements', facultyReplacementRouter);
+adminRouter.use('/faculty-account-requests', facultyAccountRequestAdminRouter);
 
 export const ADMIN_MODULE_ROLES = adminRoles;

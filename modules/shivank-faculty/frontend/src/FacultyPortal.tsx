@@ -13,6 +13,7 @@ import {
 import type { FacultyResource, WorkspaceManifest } from '../../shared/contracts';
 import { FacultyAssignmentsDesk, FacultyAttendanceDesk, FacultyMarksDesk } from './FacultyAcademicDesks';
 import { FacultyDashboardView, FacultyDirectoryView, FacultyScopedResourceView, FacultyTasksView } from './FacultyViews';
+import FacultyAccountRequestForm from './FacultyAccountRequestForm';
 import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
 
 type ApiEnvelope<T> = { data: T; error?: string; message?: string; requestId?: string };
@@ -73,6 +74,7 @@ const GROUP_LABELS: Record<'overview' | 'work' | 'academics' | 'operations', str
 export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: PortalSwitchOption[] }) {
   const [csrf, setCsrf] = useState('');
   const [authChecked, setAuthChecked] = useState(false);
+  const [showRegister, setShowRegister] = useState(false);
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -346,6 +348,9 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
   }
 
   if (!bootstrap) {
+    if (showRegister) {
+      return <FacultyAccountRequestForm onBack={() => setShowRegister(false)} />;
+    }
     return (
       <SwissAuthCard portalLabel="Faculty Portal">
         <h1>Sign in to Faculty Workspace</h1>
@@ -378,6 +383,17 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
           </div>
           {authError && <div className="login-error" role="alert">{authError}</div>}
           <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>Sign in</button>
+          <button
+            type="button"
+            className="btn"
+            style={{ width: '100%', marginTop: 4 }}
+            onClick={() => {
+              setAuthError('');
+              setShowRegister(true);
+            }}
+          >
+            Create Faculty Account
+          </button>
         </form>
       </SwissAuthCard>
     );

@@ -5,6 +5,7 @@ import App from './App';
 import './styles.css';
 
 const CollegeWebsite = lazy(() => import('./CollegeWebsite'));
+const FacultyAccountRequestForm = lazy(() => import('../../../modules/shivank-faculty/frontend/src/FacultyAccountRequestForm'));
 
 type PortalActor = {
   id: string;
@@ -198,6 +199,7 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [showFacultyRegister, setShowFacultyRegister] = useState(false);
 
   /**
    * Purpose: Resolve the authenticated actor's target portal path.
@@ -285,6 +287,14 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
 
   if (delegateToAdmin) return <App />;
 
+  if (showFacultyRegister) {
+    return (
+      <Suspense fallback={<LoadingState message="Loading Faculty registration form…" />}>
+        <FacultyAccountRequestForm onBack={() => setShowFacultyRegister(false)} />
+      </Suspense>
+    );
+  }
+
   if (checking) {
     return (
       <SwissAuthCard portalLabel="College ERP">
@@ -326,6 +336,19 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
           {submitting ? 'Signing in…' : 'Sign in securely'}
         </button>
       </form>
+      <div className="helper" style={{ marginTop: 12 }}>
+        <button
+          type="button"
+          className="btn"
+          style={{ width: '100%' }}
+          onClick={() => setShowFacultyRegister(true)}
+        >
+          Create Faculty Account (Faculty Only)
+        </button>
+        <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>
+          Only for Faculty &amp; Academic Staff. Student &amp; Parent accounts are issued by the college.
+        </div>
+      </div>
       {onBackToWebsite && (
         <div className="helper" style={{ marginTop: 10 }}>
           <button
