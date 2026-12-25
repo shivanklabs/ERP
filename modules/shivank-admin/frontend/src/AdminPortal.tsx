@@ -160,7 +160,64 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
   const [loginError, setLoginError] = useState('');
   const [toast, setToast] = useState('');
   const [query, setQuery] = useState('');
+  const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestionItem[]>([]);
   const [dataRefresh, setDataRefresh] = useState(0);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    const isUserSection = section === 'Users & Roles' || section === 'Students' || section === 'Faculty';
+    const isDeptSection = section === 'Departments';
+    if (!user || !csrf || (!isUserSection && !isDeptSection) || trimmed.length < 1) {
+      setSearchSuggestions([]);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      if (isUserSection) {
+        const params = new URLSearchParams({ search: trimmed, limit: '8' });
+        void fetch(`/api/admin/users?${params.toString()}`, { credentials: 'include' })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((payload: { users?: Array<{ id?: string; _id?: string; displayName: string; loginId: string; studentId?: string; primaryRole?: string }> } | null) => {
+            if (!active || !payload?.users) return;
+            setSearchSuggestions(
+              payload.users.map((u) => ({
+                id: u.id ?? u._id ?? u.loginId,
+                label: u.displayName,
+                code: u.loginId,
+                meta: [u.primaryRole, u.studentId ? `ID: ${u.studentId}` : ''].filter(Boolean).join(' • '),
+                searchValue: u.loginId,
+              })),
+            );
+          })
+          .catch(() => {
+            if (active) setSearchSuggestions([]);
+          });
+      } else {
+        const params = new URLSearchParams({ search: trimmed });
+        void fetch(`/api/admin/departments?${params.toString()}`, { credentials: 'include' })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((payload: { departments?: Array<{ id?: string; _id?: string; name: string; code: string }> } | null) => {
+            if (!active || !payload?.departments) return;
+            setSearchSuggestions(
+              payload.departments.slice(0, 8).map((d) => ({
+                id: d.id ?? d._id ?? d.code,
+                label: d.name,
+                code: d.code,
+                meta: 'Department',
+                searchValue: d.code,
+              })),
+            );
+          })
+          .catch(() => {
+            if (active) setSearchSuggestions([]);
+          });
+      }
+    }, 180);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [user, csrf, query, section]);
 
   const flash = useCallback((message: string) => {
     setToast(message);
@@ -318,64 +375,6 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
       items: visibleMenu.filter((i) => i.group === 'system').map((i) => ({ id: i.section, label: i.section, icon: i.icon })),
     },
   ];
-
-  const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestionItem[]>([]);
-
-  useEffect(() => {
-    const trimmed = query.trim();
-    const isUserSection = section === 'Users & Roles' || section === 'Students' || section === 'Faculty';
-    const isDeptSection = section === 'Departments';
-    if (!csrf || (!isUserSection && !isDeptSection) || trimmed.length < 1) {
-      setSearchSuggestions([]);
-      return;
-    }
-    let active = true;
-    const timer = window.setTimeout(() => {
-      if (isUserSection) {
-        const params = new URLSearchParams({ search: trimmed, limit: '8' });
-        void fetch(`/api/admin/users?${params.toString()}`, { credentials: 'include' })
-          .then((res) => (res.ok ? res.json() : null))
-          .then((payload: { users?: Array<{ id?: string; _id?: string; displayName: string; loginId: string; studentId?: string; primaryRole?: string }> } | null) => {
-            if (!active || !payload?.users) return;
-            setSearchSuggestions(
-              payload.users.map((u) => ({
-                id: u.id ?? u._id ?? u.loginId,
-                label: u.displayName,
-                code: u.loginId,
-                meta: [u.primaryRole, u.studentId ? `ID: ${u.studentId}` : ''].filter(Boolean).join(' • '),
-                searchValue: u.loginId,
-              })),
-            );
-          })
-          .catch(() => {
-            if (active) setSearchSuggestions([]);
-          });
-      } else {
-        const params = new URLSearchParams({ search: trimmed });
-        void fetch(`/api/admin/departments?${params.toString()}`, { credentials: 'include' })
-          .then((res) => (res.ok ? res.json() : null))
-          .then((payload: { departments?: Array<{ id?: string; _id?: string; name: string; code: string }> } | null) => {
-            if (!active || !payload?.departments) return;
-            setSearchSuggestions(
-              payload.departments.slice(0, 8).map((d) => ({
-                id: d.id ?? d._id ?? d.code,
-                label: d.name,
-                code: d.code,
-                meta: 'Department',
-                searchValue: d.code,
-              })),
-            );
-          })
-          .catch(() => {
-            if (active) setSearchSuggestions([]);
-          });
-      }
-    }, 180);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [csrf, query, section]);
 
   function changeSection(next: Section) {
     setSection(next);
