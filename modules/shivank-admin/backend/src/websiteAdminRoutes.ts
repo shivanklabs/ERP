@@ -7,6 +7,7 @@ import { AuditLog } from '../../database/models/AuditLog.js';
 import { WebsiteContentModel } from '../../database/models/WebsiteContent.js';
 import type { WebsiteSectionKey } from '../../shared/websiteContent.js';
 import { websiteContentSchema, websiteSectionSchemas } from './websiteContentValidation.js';
+import { invalidateWebsiteContentCache } from './websitePublicRoutes.js';
 import { getWebsiteMediaBucket, MAX_WEBSITE_IMAGE_BYTES, WEBSITE_IMAGE_TYPES, websiteImageMatchesMime } from './websiteMedia.js';
 
 export const websiteAdminRouter = Router();
@@ -92,6 +93,7 @@ websiteAdminRouter.put('/content/:section', async (req, res, next) => {
     record.revision += 1;
     record.updatedBy = new mongoose.Types.ObjectId(actorFrom(res).id);
     await record.save();
+    invalidateWebsiteContentCache();
     await writeWebsiteAudit(actorFrom(res), 'WEBSITE_CONTENT_UPDATED', 'Updated public website content.', section, {
       section,
       revision: record.revision,
