@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
+  DialogModal,
   EmptyState,
   InlineNotice,
   PortalShell,
@@ -14,6 +15,7 @@ import type { FacultyResource, WorkspaceManifest } from '../../shared/contracts'
 import { FacultyAssignmentsDesk, FacultyAttendanceDesk, FacultyMarksDesk } from './FacultyAcademicDesks';
 import { FacultyDashboardView, FacultyDirectoryView, FacultyScopedResourceView, FacultyTasksView } from './FacultyViews';
 import FacultyAccountRequestForm from './FacultyAccountRequestForm';
+import ForgotCredentialsForm from './ForgotCredentialsForm';
 import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
 
 type ApiEnvelope<T> = { data: T; error?: string; message?: string; requestId?: string };
@@ -75,6 +77,14 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
   const [csrf, setCsrf] = useState('');
   const [authChecked, setAuthChecked] = useState(false);
   const [showRegister, setShowRegister] = useState(false);
+  const [showForgot, setShowForgot] = useState(false);
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [newLoginIdInput, setNewLoginIdInput] = useState('');
+  const [accountCurrentPass, setAccountCurrentPass] = useState('');
+  const [accountNewPass, setAccountNewPass] = useState('');
+  const [accountMsg, setAccountMsg] = useState('');
+  const [accountErr, setAccountErr] = useState('');
+  const [accountBusy, setAccountBusy] = useState(false);
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -351,6 +361,9 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     if (showRegister) {
       return <FacultyAccountRequestForm onBack={() => setShowRegister(false)} />;
     }
+    if (showForgot) {
+      return <ForgotCredentialsForm onBack={() => setShowForgot(false)} />;
+    }
     return (
       <SwissAuthCard portalLabel="Faculty Portal">
         <h1>Sign in to Faculty Workspace</h1>
@@ -394,6 +407,17 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
           >
             Create Faculty Account
           </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ width: '100%', marginTop: 2 }}
+            onClick={() => {
+              setAuthError('');
+              setShowForgot(true);
+            }}
+          >
+            Forgot Login ID / Password?
+          </button>
         </form>
       </SwissAuthCard>
     );
@@ -418,9 +442,136 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
       portalSwitcher={portalSwitcher}
       userName={bootstrap.user.displayName}
       userRole={bootstrap.manifest.personaLabel}
+      sidebarExtra={
+        <div style={{ padding: '8px 12px' }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ width: '100%' }}
+            onClick={() => {
+              setNewLoginIdInput(bootstrap.user.loginId);
+              setAccountCurrentPass('');
+              setAccountNewPass('');
+              setAccountMsg('');
+              setAccountErr('');
+              setShowAccountModal(true);
+            }}
+          >
+            My Account (ID / Password)
+          </button>
+        </div>
+      }
       onSignOut={() => { void handleSignOut(); }}
       toast={toast}
     >
+      {showAccountModal && (
+        <DialogModal
+          title="My Account Settings"
+          subtitle={`Current Login ID: ${bootstrap.user.loginId}`}
+          onClose={() => { if (!accountBusy) setShowAccountModal(false); }}
+        >
+          {accountErr && <InlineNotice tone="error">{accountErr}</InlineNotice>}
+          {accountMsg && <InlineNotice tone="info">{accountMsg}</InlineNotice>}
+          <form
+            className="login-form"
+            style={{ marginBottom: 16 }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              setAccountErr('');
+              setAccountMsg('');
+              setAccountBusy(true);
+              void (async () => {
+                try {
+                  const res = await api<{ loginId: string }>('/auth/update-login-id', {
+                    method: 'POST',
+                    body: JSON.stringify({ newLoginId: newLoginIdInput }),
+                  });
+                  setAccountMsg(`Login ID updated to ${res.loginId}.`);
+                  showToast(`Login ID updated to ${res.loginId}.`);
+                  await loadBootstrap();
+                } catch (cause) {
+                  setAccountErr(cause instanceof Error ? cause.message : 'Could not update Login ID.');
+                } finally {
+                  setAccountBusy(false);
+                }
+              })();
+            }}
+          >
+            <div className="field">
+              <label htmlFor="my-new-login-id">Change Login ID / Username</label>
+              <input
+                id="my-new-login-id"
+                className="input"
+                required
+                minLength={3}
+                maxLength={40}
+                value={newLoginIdInput}
+                onChange={(e) => setNewLoginIdInput(e.target.value)}
+                placeholder="e.g. FAC-RAJESH-CS"
+              />
+            </div>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={accountBusy}>
+              Save Login ID
+            </button>
+          </form>
+          <form
+            className="login-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setAccountErr('');
+              setAccountMsg('');
+              setAccountBusy(true);
+              void (async () => {
+                try {
+                  await api('/auth/change-password', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      currentPassword: accountCurrentPass,
+                      newPassword: accountNewPass,
+                    }),
+                  });
+                  setAccountCurrentPass('');
+                  setAccountNewPass('');
+                  setAccountMsg('Password updated successfully.');
+                  showToast('Password updated successfully.');
+                  await loadBootstrap();
+                } catch (cause) {
+                  setAccountErr(cause instanceof Error ? cause.message : 'Could not update password.');
+                } finally {
+                  setAccountBusy(false);
+                }
+              })();
+            }}
+          >
+            <div className="field">
+              <label htmlFor="my-curr-pass">Current Password</label>
+              <input
+                id="my-curr-pass"
+                className="input"
+                type="password"
+                required
+                value={accountCurrentPass}
+                onChange={(e) => setAccountCurrentPass(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="my-new-pass">New Password (min 6 chars)</label>
+              <input
+                id="my-new-pass"
+                className="input"
+                type="password"
+                required
+                minLength={6}
+                value={accountNewPass}
+                onChange={(e) => setAccountNewPass(e.target.value)}
+              />
+            </div>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={accountBusy}>
+              Update Password
+            </button>
+          </form>
+        </DialogModal>
+      )}
       {activeNav === 'communication' ? (
         <EmbeddedCommDesk mode="faculty" />
       ) : bootstrap.manifest.navigation.length === 0 ? (
