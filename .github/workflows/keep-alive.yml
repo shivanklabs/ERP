@@ -17,5 +17,5 @@ jobs:
       - name: Ping ERP health endpoint
         run: |
           curl --silent --show-error --fail --max-time 60 --retry 1 --retry-delay 5 \
-            "https://college-erp-u2yy.onrender.com/api/health"
+            "https://college-erp-oagb.onrender.com/api/health"
           echo ""
