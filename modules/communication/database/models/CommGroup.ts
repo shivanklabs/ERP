@@ -3,6 +3,18 @@ import { model, Schema, type InferSchemaType } from 'mongoose';
 export const COMM_GROUP_TYPES = ['STUDENT_CHAT', 'FACULTY_OFFICIAL'] as const;
 export type CommGroupType = (typeof COMM_GROUP_TYPES)[number];
 
+const commGroupJoinRequestSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    loginId: { type: String, required: true, trim: true, maxlength: 60 },
+    displayName: { type: String, required: true, trim: true, maxlength: 120 },
+    role: { type: String, required: true, trim: true, maxlength: 40 },
+    note: { type: String, trim: true, maxlength: 240, default: '' },
+    requestedAt: { type: Date, default: () => new Date() },
+  },
+  { _id: false },
+);
+
 const commGroupSchema = new Schema(
   {
     groupCode: { type: String, required: true, unique: true, trim: true, uppercase: true, maxlength: 32 },
@@ -16,6 +28,7 @@ const commGroupSchema = new Schema(
     announcementOnly: { type: Boolean, default: false },
     adminIds: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
     memberIds: { type: [Schema.Types.ObjectId], ref: 'User', default: [], index: true },
+    joinRequests: { type: [commGroupJoinRequestSchema], default: [] },
     lastMessagePreview: { type: String, trim: true, maxlength: 180, default: '' },
     lastMessageAt: { type: Date, default: Date.now, index: true },
     messageCount: { type: Number, default: 0, min: 0 },
