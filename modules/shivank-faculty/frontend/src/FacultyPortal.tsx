@@ -275,13 +275,37 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     }
   }
 
+  /**
+   * Purpose: Sign out cleanly using a fresh CSRF token and reset all Faculty Portal auth and temp-password UI state.
+   * Inputs: None.
+   * Outputs: Promise<void>.
+   * Side Effects: Fetches /api/auth/csrf, calls POST /api/auth/logout, clears sessionStorage hints, and resets local auth state.
+   */
   async function handleSignOut() {
-    await fetch('/api/auth/logout', {
-      method: 'POST',
-      headers: csrf ? { 'X-CSRF-Token': csrf } : undefined,
-      credentials: 'include',
-    }).catch(() => undefined);
+    try {
+      const csrfRes = await fetch('/api/auth/csrf', { credentials: 'include' });
+      const csrfBody = (await csrfRes.json().catch(() => ({}))) as ApiEnvelope<{ token?: string }>;
+      const activeCsrf = csrfRes.ok && csrfBody.data?.token ? csrfBody.data.token : csrf;
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: activeCsrf ? { 'X-CSRF-Token': activeCsrf } : undefined,
+        credentials: 'include',
+      });
+    } catch {
+      // Proceed with local cleanup even if session already expired.
+    }
+    try {
+      window.sessionStorage.removeItem('campusos:admin-user-hint');
+      window.sessionStorage.removeItem('campusos:last-portal-hint');
+    } catch {
+      // Ignore storage errors.
+    }
     setBootstrap(null);
+    setMustChangePassword(false);
+    setCurrentPassword('');
+    setNewPassword('');
+    setPassword('');
+    setAuthError('');
     setCsrf('');
     window.dispatchEvent(new Event('campusos:auth-changed'));
   }
