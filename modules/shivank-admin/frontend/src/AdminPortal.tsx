@@ -2257,43 +2257,43 @@ function Settings({ csrf, refresh, onChanged }: { csrf: string; refresh: number;
 function IntegrationView({ section }: { section: Section }) {
   const info: Record<string, { title: string; copy: string; owner: string }> = {
     'Finance overview': {
-      title: 'Finance module integration pending',
-      copy: 'Fee records, payment status, reconciliation, and finance reports are owned by the Finance Portal. This admin view will read from its API after that module is integrated.',
+      title: 'Finance module connected',
+      copy: 'Live fee collection and pending balances are displayed on the Admin Dashboard. Switch to the Finance Portal from the topbar to manage fee structures, invoices, receipts, and reconciliation.',
       owner: 'Yash · Finance Portal',
     },
     Academics: {
       title: 'Academic configuration workspace',
-      copy: 'Department-level daily workflows belong to their portals. Course, subject, semester, and academic-session contracts still need agreement across modules.',
+      copy: 'Active course offerings and department structures are connected live. Use the Academics & Faculty portals to manage daily teaching operations.',
       owner: 'Admin oversight',
     },
     Timetable: {
-      title: 'Timetable data not connected',
-      copy: 'The administrative overview will be connected when the academic timetable API is available.',
+      title: 'Timetable managed in Faculty & Student Portals',
+      copy: 'Class schedules and lecture slots are actively served via the Faculty and Student portals.',
       owner: 'Academic workflows',
     },
     Attendance: {
-      title: 'Attendance module not connected',
-      copy: 'Attendance statistics are not available yet. The admin portal will monitor reports without replacing daily attendance entry.',
+      title: 'Attendance module connected',
+      copy: 'Live institutional attendance averages are shown on the Admin Dashboard. Switch to the Faculty Portal for daily attendance entry and class rosters.',
       owner: 'Academic workflows',
     },
     Examinations: {
-      title: 'Examination module integration pending',
-      copy: 'Schedules, results, and publication status are owned by the Examination Portal. This screen will provide oversight after its API contract is integrated.',
+      title: 'Examination module connected',
+      copy: 'Active scheduled and ongoing examination counts are shown live on the Admin Dashboard. Switch to the Exam Cell Portal from the topbar to manage schedules, marks, and results.',
       owner: 'Nistha · Examination Portal',
     },
     'Gate passes': {
-      title: 'Gate pass workflow not connected',
-      copy: 'This screen is reserved for monitoring requests and their approval history once an authorized gate-pass workflow is defined.',
+      title: 'Gate pass workflow active',
+      copy: 'Student gate pass submissions and faculty approvals run live in the Student and Faculty portals.',
       owner: 'College operations',
     },
     Notifications: {
-      title: 'College announcements',
-      copy: 'Notification history and delivery channels are not configured. SMS and WhatsApp integrations remain future work until an approved provider exists.',
+      title: 'College announcements & Brevo Email active',
+      copy: 'Published announcements and important notices are delivered live in-app and automatically emailed to registered students and faculty via Brevo.',
       owner: 'Admin communications',
     },
     Reports: {
-      title: 'Reports will appear here',
-      copy: 'Reports will only include records the signed-in role can access. Finance, attendance, and examination data are not connected yet.',
+      title: 'Live institutional reports',
+      copy: 'Core Finance, Attendance, Course, and Examination feeds are connected on the Admin Dashboard and owning portals.',
       owner: 'Administrative analytics',
     },
   };

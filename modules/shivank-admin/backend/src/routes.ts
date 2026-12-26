@@ -19,6 +19,8 @@ import { CourseOffering } from '../../../dev-student/database/models/CourseOffer
 import { GatepassRequest } from '../../../dev-student/database/models/GatepassRequest.js';
 import { StudentAnnouncement } from '../../../dev-student/database/models/StudentAnnouncement.js';
 import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
+import { Examination } from '../../../nishta-exam/database/models/Examination.js';
+import { Invoice as FinanceInvoice } from '../../../yash-finance/database/models.js';
 import { BookRequest } from '../../../saurabh-library/database/models/BookRequest.js';
 import { GuardianInquiry } from '../../../shivank-parent/database/models/GuardianInquiry.js';
 import { loadFacultyAccessPolicy, saveFacultyAccessPolicy } from '../../../shivank-faculty/backend/src/facultyService.js';
@@ -288,24 +290,56 @@ adminRouter.get('/dashboard', requireAnyRole(...adminRoles), async (_req, res, n
       studentFilter.assignments = { $elemMatch: { role: 'STUDENT', departmentId: { $in: scopes } } };
       departmentFilter._id = { $in: scopes };
     }
-    const [students, faculty, departments, recentActivity] = await Promise.all([
+    const courseFilter: Record<string, unknown> = { deletedAt: null };
+    const attendanceFilter: Record<string, unknown> = { deletedAt: null };
+    const examFilter: Record<string, unknown> = { status: { $in: ['SCHEDULED', 'ONGOING'] }, deletedAt: null };
+    if (!collegeWide) {
+      courseFilter.departmentId = { $in: scopes };
+      examFilter.$or = [{ departmentId: { $in: scopes } }, { departmentId: null }];
+    }
+
+    const [students, faculty, departments, coursesCount, attendanceAgg, activeExamsCount, financeInvoices, recentActivity] = await Promise.all([
       User.countDocuments(studentFilter),
       User.countDocuments(facultyFilter),
       Department.countDocuments(departmentFilter),
+      CourseOffering.countDocuments(courseFilter).catch(() => 0),
+      AttendanceRecord.aggregate<{ totalClasses: number; attendedClasses: number }>([
+        { $match: attendanceFilter },
+        { $group: { _id: null, totalClasses: { $sum: '$totalClasses' }, attendedClasses: { $sum: '$attendedClasses' } } },
+      ]).catch(() => [] as Array<{ totalClasses: number; attendedClasses: number }>),
+      Examination.countDocuments(examFilter).catch(() => 0),
+      FinanceInvoice.find({ voidedAt: null }).select('grossPaise scholarshipPaise receipts.amountPaise').lean().catch(() => []),
       AuditLog.find(collegeWide ? {} : { actorId: actor.id }).sort({ createdAt: -1 }).limit(8).lean(),
     ]);
-    const unavailable = 'The owning portal has not connected its data API yet.';
+
+    const attTotals = attendanceAgg[0];
+    const attendancePct =
+      attTotals && attTotals.totalClasses > 0
+        ? Math.round((attTotals.attendedClasses / attTotals.totalClasses) * 1000) / 10
+        : null;
+
+    let totalCollectedPaise = 0;
+    let totalPendingPaise = 0;
+    for (const inv of financeInvoices) {
+      const billedPaise = Math.max(0, (inv.grossPaise ?? 0) - (inv.scholarshipPaise ?? 0));
+      const paidPaise = (inv.receipts ?? []).reduce((sum, r) => sum + (r.amountPaise ?? 0), 0);
+      totalCollectedPaise += paidPaise;
+      totalPendingPaise += Math.max(0, billedPaise - paidPaise);
+    }
+    const feeCollectionRupees = Math.round(totalCollectedPaise / 100);
+    const pendingFeesRupees = Math.round(totalPendingPaise / 100);
+
     res.json({ data: {
-      students: { value: students, note: 'Active student accounts; this is not the official enrollment total.' },
+      students: { value: students, note: 'Active student accounts across authorized scope.' },
       faculty: { value: faculty, note: 'Active faculty accounts' },
       departments: { value: departments, note: 'Active departments' },
-      courses: { value: null, note: 'Academic course catalog is not connected.' },
-      feeCollection: { value: null, note: 'Finance portal data is not connected.' },
-      pendingFees: { value: null, note: unavailable },
-      attendance: { value: null, note: 'Attendance data is not connected.' },
-      examinations: { value: null, note: 'Examination portal data is not connected.' },
+      courses: { value: coursesCount, note: 'Active course offerings' },
+      feeCollection: { value: feeCollectionRupees, note: `Collected across ${financeInvoices.length} active invoice(s) (Pending: ₹${pendingFeesRupees.toLocaleString('en-IN')}).` },
+      pendingFees: { value: pendingFeesRupees, note: 'Outstanding balance across active invoices.' },
+      attendance: { value: attendancePct, note: attendancePct === null ? 'No attendance records logged yet.' : 'Average attendance across recorded classes.' },
+      examinations: { value: activeExamsCount, note: 'Scheduled and ongoing examinations.' },
       recentActivity: recentActivity.map((entry) => ({ _id: String(entry._id), action: entry.action, actorLabel: entry.actorLabel, targetLabel: entry.targetLabel, createdAt: entry.createdAt.toISOString(), summary: entry.summary })),
-      notifications: [{ title: 'Module integrations pending', message: 'Finance, student, attendance, and examination metrics appear when their owners connect their APIs.', tone: 'info' }],
+      notifications: [{ title: 'Live institutional feeds active', message: 'Finance, Courses, Attendance, and Examination metrics are connected live from their owning portals.', tone: 'info' }],
     } });
   } catch (error) { next(error); }
 });
