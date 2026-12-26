@@ -12,13 +12,22 @@ import {
   FacultyAccountRequest,
 } from '../../database/models/FacultyAccountRequest.js';
 import { User, type UserRole } from '../../database/models/User.js';
-import { buildNameLoginIdSlug } from './securityPolicy.js';
+import { buildNameLoginIdSlug, isDeliverableEmailDomain, normalizeValidPhone } from './securityPolicy.js';
 import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 
 const createRequestSchema = z.object({
   displayName: z.string().trim().min(2, 'Full name is required.').max(120),
-  email: z.string().trim().email('Enter a valid email address.').max(254),
-  phone: z.string().trim().regex(/^\+?[0-9(). -]{7,24}$/, 'Enter a valid phone number.'),
+  email: z
+    .string()
+    .trim()
+    .email('Enter a valid email address.')
+    .max(254)
+    .refine(isDeliverableEmailDomain, 'Use a valid Gmail, Outlook, Yahoo, or verified college domain email (fake/disposable domains are not allowed).'),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^\+?[0-9(). -]{10,24}$/, 'Enter a valid 10+ digit mobile number.')
+    .refine((val) => normalizeValidPhone(val) !== null, 'Enter a valid 10 to 15 digit mobile number.'),
   alternateEmail: z.string().trim().email('Enter a valid alternate email.').max(254).optional().or(z.literal('')),
   requestedRole: z.enum(FACULTY_REQUEST_ROLES).default('FACULTY'),
   isSubjectTeacher: z.boolean().optional().default(false),

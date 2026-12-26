@@ -1,15 +1,19 @@
 import { useState, type FormEvent } from 'react';
 import { SwissAuthCard } from '../../../../shared/components/src';
 
+type RecoveryChannel = 'email' | 'whatsapp' | 'sms';
+
 /**
- * Purpose: Render the 2-step email/WhatsApp OTP recovery screen for recovering a forgotten Login ID and optionally creating a new password.
+ * Purpose: Render the 2-step account recovery flow letting users choose Email, WhatsApp, or SMS to receive a 6-digit OTP, recover their Login ID, and optionally set a new password.
  * Inputs: onBack callback to return to the sign-in screen.
- * Outputs: SwissAuthCard recovery flow with step 1 (send code) and step 2 (verify code & recover ID / set password).
+ * Outputs: SwissAuthCard recovery flow with channel toggle, verification step, and completion card.
  * Side Effects: Calls POST /api/auth/forgot/request and POST /api/auth/forgot/reset.
  */
 export default function ForgotCredentialsForm({ onBack }: { onBack: () => void }) {
   const [step, setStep] = useState<'request' | 'verify' | 'done'>('request');
+  const [channel, setChannel] = useState<RecoveryChannel>('email');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [error, setError] = useState('');
@@ -17,6 +21,8 @@ export default function ForgotCredentialsForm({ onBack }: { onBack: () => void }
   const [submitting, setSubmitting] = useState(false);
   const [recoveredLoginId, setRecoveredLoginId] = useState('');
   const [passwordUpdated, setPasswordUpdated] = useState(false);
+
+  const isPhone = channel === 'whatsapp' || channel === 'sms';
 
   async function handleRequestCode(event: FormEvent) {
     event.preventDefault();
@@ -27,10 +33,13 @@ export default function ForgotCredentialsForm({ onBack }: { onBack: () => void }
       const res = await fetch('/api/auth/forgot/request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({
+          channel,
+          ...(isPhone ? { phone } : { email }),
+        }),
       });
       const body = (await res.json().catch(() => ({}))) as {
-        data?: { message?: string; dispatch?: Array<{ channel: string; status: string }> };
+        data?: { message?: string; channel?: string };
         error?: string;
         requestId?: string;
       };
@@ -38,10 +47,7 @@ export default function ForgotCredentialsForm({ onBack }: { onBack: () => void }
         const msg = body.error || `Request failed (HTTP ${res.status}).`;
         throw new Error(body.requestId ? `${msg} [Ref: ${body.requestId}]` : msg);
       }
-      const dispatchSummary = body.data?.dispatch?.length
-        ? ` (${body.data.dispatch.map((d) => `${d.channel}: ${d.status}`).join(', ')})`
-        : '';
-      setNotice((body.data?.message ?? 'Recovery code sent.') + dispatchSummary);
+      setNotice(body.data?.message ?? `Verification code sent via ${channel.toUpperCase()}.`);
       setStep('verify');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not send recovery code.');
@@ -59,7 +65,7 @@ export default function ForgotCredentialsForm({ onBack }: { onBack: () => void }
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email,
+          ...(isPhone ? { phone } : { email }),
           code,
           newPassword: newPassword.trim() || undefined,
         }),
@@ -102,7 +108,10 @@ export default function ForgotCredentialsForm({ onBack }: { onBack: () => void }
     return (
       <SwissAuthCard portalLabel="Account Recovery">
         <h1>Verify recovery code</h1>
-        <p>Enter the 6-digit code sent to <strong>{email}</strong> to see your Login ID and optionally set a new password.</p>
+        <p>
+          Enter the 6-digit code sent via <strong>{channel.toUpperCase()}</strong> to{' '}
+          <strong>{isPhone ? phone : email}</strong> to see your Login ID and optionally set a new password.
+        </p>
         {notice && <div className="notice-banner" style={{ marginBottom: 10 }}>{notice}</div>}
         <form className="login-form" onSubmit={(e) => { void handleVerifyReset(e); }}>
           <div className="field">
@@ -134,7 +143,7 @@ export default function ForgotCredentialsForm({ onBack }: { onBack: () => void }
             {submitting ? 'Verifying…' : 'Verify & Recover'}
           </button>
           <button type="button" className="btn btn-sm" onClick={() => { setStep('request'); setError(''); }}>
-            Resend / Change Email
+            Change Channel / Retry
           </button>
         </form>
       </SwissAuthCard>
@@ -144,24 +153,56 @@ export default function ForgotCredentialsForm({ onBack }: { onBack: () => void }
   return (
     <SwissAuthCard portalLabel="Account Recovery">
       <h1>Forgot Login ID or Password?</h1>
-      <p>Enter your registered email address. We will send a 6-digit recovery code along with your Login ID.</p>
+      <p>Choose how you want to receive your 6-digit verification code and recover your Login ID.</p>
+      <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
+        {(['email', 'whatsapp', 'sms'] as const).map((opt) => (
+          <button
+            key={opt}
+            type="button"
+            className={`btn btn-sm ${channel === opt ? 'btn-primary' : ''}`}
+            style={{ flex: 1 }}
+            onClick={() => {
+              setChannel(opt);
+              setError('');
+            }}
+          >
+            {opt === 'email' ? 'Email' : opt === 'whatsapp' ? 'WhatsApp' : 'SMS'}
+          </button>
+        ))}
+      </div>
       <form className="login-form" onSubmit={(e) => { void handleRequestCode(e); }}>
-        <div className="field">
-          <label htmlFor="forgot-email">Registered Email *</label>
-          <input
-            id="forgot-email"
-            className="input"
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="name@college.edu"
-            autoComplete="email"
-          />
-        </div>
+        {isPhone ? (
+          <div className="field">
+            <label htmlFor="forgot-phone">Registered Mobile Number *</label>
+            <input
+              id="forgot-phone"
+              className="input tabular-nums"
+              type="tel"
+              required
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+91 98XXXXXXXX"
+              autoComplete="tel"
+            />
+          </div>
+        ) : (
+          <div className="field">
+            <label htmlFor="forgot-email">Registered Email *</label>
+            <input
+              id="forgot-email"
+              className="input"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@gmail.com or college email"
+              autoComplete="email"
+            />
+          </div>
+        )}
         {error && <div className="login-error" role="alert">{error}</div>}
         <button type="submit" className="btn btn-primary" disabled={submitting} style={{ width: '100%' }}>
-          {submitting ? 'Sending code…' : 'Send 6-Digit Recovery Code'}
+          {submitting ? 'Verifying & sending…' : `Send 6-Digit Code via ${channel.toUpperCase()}`}
         </button>
         <button type="button" className="btn btn-sm" onClick={onBack}>
           Back to Sign In

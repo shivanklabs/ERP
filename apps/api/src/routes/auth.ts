@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { AuditLog } from '../../../../modules/shivank-admin/database/models/AuditLog.js';
 import { PasswordResetCode } from '../../../../modules/shivank-admin/database/models/PasswordResetCode.js';
 import { User } from '../../../../modules/shivank-admin/database/models/User.js';
+import { StudentProfile } from '../../../../modules/dev-student/database/models/StudentProfile.js';
 import { createCsrfToken, csrfMatches, deleteUserSessions, requireAuthenticated, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 
@@ -43,9 +44,14 @@ const updateLoginIdSchema = z.object({
 const updateNotificationChannelSchema = z.object({
   channel: z.enum(['email', 'whatsapp', 'sms', 'in_app']),
 });
-const forgotRequestSchema = z.object({ email: z.string().trim().email('Enter a valid email address.').max(254) });
+const forgotRequestSchema = z.object({
+  email: z.string().trim().max(254).optional(),
+  phone: z.string().trim().max(30).optional(),
+  channel: z.enum(['email', 'whatsapp', 'sms']).default('email'),
+});
 const forgotResetSchema = z.object({
-  email: z.string().trim().email('Enter a valid email address.').max(254),
+  email: z.string().trim().max(254).optional(),
+  phone: z.string().trim().max(30).optional(),
   code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit verification code.'),
   newPassword: z.string().min(6, 'Password must be at least 6 characters.').max(200).optional().or(z.literal('')),
 });
@@ -211,21 +217,73 @@ authRouter.post('/update-notification-channel', requireAuthenticated, async (req
 authRouter.post('/forgot/request', forgotLimiter, async (req, res, next) => {
   try {
     const input = forgotRequestSchema.parse(req.body ?? {});
-    const normalizedEmail = input.email.toLowerCase();
-    const account = await User.findOne({
-      $or: [
-        { email: normalizedEmail },
-        { 'staffDetails.alternateEmail': normalizedEmail },
-      ],
-      status: 'active',
-      deletedAt: null,
-    })
-      .select('_id loginId displayName email staffDetails.phone preferredNotificationChannel')
-      .lean();
+    const isPhoneChannel = input.channel === 'whatsapp' || input.channel === 'sms';
+    const rawEmail = (input.email ?? '').trim().toLowerCase();
+    const rawPhoneDigits = (input.phone ?? '').replace(/\D/g, '');
+    const last10 = rawPhoneDigits.length >= 10 ? rawPhoneDigits.slice(-10) : '';
+
+    if (isPhoneChannel && !last10) {
+      res.status(400).json({ error: 'Enter a valid 10+ digit registered mobile number.' });
+      return;
+    }
+    if (!isPhoneChannel && (!rawEmail || !rawEmail.includes('@'))) {
+      res.status(400).json({ error: 'Enter a valid registered email address.' });
+      return;
+    }
+
+    let account = null as null | {
+      _id: unknown;
+      loginId: string;
+      displayName: string;
+      email?: string | null;
+      staffDetails?: { phone?: string | null } | null;
+    };
+
+    if (isPhoneChannel) {
+      const phoneRegex = new RegExp(`${last10}$`);
+      account = await User.findOne({
+        'staffDetails.phone': { $regex: phoneRegex },
+        status: 'active',
+        deletedAt: null,
+      })
+        .select('_id loginId displayName email staffDetails.phone')
+        .lean();
+
+      if (!account) {
+        const studentProfile = await StudentProfile.findOne({
+          phone: { $regex: phoneRegex },
+          deletedAt: null,
+        })
+          .select('studentId')
+          .lean();
+        if (studentProfile?.studentId) {
+          account = await User.findOne({
+            studentId: studentProfile.studentId,
+            status: 'active',
+            deletedAt: null,
+          })
+            .select('_id loginId displayName email staffDetails.phone')
+            .lean();
+        }
+      }
+    } else {
+      account = await User.findOne({
+        $or: [
+          { email: rawEmail },
+          { 'staffDetails.alternateEmail': rawEmail },
+        ],
+        status: 'active',
+        deletedAt: null,
+      })
+        .select('_id loginId displayName email staffDetails.phone')
+        .lean();
+    }
 
     if (!account) {
       res.status(404).json({
-        error: 'No active account is registered with this email address. Please check the email or contact IT Cell Admin.',
+        error: isPhoneChannel
+          ? 'No active account is registered with this mobile number. Please check the number or contact IT Cell Admin.'
+          : 'No active account is registered with this email address. Please check the email or contact IT Cell Admin.',
       });
       return;
     }
@@ -233,16 +291,19 @@ authRouter.post('/forgot/request', forgotLimiter, async (req, res, next) => {
     const code = String(randomInt(100000, 1000000));
     const codeHash = await bcrypt.hash(code, 10);
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    const lookupKey = isPhoneChannel ? `phone:${last10}` : rawEmail;
     await PasswordResetCode.deleteMany({ userId: account._id, usedAt: null });
     await PasswordResetCode.create({
       userId: account._id,
-      email: normalizedEmail,
+      email: lookupKey,
       codeHash,
       expiresAt,
     });
 
     const loginUrl = `${resolveErpPublicUrl()}/erp`;
-    const phone = (account.staffDetails as { phone?: string } | undefined)?.phone || undefined;
+    const targetPhone = isPhoneChannel
+      ? (input.phone?.trim() || account.staffDetails?.phone || undefined)
+      : (account.staffDetails?.phone || undefined);
     const message = [
       `Hello ${account.displayName},`,
       `Your CampusOS ERP recovery code is: ${code} (valid for 15 minutes).`,
@@ -250,19 +311,18 @@ authRouter.post('/forgot/request', forgotLimiter, async (req, res, next) => {
       `Open ${loginUrl} to verify the code and set a new password if needed.`,
     ].join('\n');
 
-    const preferredChannel = (account.preferredNotificationChannel as 'email' | 'whatsapp' | 'sms' | 'in_app' | undefined) ?? 'email';
     const dispatch = await dispatchAccountNotification({
       recipientName: account.displayName,
-      email: normalizedEmail,
-      phone,
+      email: rawEmail || account.email || undefined,
+      phone: targetPhone,
       subject: 'CampusOS ERP Recovery Code & Login ID',
       message,
-      preferredChannel: preferredChannel === 'in_app' ? 'email' : preferredChannel,
+      preferredChannel: input.channel,
     });
 
     const primaryResult = dispatch[0];
     if (!primaryResult || primaryResult.status !== 'SENT') {
-      const channelLabel = (primaryResult?.channel ?? preferredChannel).toUpperCase();
+      const channelLabel = (primaryResult?.channel ?? input.channel).toUpperCase();
       const statusCode = primaryResult?.status === 'NOT_CONFIGURED' ? 503 : 502;
       res.status(statusCode).json({
         error: `Account verified, but recovery code could not be sent via ${channelLabel}: ${primaryResult?.detail || primaryResult?.status || 'Unknown delivery error'}.`,
@@ -283,17 +343,24 @@ authRouter.post('/forgot/request', forgotLimiter, async (req, res, next) => {
 });
 
 /**
- * Purpose: Verify a 6-digit recovery OTP to return the user's Login ID and optionally set a new password.
- * Inputs: Request body { email, code, newPassword? }.
+ * Purpose: Verify a 6-digit recovery OTP (by email or mobile number) to return the user's Login ID and optionally set a new password.
+ * Inputs: Request body { email?, phone?, code, newPassword? }.
  * Outputs: JSON { data: { loginId, passwordUpdated } }.
  * Side Effects: Marks OTP used, increments failed attempts, optionally updates User.passwordHash and records AuditLog.
  */
 authRouter.post('/forgot/reset', forgotLimiter, async (req, res, next) => {
   try {
     const input = forgotResetSchema.parse(req.body ?? {});
-    const normalizedEmail = input.email.toLowerCase();
+    const rawEmail = (input.email ?? '').trim().toLowerCase();
+    const rawPhoneDigits = (input.phone ?? '').replace(/\D/g, '');
+    const last10 = rawPhoneDigits.length >= 10 ? rawPhoneDigits.slice(-10) : '';
+    const lookupKey = last10 ? `phone:${last10}` : rawEmail;
+    if (!lookupKey) {
+      res.status(400).json({ error: 'Provide the registered email or mobile number used to request the code.' });
+      return;
+    }
     const record = await PasswordResetCode.findOne({
-      email: normalizedEmail,
+      email: lookupKey,
       usedAt: null,
       expiresAt: { $gt: new Date() },
     })
