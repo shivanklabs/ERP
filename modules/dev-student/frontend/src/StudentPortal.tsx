@@ -48,12 +48,12 @@ const NAV_ITEMS: Array<{
   group: 'overview' | 'academics' | 'records' | 'campus';
 }> = [
   { route: 'dashboard', label: 'Dashboard', icon: 'home', group: 'overview' },
-  { route: 'profile', label: 'Profile & Academics', icon: 'student', group: 'overview' },
-  { route: 'attendance', label: 'Attendance & Timetable', icon: 'clock', group: 'academics' },
+  { route: 'profile', label: 'My Profile', icon: 'student', group: 'overview' },
+  { route: 'attendance', label: 'Attendance & Schedule', icon: 'clock', group: 'academics' },
   { route: 'courses', label: 'Courses & Assignments', icon: 'academics', group: 'academics' },
-  { route: 'results', label: 'Exam Results & Forms', icon: 'exam', group: 'records' },
-  { route: 'fees', label: 'Fee Status & Receipts', icon: 'finance', group: 'records' },
-  { route: 'library', label: 'Library Management', icon: 'faculty', group: 'campus' },
+  { route: 'results', label: 'Exams & Results', icon: 'exam', group: 'records' },
+  { route: 'fees', label: 'Fees & Receipts', icon: 'finance', group: 'records' },
+  { route: 'library', label: 'Library', icon: 'faculty', group: 'campus' },
   { route: 'placement', label: 'Placements', icon: 'report', group: 'campus' },
   { route: 'communication', label: 'Communication', icon: 'bell', group: 'campus' },
   { route: 'services', label: 'Gatepass & Complaints', icon: 'gatepass', group: 'campus' },
@@ -146,9 +146,10 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const navigate = useCallback((nextRoute: StudentRoute) => {
-    const targetPath = `/student/${nextRoute}`;
-    if (window.location.pathname !== targetPath) {
+  const navigate = useCallback((nextRoute: StudentRoute, search = '') => {
+    const cleanSearch = search ? (search.startsWith('?') ? search : `?${search}`) : '';
+    const targetPath = `/student/${nextRoute}${cleanSearch}`;
+    if (`${window.location.pathname}${window.location.search}` !== targetPath) {
       window.history.pushState({}, '', targetPath);
     }
     setRoute(nextRoute);
@@ -222,14 +223,15 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
     return (
       <SwissAuthCard portalLabel="Student Portal" mark="S">
         <h1>Student Sign In</h1>
-        <p>Sign in with your college student login ID to view attendance, courses, library, placements, and results.</p>
+        <p>Sign in with your Student ID (same as your Login ID) to view attendance, courses, library, placements, and results.</p>
         {authNotice && <div className="login-error" role="alert" style={{ marginBottom: 14 }}>{authNotice}</div>}
         <form className="login-form" onSubmit={handleLogin}>
-          <FormField label="Login ID">
+          <FormField label="Student ID / Login ID">
             <input
               className="input"
               id="st-loginId"
               autoComplete="username"
+              placeholder="e.g. STU-2024-001"
               value={loginId}
               onChange={(e) => setLoginId(e.target.value)}
               required
@@ -266,7 +268,7 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
       <SwissAuthCard portalLabel="Student Portal" mark="S">
         <h1>403 — Student access unavailable</h1>
         <p>
-          Your account ({actor.loginId}) does not have an active <code>STUDENT</code> assignment with a linked Student ID.
+          Your account ({actor.loginId}) does not have an active <code>STUDENT</code> assignment with a linked Student ID / Login ID.
         </p>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <a className="btn btn-primary" href="/admin">Go to Admin Portal</a>
@@ -402,7 +404,7 @@ function DashboardView({
 }: {
   csrf: string;
   query: string;
-  onNavigate: (route: StudentRoute) => void;
+  onNavigate: (route: StudentRoute, search?: string) => void;
   onAuthError: (err: unknown) => void;
 }) {
   const [data, setData] = useState<DashboardResponse | null>(null);
@@ -495,8 +497,8 @@ function DashboardView({
       <div className="swiss-grid-12" style={{ marginBottom: 0 }}>
         <div className="col-7">
           <SectionBlock
-            title="Attendance % by Subject"
-            caption="Each subject shown with exact attendance percentage"
+            title="Subject-wise Attendance"
+            caption="Exact attendance percentage across enrolled courses"
             action={<button className="btn btn-sm" type="button" onClick={() => onNavigate('attendance')}>Detailed View</button>}
           >
             <AttendanceSubjectBarGraph subjects={filteredAttendance} />
@@ -505,8 +507,8 @@ function DashboardView({
 
         <div className="col-5">
           <SectionBlock
-            title="Total vs Submitted / Due Fee"
-            caption="Read-only fee breakdown from Finance"
+            title="Fee Overview"
+            caption="Summary of total, paid, and pending fees"
             action={<button className="btn btn-sm" type="button" onClick={() => onNavigate('fees')}>View Invoices</button>}
           >
             {data.feeSummary.available ? (
@@ -525,8 +527,8 @@ function DashboardView({
       <div className="swiss-grid-12" style={{ marginBottom: 0 }}>
         <div className="col-6">
           <SectionBlock
-            title="Notices & Exam Notifications"
-            caption="Switch between general campus notices and exam notifications"
+            title="Notices & Updates"
+            caption="Campus announcements and examination alerts"
             action={
               <div className="tab-strip">
                 <button type="button" className={`tab-btn ${noticeTab === 'all' ? 'active' : ''}`} onClick={() => setNoticeTab('all')}>Notices</button>
@@ -555,9 +557,9 @@ function DashboardView({
 
         <div className="col-6">
           <SectionBlock
-            title={`Classes for ${data.activeDay} & Quick Services`}
-            caption="Scheduled timetable slots and campus support"
-            action={<button className="btn btn-sm" type="button" onClick={() => onNavigate('attendance')}>Weekly Table</button>}
+            title={`Today's Classes (${data.activeDay})`}
+            caption="Scheduled lectures, labs, and quick portal links"
+            action={<button className="btn btn-sm" type="button" onClick={() => onNavigate('attendance')}>Weekly Timetable</button>}
           >
             {filteredSchedule.length === 0 ? (
               <EmptyState message={`No classes match for ${data.activeDay}.`} />
@@ -574,6 +576,8 @@ function DashboardView({
             )}
 
             <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+              <button className="btn btn-sm" type="button" onClick={() => onNavigate('results', '?view=complete')}>Semester Marksheets</button>
+              <button className="btn btn-sm" type="button" onClick={() => onNavigate('results', '?view=internal')}>Internal Assessment</button>
               <button className="btn btn-sm" type="button" onClick={() => onNavigate('services')}>Gatepass Portal</button>
               <button className="btn btn-sm" type="button" onClick={() => onNavigate('services')}>Student Complaint</button>
               <button className="btn btn-sm" type="button" onClick={() => onNavigate('library')}>Library Books</button>
@@ -621,8 +625,8 @@ function StudentLibraryDashboardCard({ csrf, onOpenLibrary }: { csrf: string; on
 
   return (
     <SectionBlock
-      title="Library Summary & No-Dues Status (Read-Only)"
-      caption="Live circulation, ₹5/day overdue fines, and targeted online resources via saurabh-library"
+      title="Library & No-Dues Summary"
+      caption="Active borrowings, overdue fines, and clearance status"
       action={
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn btn-sm" type="button" onClick={onOpenLibrary}>

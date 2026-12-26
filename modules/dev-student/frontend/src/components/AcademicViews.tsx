@@ -70,6 +70,7 @@ export function ProfileView({
 
   const [alertChannel, setAlertChannel] = useState<'email' | 'whatsapp' | 'sms' | 'in_app'>('email');
   const [savingAlertChannel, setSavingAlertChannel] = useState(false);
+  const [profileSectionView, setProfileSectionView] = useState<'all' | 'identity' | 'courses' | 'security'>('all');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -234,19 +235,34 @@ export function ProfileView({
       <div className="page-heading">
         <div>
           <div className="eyebrow">STUDENT RECORD</div>
-          <h1 className="page-title">Profile &amp; Academic Details</h1>
-          <p className="page-subtitle">Manage your photo, address, course details, password, and mobile/email update requests.</p>
+          <h1 className="page-title">My Profile &amp; Academic Record</h1>
+          <p className="page-subtitle">Manage your profile photo, address, enrolled courses, password, and contact update requests.</p>
+        </div>
+        <div className="heading-actions" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <label htmlFor="profile-view-filter" style={{ fontSize: 11, color: '#65758a', fontWeight: 600 }}>View:</label>
+          <select
+            id="profile-view-filter"
+            className="select-input input"
+            value={profileSectionView}
+            onChange={(e) => setProfileSectionView(e.target.value as 'all' | 'identity' | 'courses' | 'security')}
+          >
+            <option value="all">All Sections</option>
+            <option value="identity">Personal &amp; Academic Info</option>
+            <option value="courses">Enrolled Courses</option>
+            <option value="security">Security &amp; Requests</option>
+          </select>
         </div>
       </div>
 
       {error && <div className="notice-banner warn">{error}</div>}
 
+      {(profileSectionView === 'all' || profileSectionView === 'identity') && (
       <div className="student-split">
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <div className="panel-title">Academic Identity &amp; Profile Photo</div>
-              <div className="panel-caption">Verified academic details and enrolled program info</div>
+              <div className="panel-title">Personal &amp; Academic Identity</div>
+              <div className="panel-caption">Verified enrollment and institutional contact details</div>
             </div>
             <span className="status-pill">{profile.status}</span>
           </div>
@@ -271,7 +287,7 @@ export function ProfileView({
           </div>
 
           <div className="kv-grid">
-            <div className="kv-item"><div className="kv-label">Student ID</div><div className="kv-value">{profile.studentId}</div></div>
+            <div className="kv-item"><div className="kv-label">Student ID / Login ID</div><div className="kv-value">{profile.loginId || profile.studentId}</div></div>
             <div className="kv-item"><div className="kv-label">Roll Number</div><div className="kv-value">{profile.rollNumber}</div></div>
             <div className="kv-item"><div className="kv-label">Program</div><div className="kv-value">{profile.program}</div></div>
             <div className="kv-item"><div className="kv-label">Department</div><div className="kv-value">{profile.departmentName} ({profile.departmentCode})</div></div>
@@ -287,8 +303,8 @@ export function ProfileView({
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <div className="panel-title">Update Photo, Address &amp; Guardian</div>
-              <div className="panel-caption">Saves directly to your student record</div>
+              <div className="panel-title">Contact &amp; Guardian Details</div>
+              <div className="panel-caption">Update your photo, current address, and guardian phone</div>
             </div>
           </div>
           <form className="view-grid" onSubmit={saveAddressAndPhoto}>
@@ -328,12 +344,14 @@ export function ProfileView({
           </form>
         </section>
       </div>
+      )}
 
+      {(profileSectionView === 'all' || profileSectionView === 'courses') && (
       <section className="panel table-panel">
         <div className="panel-heading">
           <div>
-            <div className="panel-title">Course Information (Semester {profile.semester})</div>
-            <div className="panel-caption">Currently enrolled courses and faculty assignments</div>
+            <div className="panel-title">Enrolled Courses (Semester {profile.semester})</div>
+            <div className="panel-caption">Active subjects, credits, and assigned faculty</div>
           </div>
         </div>
         {filteredCourses.length === 0 ? (
@@ -363,13 +381,15 @@ export function ProfileView({
           </div>
         )}
       </section>
+      )}
 
+      {(profileSectionView === 'all' || profileSectionView === 'security') && (
       <div className="student-two-col">
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <div className="panel-title">Request Mobile / Email Change</div>
-              <div className="panel-caption">Changes to verified phone or alternate email require Admin/Mentor verification</div>
+              <div className="panel-title">Contact Update Request</div>
+              <div className="panel-caption">Changes to verified mobile or alternate email require Admin/Mentor approval</div>
             </div>
           </div>
           <form className="view-grid" onSubmit={submitChangeRequest}>
@@ -394,7 +414,7 @@ export function ProfileView({
 
           {filteredRequests.length > 0 && (
             <div style={{ marginTop: 18 }}>
-              <div className="panel-title" style={{ marginBottom: 8 }}>Recent Change Requests</div>
+              <div className="panel-title" style={{ marginBottom: 8 }}>Update Request History</div>
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
@@ -425,8 +445,8 @@ export function ProfileView({
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <div className="panel-title">Change Account Password</div>
-              <div className="panel-caption">Uses shared secure session password rotation</div>
+              <div className="panel-title">Password &amp; Security</div>
+              <div className="panel-caption">Update your account password and notification preference</div>
             </div>
           </div>
           <form className="view-grid" onSubmit={submitPasswordChange}>
@@ -463,10 +483,10 @@ export function ProfileView({
                 value={alertChannel}
                 onChange={(e) => setAlertChannel(e.target.value as 'email' | 'whatsapp' | 'sms' | 'in_app')}
               >
-                <option value="email">Email only</option>
-                <option value="whatsapp">WhatsApp only</option>
-                <option value="sms">SMS only</option>
-                <option value="in_app">In-App only (no external alert)</option>
+                <option value="email">Email</option>
+                <option value="whatsapp">WhatsApp</option>
+                <option value="sms">SMS</option>
+                <option value="in_app">In-App Only</option>
               </select>
             </div>
             <div>
@@ -477,6 +497,7 @@ export function ProfileView({
           </form>
         </section>
       </div>
+      )}
     </div>
   );
 }
@@ -492,6 +513,7 @@ export function AttendanceTimetableView({
 }) {
   const [scope, setScope] = useState<'semester' | 'month' | 'year'>('semester');
   const [selectedMonth, setSelectedMonth] = useState('');
+  const [selectedSemester, setSelectedSemester] = useState('');
   const [attendance, setAttendance] = useState<AttendanceResponse | null>(null);
   const [timetable, setTimetable] = useState<TimetableResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -502,14 +524,16 @@ export function AttendanceTimetableView({
     setLoading(true);
     setError('');
     const monthParam = scope === 'month' && selectedMonth ? `&month=${encodeURIComponent(selectedMonth)}` : '';
+    const semParam = scope === 'semester' && selectedSemester ? `&semester=${encodeURIComponent(selectedSemester)}` : '';
     Promise.all([
-      studentRequest<AttendanceResponse>(`/student/attendance?scope=${scope}${monthParam}`, csrf),
+      studentRequest<AttendanceResponse>(`/student/attendance?scope=${scope}${monthParam}${semParam}`, csrf),
       studentRequest<TimetableResponse>('/student/timetable', csrf),
     ])
       .then(([attData, ttData]) => {
         if (!active) return;
         setAttendance(attData);
         if (!selectedMonth && attData.activeMonth) setSelectedMonth(attData.activeMonth);
+        if (!selectedSemester && attData.semester) setSelectedSemester(String(attData.semester));
         setTimetable(ttData);
       })
       .catch((cause) => {
@@ -523,7 +547,7 @@ export function AttendanceTimetableView({
     return () => {
       active = false;
     };
-  }, [csrf, scope, selectedMonth, onAuthError]);
+  }, [csrf, scope, selectedMonth, selectedSemester, onAuthError]);
 
   if (loading) return <div className="panel">Loading attendance, holidays, and weekly timetable…</div>;
   if (error) return <div className="notice-banner warn">{error}</div>;
@@ -546,7 +570,7 @@ export function AttendanceTimetableView({
       <div className="page-heading">
         <div>
           <div className="eyebrow">ACADEMIC SCHEDULE</div>
-          <h1 className="page-title">Attendance &amp; Timetable</h1>
+          <h1 className="page-title">Attendance &amp; Class Schedule</h1>
           <p className="page-subtitle">
             {scope === 'month' ? `Month (${attendance?.activeMonth || '—'})` : scope === 'year' ? `Academic Year (${attendance?.academicYear})` : `Semester ${attendance?.semester ?? '—'}`} · Overall attendance:{' '}
             <strong>{attendance?.overallPercentage !== null && attendance?.overallPercentage !== undefined ? `${attendance.overallPercentage}%` : '—'}</strong>{' '}
@@ -554,12 +578,34 @@ export function AttendanceTimetableView({
           </p>
         </div>
 
-        <div className="heading-actions" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <div className="tab-strip" role="tablist" aria-label="Attendance scope">
-            <button type="button" className={`tab-btn ${scope === 'month' ? 'active' : ''}`} onClick={() => setScope('month')}>Month-wise</button>
-            <button type="button" className={`tab-btn ${scope === 'semester' ? 'active' : ''}`} onClick={() => setScope('semester')}>Semester-wise</button>
-            <button type="button" className={`tab-btn ${scope === 'year' ? 'active' : ''}`} onClick={() => setScope('year')}>Year-wise</button>
-          </div>
+        <div className="heading-actions" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <label htmlFor="att-scope-filter" style={{ fontSize: 11, color: '#65758a', fontWeight: 600 }}>View:</label>
+          <select
+            id="att-scope-filter"
+            className="select-input input"
+            value={scope}
+            onChange={(e) => setScope(e.target.value as 'semester' | 'month' | 'year')}
+          >
+            <option value="semester">Semester-wise</option>
+            <option value="month">Month-wise</option>
+            <option value="year">Year-wise</option>
+          </select>
+          {scope === 'semester' && (attendance?.semestersAvailable?.length ?? 0) > 0 && (
+            <>
+              <label htmlFor="att-sem-filter" style={{ fontSize: 11, color: '#65758a', fontWeight: 600 }}>Semester:</label>
+              <select
+                id="att-sem-filter"
+                aria-label="Select semester"
+                className="select-input input"
+                value={selectedSemester || String(attendance?.semester ?? '')}
+                onChange={(e) => setSelectedSemester(e.target.value)}
+              >
+                {(attendance?.semestersAvailable ?? []).map((sem) => (
+                  <option key={sem} value={String(sem)}>Semester {sem}</option>
+                ))}
+              </select>
+            </>
+          )}
           {scope === 'month' && (attendance?.availableMonths?.length ?? 0) > 0 && (
             <select
               aria-label="Select month"
@@ -579,8 +625,8 @@ export function AttendanceTimetableView({
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <div className="panel-title">Subject Attendance Bar Graph</div>
-              <div className="panel-caption">Each subject shown as a bar with attendance % against the 75% threshold</div>
+              <div className="panel-title">Attendance Overview</div>
+              <div className="panel-caption">Subject-wise percentage against the 75% minimum requirement</div>
             </div>
           </div>
           <AttendanceSubjectBarGraph
@@ -597,8 +643,8 @@ export function AttendanceTimetableView({
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <div className="panel-title">Upcoming Holidays</div>
-              <div className="panel-caption">Official campus academic &amp; festival calendar</div>
+              <div className="panel-title">Academic Holidays</div>
+              <div className="panel-caption">Upcoming institutional and festival holidays</div>
             </div>
           </div>
           {filteredHolidays.length === 0 ? (
@@ -623,8 +669,8 @@ export function AttendanceTimetableView({
       <section className="panel table-panel">
         <div className="panel-heading">
           <div>
-            <div className="panel-title">Subject-wise Attendance Breakdown</div>
-            <div className="panel-caption">Minimum 75% attendance is recommended across all enrolled courses</div>
+            <div className="panel-title">Attendance Details</div>
+            <div className="panel-caption">Minimum 75% attendance is required across all enrolled courses</div>
           </div>
         </div>
         {filteredSubjects.length === 0 ? (
@@ -672,8 +718,8 @@ export function AttendanceTimetableView({
       <section className="panel table-panel">
         <div className="panel-heading">
           <div>
-            <div className="panel-title">Weekly Class Timetable ({timetable?.classId})</div>
-            <div className="panel-caption">Tabular weekly schedule (Monday through Saturday) — Semester {timetable?.semester}</div>
+            <div className="panel-title">Weekly Timetable ({timetable?.classId})</div>
+            <div className="panel-caption">Monday to Saturday class schedule · Semester {timetable?.semester}</div>
           </div>
         </div>
         {!timetable || timetable.slots.length === 0 ? (
@@ -750,6 +796,7 @@ export function CoursesAssignmentsView({
   const [submissionText, setSubmissionText] = useState('');
   const [attachmentUrl, setAttachmentUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [coursesViewMode, setCoursesViewMode] = useState<'all' | 'courses' | 'assignments'>('all');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -814,15 +861,29 @@ export function CoursesAssignmentsView({
           <h1 className="page-title">Courses &amp; Assignments</h1>
           <p className="page-subtitle">Semester {data?.semester ?? '—'} enrolled subjects, syllabus, assignment materials, and submissions</p>
         </div>
+        <div className="heading-actions" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <label htmlFor="courses-view-filter" style={{ fontSize: 11, color: '#65758a', fontWeight: 600 }}>View:</label>
+          <select
+            id="courses-view-filter"
+            className="select-input input"
+            value={coursesViewMode}
+            onChange={(e) => setCoursesViewMode(e.target.value as 'all' | 'courses' | 'assignments')}
+          >
+            <option value="all">All Learning Resources</option>
+            <option value="courses">Enrolled Courses</option>
+            <option value="assignments">Assignments</option>
+          </select>
+        </div>
       </div>
 
       {error && <div className="notice-banner warn">{error}</div>}
 
+      {(coursesViewMode === 'all' || coursesViewMode === 'courses') && (
       <section className="panel">
         <div className="panel-heading">
           <div>
-            <div className="panel-title">Enrolled Subjects ({courses.length})</div>
-            <div className="panel-caption">Click any syllabus or reference material link to open resources</div>
+            <div className="panel-title">Enrolled Courses ({courses.length})</div>
+            <div className="panel-caption">Course syllabus and study materials for the current term</div>
           </div>
         </div>
         {courses.length === 0 ? (
@@ -856,12 +917,14 @@ export function CoursesAssignmentsView({
           </div>
         )}
       </section>
+      )}
 
+      {(coursesViewMode === 'all' || coursesViewMode === 'assignments') && (
       <section className="panel table-panel">
         <div className="panel-heading">
           <div>
-            <div className="panel-title">Assignments &amp; Assignment Materials ({assignments.length})</div>
-            <div className="panel-caption">Download attached rubrics/datasets/templates, submit work, and track grades</div>
+            <div className="panel-title">Assignments &amp; Submissions ({assignments.length})</div>
+            <div className="panel-caption">Download briefs and materials, submit work, and view grades</div>
           </div>
         </div>
         {assignments.length === 0 ? (
@@ -924,6 +987,7 @@ export function CoursesAssignmentsView({
           </div>
         )}
       </section>
+      )}
 
       {activeAssignment && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="submit-modal-title">
