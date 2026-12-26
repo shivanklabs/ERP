@@ -566,11 +566,15 @@ export function EmbeddedCommDesk({
         </div>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
           <StatusBadge status={liveLabel} tone={liveTone} />
-          {notifyPerm !== 'granted' && notifyPerm !== 'unsupported' && (
+          {notifyPerm === 'granted' ? (
+            <StatusBadge status="Alerts On" tone="success" />
+          ) : notifyPerm === 'denied' ? (
+            <StatusBadge status="Alerts Blocked" tone="warning" />
+          ) : notifyPerm === 'default' ? (
             <button type="button" className="btn btn-sm" onClick={() => void handleEnableAlerts()}>
               Enable Mobile Alerts
             </button>
-          )}
+          ) : null}
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setComposeOpen(true)} disabled={!meta}>
             {isStudentMode ? 'Compose to Authority' : 'Compose Mail'}
           </button>
