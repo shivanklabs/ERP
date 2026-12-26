@@ -10,10 +10,17 @@ import { createCsrfToken, csrfMatches, deleteUserSessions, requireAuthenticated,
 import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 
 export const authRouter = Router();
-const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, skipSuccessfulRequests: true, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many sign-in attempts. Try again later.' } });
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  skipSuccessfulRequests: true,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many failed sign-in attempts from this network. Please wait a few minutes and try again.' },
+});
 const loginIdLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 5,
+  limit: 10,
   skipSuccessfulRequests: true,
   keyGenerator: (req) => {
     const loginId = typeof req.body?.loginId === 'string' ? req.body.loginId.trim().toUpperCase() : '';
@@ -21,7 +28,7 @@ const loginIdLimiter = rateLimit({
   },
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  message: { error: 'Too many sign-in attempts. Try again later.' },
+  message: { error: 'Too many failed sign-in attempts for this Login ID. Please wait a few minutes and try again.' },
 });
 const credentialsSchema = z.object({ loginId: z.string().trim().min(1).max(40), password: z.string().min(1).max(200) });
 const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(6).max(200) });
@@ -62,9 +69,14 @@ authRouter.get('/csrf', (req, res) => {
  * Outputs: JSON { data: { signedIn: true } } on success, or 401/403 with exact failure reason.
  * Side Effects: Regenerates session, sets userId and csrfToken in session store.
  */
-authRouter.post('/login', loginLimiter, loginIdLimiter, async (req, res, next) => {
+authRouter.post('/login', (req, res, next) => {
+  if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) {
+    res.status(403).json({ error: 'Security token expired. Refresh and try again.' });
+    return;
+  }
+  next();
+}, loginLimiter, loginIdLimiter, async (req, res, next) => {
   try {
-    if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) { res.status(403).json({ error: 'Security token expired. Refresh and try again.' }); return; }
     const input = credentialsSchema.parse(req.body);
     const account = await User.findOne({ loginId: input.loginId.toUpperCase(), deletedAt: null }).select('+passwordHash');
     if (!account) { res.status(401).json({ error: 'Login ID is incorrect or does not exist.' }); return; }
