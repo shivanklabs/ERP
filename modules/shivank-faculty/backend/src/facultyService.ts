@@ -281,7 +281,7 @@ async function countPendingGatepassesInScope(actor: Actor, manifest: WorkspaceMa
   if (isCollegeWideActor(actor)) {
     return GatepassRequest.countDocuments({ status: 'pending', deletedAt: null });
   }
-  const studentFilter = buildStudentScopeFilter(actor, manifest);
+  const studentFilter = await resolveStrictStudentScopeFilter(actor, manifest);
   const studentIds = await StudentProfile.distinct('studentId', studentFilter);
   if (!studentIds.length) return 0;
   return GatepassRequest.countDocuments({
@@ -299,7 +299,7 @@ async function countPendingGatepassesInScope(actor: Actor, manifest: WorkspaceMa
  */
 export async function getFacultyDashboard(actor: Actor, manifest: WorkspaceManifest) {
   const courseFilter = buildCourseScopeFilter(actor, manifest);
-  const studentFilter = buildStudentScopeFilter(actor, manifest);
+  const studentFilter = await resolveStrictStudentScopeFilter(actor, manifest);
   const todayDay = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][new Date().getDay()];
 
   const [
@@ -1370,7 +1370,8 @@ export async function listFacultyGatepasses(actor: Actor, manifest: WorkspaceMan
   if (!manifest.capabilities.gatepasses.read) {
     throw new FacultyServiceError(403, 'Gate pass access is disabled for your role.');
   }
-  const students = await StudentProfile.find(buildStudentScopeFilter(actor, manifest))
+  const strictStudentFilter = await resolveStrictStudentScopeFilter(actor, manifest);
+  const students = await StudentProfile.find(strictStudentFilter)
     .select('studentId fullName classId rollNumber')
     .lean();
   const studentMap = new Map(students.map((s) => [s.studentId, s]));
@@ -1419,7 +1420,8 @@ export async function decideFacultyGatepass(
   if (!reqDoc) throw new FacultyServiceError(404, 'Gate pass request not found.');
 
   if (!isCollegeWideActor(actor)) {
-    const inScope = await StudentProfile.exists({ studentId: reqDoc.studentId, ...buildStudentScopeFilter(actor, manifest) });
+    const strictStudentFilter = await resolveStrictStudentScopeFilter(actor, manifest);
+    const inScope = await StudentProfile.exists({ studentId: reqDoc.studentId, ...strictStudentFilter });
     if (!inScope) throw new FacultyServiceError(403, 'This student is outside your authorized department or class scope.');
   }
 
@@ -1451,12 +1453,13 @@ export async function getFacultyReportSummary(actor: Actor, manifest: WorkspaceM
     taskFilter.departmentId = { $in: toObjectIds(manifest.departmentIds) };
   }
 
+  const strictStudentFilter = await resolveStrictStudentScopeFilter(actor, manifest);
   const [taskCounts, studentsCount, coursesCount, pendingGatepasses] = await Promise.all([
     FacultyTask.aggregate<{ _id: string; count: number }>([
       { $match: taskFilter },
       { $group: { _id: '$status', count: { $sum: 1 } } },
     ]),
-    StudentProfile.countDocuments(buildStudentScopeFilter(actor, manifest)),
+    StudentProfile.countDocuments(strictStudentFilter),
     CourseOffering.countDocuments(buildCourseScopeFilter(actor, manifest)),
     countPendingGatepassesInScope(actor, manifest),
   ]);
