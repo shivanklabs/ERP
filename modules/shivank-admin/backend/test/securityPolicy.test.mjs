@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adminRequestHasValidCsrf, canAccessStudentScope, canManageTarget, canPublishAnnouncementScope, studentIdAllowedForRole } from '../src/securityPolicy.ts';
+import { adminRequestHasValidCsrf, buildDefaultAcademicWindow, canAccessStudentScope, canManageTarget, canPublishAnnouncementScope, studentDetailsAllowedForRole, studentIdAllowedForRole } from '../src/securityPolicy.ts';
 
 const delegation = {
   IT_CELL_ADMIN: ['PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR', 'STUDENT', 'PARENT', 'STAFF'],
@@ -59,4 +59,21 @@ test('canPublishAnnouncementScope restricts college-wide announcements and enfor
   assert.equal(canPublishAnnouncementScope({ assignments: [{ role: 'DEAN', departmentId: 'dept-a' }] }, 'department', 'dept-b'), false);
   assert.equal(canPublishAnnouncementScope({ assignments: [{ role: 'CLASS_MENTOR', classId: 'CS-A' }] }, 'class', undefined, 'cs-a'), true);
   assert.equal(canPublishAnnouncementScope({ assignments: [{ role: 'CLASS_MENTOR', classId: 'CS-A' }] }, 'class', undefined, 'CS-B'), false);
+});
+
+test('studentDetailsAllowedForRole rejects student profile payloads on non-student roles', () => {
+  assert.equal(studentDetailsAllowedForRole('FACULTY', { rollNumber: 'R-100' }), false);
+  assert.equal(studentDetailsAllowedForRole('HOD', undefined), true);
+  assert.equal(studentDetailsAllowedForRole('STUDENT', { rollNumber: 'R-100' }), true);
+});
+
+test('buildDefaultAcademicWindow derives academicYear and 4-year admissionBatch cleanly', () => {
+  assert.deepEqual(buildDefaultAcademicWindow(new Date('2026-08-15T00:00:00Z')), {
+    academicYear: '2026-27',
+    admissionBatch: '2026-2030',
+  });
+  assert.deepEqual(buildDefaultAcademicWindow(new Date('2026-03-10T00:00:00Z')), {
+    academicYear: '2025-26',
+    admissionBatch: '2025-2029',
+  });
 });

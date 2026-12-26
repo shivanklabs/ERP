@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -12,6 +13,142 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const IS_WIN = process.platform === 'win32';
 const NPM_BIN = IS_WIN ? 'npm.cmd' : 'npm';
+const PLACEHOLDER_SESSION_SECRET = 'replace-with-at-least-32-random-bytes';
+
+/**
+ * Purpose: Parse key=value pairs from a dotenv file if it exists.
+ * Inputs: fullPath absolute path to the .env file.
+ * Outputs: Plain object containing parsed string keys and values.
+ * Side Effects: Reads file from disk if present.
+ */
+function parseEnvFile(fullPath) {
+  const envMap = {};
+  if (!fs.existsSync(fullPath)) return envMap;
+  const lines = fs.readFileSync(fullPath, 'utf8').split(/\r?\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    const value = line.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+    envMap[key] = value;
+  }
+  return envMap;
+}
+
+/**
+ * Purpose: Check whether a SESSION_SECRET value satisfies local API startup validation.
+ * Inputs: value string or undefined.
+ * Outputs: Boolean true when valid (>= 32 bytes and not the placeholder).
+ * Side Effects: None.
+ */
+function isValidSessionSecret(value) {
+  return Boolean(value && Buffer.byteLength(value) >= 32 && value !== PLACEHOLDER_SESSION_SECRET);
+}
+
+/**
+ * Purpose: Ensure a valid local .env file exists by copying .env.example and generating a random SESSION_SECRET when missing or placeholder.
+ * Inputs: None.
+ * Outputs: None.
+ * Side Effects: Creates or updates root .env (gitignored) only when needed for local development; never prints secret values.
+ */
+function ensureEnvFile() {
+  const rootEnvPath = path.join(ROOT_DIR, '.env');
+  const apiEnvPath = path.join(ROOT_DIR, 'apps', 'api', '.env');
+  const exampleEnvPath = path.join(ROOT_DIR, '.env.example');
+
+  const apiEnv = parseEnvFile(apiEnvPath);
+  if (!fs.existsSync(rootEnvPath) && apiEnv.MONGODB_URI && isValidSessionSecret(apiEnv.SESSION_SECRET)) {
+    return;
+  }
+
+  if (!fs.existsSync(rootEnvPath)) {
+    const generatedSecret = randomBytes(32).toString('hex');
+    let content;
+    if (fs.existsSync(exampleEnvPath)) {
+      content = fs.readFileSync(exampleEnvPath, 'utf8');
+      if (/^\s*SESSION_SECRET\s*=.*$/m.test(content)) {
+        content = content.replace(/^\s*SESSION_SECRET\s*=.*$/m, `SESSION_SECRET=${generatedSecret}`);
+      } else {
+        content = `${content.trimEnd()}\nSESSION_SECRET=${generatedSecret}\n`;
+      }
+    } else {
+      content = [
+        'NODE_ENV=development',
+        'PORT=3000',
+        'MONGODB_URI=mongodb://127.0.0.1:27017/college_erp',
+        `SESSION_SECRET=${generatedSecret}`,
+        'WEB_ORIGIN=http://localhost:5173',
+        '',
+      ].join('\n');
+    }
+    fs.writeFileSync(rootEnvPath, content, 'utf8');
+    console.log('[ENV] Created .env with a randomly generated SESSION_SECRET.');
+    return;
+  }
+
+  const rootEnv = parseEnvFile(rootEnvPath);
+  const nodeEnv = process.env.NODE_ENV ?? rootEnv.NODE_ENV ?? 'development';
+  if (nodeEnv === 'production') return;
+
+  const secretMissingOrPlaceholder = !rootEnv.SESSION_SECRET || rootEnv.SESSION_SECRET === PLACEHOLDER_SESSION_SECRET;
+  if (!secretMissingOrPlaceholder) return;
+
+  const generatedSecret = randomBytes(32).toString('hex');
+  const existing = fs.readFileSync(rootEnvPath, 'utf8');
+  const updated = /^\s*SESSION_SECRET\s*=.*$/m.test(existing)
+    ? existing.replace(/^\s*SESSION_SECRET\s*=.*$/m, `SESSION_SECRET=${generatedSecret}`)
+    : `${existing.trimEnd()}\nSESSION_SECRET=${generatedSecret}\n`;
+  fs.writeFileSync(rootEnvPath, updated, 'utf8');
+  console.log('[ENV] Replaced missing/placeholder SESSION_SECRET in .env with a random local secret.');
+}
+
+/**
+ * Purpose: Check whether a workspace CLI binary (e.g. tsx, vite) is installed locally.
+ * Inputs: binName string and workspaceRelDir optional relative workspace path.
+ * Outputs: Boolean true if the binary exists in root or workspace node_modules/.bin.
+ * Side Effects: Checks filesystem paths synchronously.
+ */
+function hasLocalBin(binName, workspaceRelDir) {
+  const fileName = IS_WIN ? `${binName}.cmd` : binName;
+  const candidates = [path.join(ROOT_DIR, 'node_modules', '.bin', fileName)];
+  if (workspaceRelDir) {
+    candidates.push(path.join(ROOT_DIR, workspaceRelDir, 'node_modules', '.bin', fileName));
+  }
+  return candidates.some((candidate) => fs.existsSync(candidate));
+}
+
+/**
+ * Purpose: Install root workspace dependencies automatically on a fresh clone before starting API/Web servers.
+ * Inputs: None.
+ * Outputs: None.
+ * Side Effects: Runs `npm install` in ROOT_DIR when required local binaries are missing.
+ */
+function ensureDependenciesInstalled() {
+  const hasApiBins = hasLocalBin('tsx', path.join('apps', 'api'));
+  const hasWebBins = hasLocalBin('vite', path.join('apps', 'web'));
+  if (hasApiBins && hasWebBins) return;
+
+  console.log('[SETUP] Dependencies missing. Running npm install (one-time setup)...');
+  const result = IS_WIN
+    ? spawnSync('cmd.exe', ['/d', '/s', '/c', `${NPM_BIN} install`], {
+        cwd: ROOT_DIR,
+        stdio: 'inherit',
+      })
+    : spawnSync(NPM_BIN, ['install'], {
+        cwd: ROOT_DIR,
+        stdio: 'inherit',
+      });
+
+  if (result.error) {
+    throw new Error(`Failed to execute npm install: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    throw new Error(`npm install exited with status ${result.status ?? 'unknown'}.`);
+  }
+  console.log('[SETUP] Dependencies installed successfully.');
+}
 
 /**
  * Purpose: Read non-secret connection settings (PORT, MONGODB_URI) from .env or apps/api/.env files.
@@ -20,21 +157,10 @@ const NPM_BIN = IS_WIN ? 'npm.cmd' : 'npm';
  * Side Effects: Reads .env files from disk if present.
  */
 function loadConnectionConfig() {
-  const envMap = {};
-  for (const relPath of ['.env', path.join('apps', 'api', '.env')]) {
-    const fullPath = path.join(ROOT_DIR, relPath);
-    if (!fs.existsSync(fullPath)) continue;
-    const lines = fs.readFileSync(fullPath, 'utf8').split(/\r?\n/);
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line || line.startsWith('#')) continue;
-      const eq = line.indexOf('=');
-      if (eq <= 0) continue;
-      const key = line.slice(0, eq).trim();
-      const value = line.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
-      envMap[key] = value;
-    }
-  }
+  const envMap = {
+    ...parseEnvFile(path.join(ROOT_DIR, '.env')),
+    ...parseEnvFile(path.join(ROOT_DIR, 'apps', 'api', '.env')),
+  };
 
   const port = Number(process.env.PORT ?? envMap.PORT ?? 3000) || 3000;
   const mongoUri = process.env.MONGODB_URI ?? envMap.MONGODB_URI ?? 'mongodb://127.0.0.1:27017/college_erp';
@@ -258,26 +384,37 @@ async function ensureDatabase(mongoUri) {
  * Side Effects: Manages child processes and registers SIGINT/SIGTERM cleanup handlers.
  */
 async function main() {
-  const { port, mongoUri } = loadConnectionConfig();
   let mongodProc = null;
   let apiProc = null;
   let webProc = null;
   let shuttingDown = false;
 
+  const cleanupProcesses = () => {
+    killProcessTree(webProc);
+    killProcessTree(apiProc);
+    killProcessTree(mongodProc);
+  };
+
   const shutdown = (exitCode = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log('\n[ERP] Shutting down Web, API, and managed DB processes...');
-    killProcessTree(webProc);
-    killProcessTree(apiProc);
-    killProcessTree(mongodProc);
+    cleanupProcesses();
     process.exit(exitCode);
   };
 
   process.on('SIGINT', () => shutdown(0));
   process.on('SIGTERM', () => shutdown(0));
+  process.on('SIGHUP', () => shutdown(0));
+  process.on('SIGBREAK', () => shutdown(0));
+  process.on('exit', cleanupProcesses);
 
   try {
+    ensureEnvFile();
+    ensureDependenciesInstalled();
+
+    const { port, mongoUri } = loadConnectionConfig();
+
     if (await isTcpOpen('127.0.0.1', port, 400)) {
       throw new Error(`Port ${port} is already in use. Stop the existing API server before running npm run dev.`);
     }
@@ -318,7 +455,7 @@ async function main() {
       console.log('------------------------------------------------------------');
       console.log(' College Website : http://127.0.0.1:5173/');
       console.log(' Unified ERP     : http://127.0.0.1:5173/erp');
-      console.log(' Direct Portals  : /admin | /student | /library | /parent');
+      console.log(' Direct Portals  : /admin | /student | /library | /exam | /finance');
       console.log(` API Health      : http://127.0.0.1:${port}/api/health`);
       console.log(' Press Ctrl+C to stop cleanly.');
       console.log('============================================================');

@@ -29,6 +29,7 @@ export function ServicesView({
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [savingComplaint, setSavingComplaint] = useState(false);
+  const [serviceViewMode, setServiceViewMode] = useState<'all' | 'gatepass' | 'complaints'>('all');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -111,18 +112,32 @@ export function ServicesView({
       <div className="page-heading">
         <div>
           <div className="eyebrow">CAMPUS SERVICES</div>
-          <h1 className="page-title">Gatepass &amp; Student Complaints</h1>
+          <h1 className="page-title">Gatepass &amp; Complaints</h1>
           <p className="page-subtitle">Apply for hostel/campus gatepasses and track grievance or facility complaints.</p>
+        </div>
+        <div className="heading-actions" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <label htmlFor="services-view-filter" style={{ fontSize: 11, color: '#65758a', fontWeight: 600 }}>View:</label>
+          <select
+            id="services-view-filter"
+            className="select-input input"
+            value={serviceViewMode}
+            onChange={(e) => setServiceViewMode(e.target.value as 'all' | 'gatepass' | 'complaints')}
+          >
+            <option value="all">All Services</option>
+            <option value="gatepass">Gatepass</option>
+            <option value="complaints">Complaints</option>
+          </select>
         </div>
       </div>
 
       {error && <div className="notice-banner warn">{error}</div>}
 
-      <div className="student-two-col">
+      <div className={serviceViewMode === 'all' ? 'student-two-col' : 'view-grid'}>
+        {(serviceViewMode === 'all' || serviceViewMode === 'gatepass') && (
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <div className="panel-title">Request Gatepass</div>
+              <div className="panel-title">New Gatepass Request</div>
               <div className="panel-caption">Day-out, weekend, medical, or home leave request</div>
             </div>
           </div>
@@ -162,7 +177,7 @@ export function ServicesView({
           </form>
 
           <div style={{ marginTop: 18 }}>
-            <div className="panel-title" style={{ marginBottom: 8 }}>Recent Gatepasses</div>
+            <div className="panel-title" style={{ marginBottom: 8 }}>Gatepass History</div>
             {filteredGatepasses.length === 0 ? (
               <div className="empty-state">No gatepasses match your filter.</div>
             ) : (
@@ -192,11 +207,13 @@ export function ServicesView({
             )}
           </div>
         </section>
+        )}
 
+        {(serviceViewMode === 'all' || serviceViewMode === 'complaints') && (
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <div className="panel-title">Submit Student Complaint</div>
+              <div className="panel-title">New Complaint</div>
               <div className="panel-caption">Report academic, hostel, facility, or transport issues</div>
             </div>
           </div>
@@ -237,7 +254,7 @@ export function ServicesView({
           </form>
 
           <div style={{ marginTop: 18 }}>
-            <div className="panel-title" style={{ marginBottom: 8 }}>My Complaints</div>
+            <div className="panel-title" style={{ marginBottom: 8 }}>Complaint History</div>
             {filteredComplaints.length === 0 ? (
               <div className="empty-state">No complaints match your filter.</div>
             ) : (
@@ -267,6 +284,7 @@ export function ServicesView({
             )}
           </div>
         </section>
+        )}
       </div>
     </div>
   );

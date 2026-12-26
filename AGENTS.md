@@ -11,6 +11,7 @@
 ## Project safeguards
 
 - Respect module ownership and use pull requests into `main`; do not push feature work directly to `main`.
+- **No new branches or worktrees without Shivank's approval:** Do NOT create any new Git branch or worktree unless Shivank explicitly asks for one. Most extra/ongoing work should be done on the `core_website` branch.
 - Keep review work visible continuously: commit and push each meaningful, reviewable work chunk promptly, and keep the feature PR current so Claude and teammates can review before the whole task/session is finished. Do not wait until session end to publish accumulated work.
 - Session work must be saved and synced: before ending a task/session, make sure all agent-authored changes are committed in small logical commit(s) on the authorized module/feature branch and pushed to the remote. If the current branch is `main`, create/use the correct feature branch and open/update a PR; never push feature commits directly to `main`.
 - Before each sync, inspect the branch and remote state and bring the working branch up to date without force-pushing. Stage only files changed for the current task; preserve unrelated user or team changes. After syncing, verify the remote head and report the branch, commit hash(es), and PR link. If Git or the remote is unavailable, explain the blocker and do not claim the work is synced.
@@ -31,3 +32,17 @@
 - **Common Application Shell:** Every portal must share the same fixed left navigation (`248px` desktop, drawer on mobile) and sticky topbar containing breadcrumbs, page heading, integrated portal switcher (never floating/overlapping fixed buttons), search, notifications, and user profile menu.
 - **Forbidden UI patterns:** Do not use generic AI-generated SaaS dashboard styling, excessive rounded cards, gradient backgrounds, glassmorphism, decorative illustrations, emoji icons, heavy drop shadows, repetitive KPI card grids where structured tables/editorial strips fit better, or unnecessary animations. Use crisp monochrome SVG line icons instead of emojis or Unicode dingbats.
 - **Design work isolation:** Do not install new UI/icon/CSS dependencies without approval, and do not modify backend APIs or database schemas during UI/design implementation tasks.
+
+## Zero-Bug Policy & Pre-Merge Build Gate (Mandatory)
+
+- **Zero-bug standard:** Every AI agent and contributor must treat production stability as non-negotiable. Do not open, push as ready, or merge any PR with known compile errors, failing tests, runtime crashes, broken auth/CSRF flows, or unverified UI changes.
+- **Mandatory pre-merge build gate:** Before merging any PR into `main`, verify that both workspaces pass cleanly with zero errors:
+  - `npm run build` (`college-erp-web` `tsc --noEmit && vite build` AND `college-erp-api` `tsc`)
+  - All relevant module tests (`test:admin`, `test:parent`, `test:faculty`, `test:exam`, `test:comm`, `test:finance`)
+- **React Rules of Hooks:** Always declare hooks (`useState`, `useEffect`, `useMemo`, `useCallback`, `useRef`) unconditionally at the top of every component — **never** after an early `return` or inside a conditional branch (prevents `Minified React error #310` post-login crashes).
+- **Auth, CSRF & Shared UI Contract Checks:**
+  - Verify props against actual component signatures in `shared/components/src/` before rendering (`SwissAuthCard`, `StatusBadge`, `EmptyState`, `InlineNotice`, `DialogModal`, `SectionBlock`, `LoadingState`).
+  - Always fetch `/api/auth/csrf` and send `X-CSRF-Token` on `POST /api/auth/login`, `logout`, password changes, and every mutating API request.
+  - Keep post-login route guards aligned with each role's owning portal.
+- **No silent white screens:** Keep `PortalErrorBoundary` and stale-chunk auto-reload active, and always surface exact user-safe API error messages with HTTP status and `[Ref: requestId]` (never raw stack traces).
+- **Merge checklist:** Before approving or merging any PR, confirm: clean diff with no unintended files/duplication, zero conflict markers, passing build + tests, no hardcoded secrets/credentials, and no duplicate branches left behind.

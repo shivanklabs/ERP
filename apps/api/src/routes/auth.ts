@@ -1,16 +1,27 @@
-import { randomBytes } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { z } from 'zod';
+import { AuditLog } from '../../../../modules/shivank-admin/database/models/AuditLog.js';
+import { PasswordResetCode } from '../../../../modules/shivank-admin/database/models/PasswordResetCode.js';
 import { User } from '../../../../modules/shivank-admin/database/models/User.js';
+import { StudentProfile } from '../../../../modules/dev-student/database/models/StudentProfile.js';
 import { createCsrfToken, csrfMatches, deleteUserSessions, requireAuthenticated, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
+import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 
 export const authRouter = Router();
-const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, skipSuccessfulRequests: true, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many sign-in attempts. Try again later.' } });
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  skipSuccessfulRequests: true,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many failed sign-in attempts from this network. Please wait a few minutes and try again.' },
+});
 const loginIdLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 5,
+  limit: 10,
   skipSuccessfulRequests: true,
   keyGenerator: (req) => {
     const loginId = typeof req.body?.loginId === 'string' ? req.body.loginId.trim().toUpperCase() : '';
@@ -18,10 +29,39 @@ const loginIdLimiter = rateLimit({
   },
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  message: { error: 'Too many sign-in attempts. Try again later.' },
+  message: { error: 'Too many failed sign-in attempts for this Login ID. Please wait a few minutes and try again.' },
 });
 const credentialsSchema = z.object({ loginId: z.string().trim().min(1).max(40), password: z.string().min(1).max(200) });
-const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(12).max(200).regex(/[a-z]/).regex(/[A-Z]/).regex(/[0-9]/) });
+const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(6).max(200) });
+const updateLoginIdSchema = z.object({
+  newLoginId: z
+    .string()
+    .trim()
+    .min(3, 'Login ID must be at least 3 characters.')
+    .max(40, 'Login ID must be at most 40 characters.')
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$/, 'Use only letters, numbers, dot (.), underscore (_), or hyphen (-).'),
+});
+const updateNotificationChannelSchema = z.object({
+  channel: z.enum(['email', 'whatsapp', 'sms', 'in_app']),
+});
+const forgotRequestSchema = z.object({
+  email: z.string().trim().max(254).optional(),
+  phone: z.string().trim().max(30).optional(),
+  channel: z.enum(['email', 'whatsapp', 'sms']).default('email'),
+});
+const forgotResetSchema = z.object({
+  email: z.string().trim().max(254).optional(),
+  phone: z.string().trim().max(30).optional(),
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit verification code.'),
+  newPassword: z.string().min(6, 'Password must be at least 6 characters.').max(200).optional().or(z.literal('')),
+});
+const forgotLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 8,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many recovery attempts. Try again later.' },
+});
 
 authRouter.get('/csrf', (req, res) => {
   if (!req.session.csrfToken) req.session.csrfToken = createCsrfToken();
@@ -29,16 +69,42 @@ authRouter.get('/csrf', (req, res) => {
   res.json({ data: { token: req.session.csrfToken } });
 });
 
-authRouter.post('/login', loginLimiter, loginIdLimiter, async (req, res, next) => {
+/**
+ * Purpose: Authenticate user credentials and return specific errors for unknown ID, deactivated account, or wrong password.
+ * Inputs: Request body { loginId, password } and X-CSRF-Token header.
+ * Outputs: JSON { data: { signedIn: true } } on success, or 401/403 with exact failure reason.
+ * Side Effects: Regenerates session, sets userId and csrfToken in session store.
+ */
+authRouter.post('/login', (req, res, next) => {
+  if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) {
+    res.status(403).json({ error: 'Security token expired. Refresh and try again.' });
+    return;
+  }
+  next();
+}, loginLimiter, loginIdLimiter, async (req, res, next) => {
   try {
-    if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) { res.status(403).json({ error: 'Security token expired. Refresh and try again.' }); return; }
     const input = credentialsSchema.parse(req.body);
-    const account = await User.findOne({ loginId: input.loginId.toUpperCase(), status: 'active', deletedAt: null }).select('+passwordHash');
-    const valid = account ? await bcrypt.compare(input.password, account.passwordHash) : false;
-    if (!account || !valid) { res.status(401).json({ error: 'Login ID or password is incorrect.' }); return; }
+    const account = await User.findOne({ loginId: input.loginId.toUpperCase(), deletedAt: null }).select('+passwordHash');
+    if (!account) { res.status(401).json({ error: 'Login ID is incorrect or does not exist.' }); return; }
+    if (account.status !== 'active') { res.status(403).json({ error: 'This account is deactivated. Contact the administrator.' }); return; }
+    const valid = await bcrypt.compare(input.password, account.passwordHash);
+    if (!valid) { res.status(401).json({ error: 'Password is incorrect.' }); return; }
     await new Promise<void>((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
+    const loginAt = new Date().toISOString();
     req.session.userId = String(account._id);
     req.session.csrfToken = createCsrfToken();
+    req.session.loginAt = loginAt;
+    const primaryRole = account.assignments?.[0]?.role ?? 'USER';
+    const userAgent = String(req.header('user-agent') ?? '').slice(0, 160);
+    void AuditLog.create({
+      action: 'USER_LOGIN',
+      actorId: account._id,
+      actorLabel: account.loginId,
+      targetId: String(account._id),
+      targetLabel: account.loginId,
+      summary: `${account.displayName} (${primaryRole}) signed in.`,
+      metadata: { event: 'LOGIN', loginAt, role: primaryRole, userAgent },
+    }).catch(() => undefined);
     res.setHeader('Cache-Control', 'no-store');
     res.json({ data: { signedIn: true } });
   } catch (error) { next(error); }
@@ -70,13 +136,337 @@ authRouter.post('/change-password', requireAuthenticated, async (req, res, next)
   } catch (error) { next(error); }
 });
 
+/**
+ * Purpose: Allow an authenticated user (e.g. faculty) to customize their own Login ID / username.
+ * Inputs: Request body { newLoginId } and valid X-CSRF-Token header.
+ * Outputs: JSON { data: { loginId } } on success, or 409 if already taken.
+ * Side Effects: Updates User.loginId and writes an AuditLog entry.
+ */
+authRouter.post('/update-login-id', requireAuthenticated, async (req, res, next) => {
+  try {
+    if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) {
+      res.status(403).json({ error: 'Security token expired. Refresh and try again.' });
+      return;
+    }
+    const actor = res.locals.actor as Actor;
+    const input = updateLoginIdSchema.parse(req.body ?? {});
+    const normalized = input.newLoginId.toUpperCase();
+    if (normalized === actor.loginId.toUpperCase()) {
+      res.json({ data: { loginId: normalized, unchanged: true } });
+      return;
+    }
+    const taken = await User.exists({ loginId: normalized, _id: { $ne: actor.id } });
+    if (taken) {
+      res.status(409).json({ error: 'This Login ID is already taken. Choose another one.' });
+      return;
+    }
+    const account = await User.findById(actor.id);
+    if (!account) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+    const oldLoginId = account.loginId;
+    account.loginId = normalized;
+    await account.save();
+    void AuditLog.create({
+      action: 'LOGIN_ID_UPDATED',
+      actorId: account._id,
+      actorLabel: normalized,
+      targetId: String(account._id),
+      targetLabel: normalized,
+      summary: `${account.displayName} changed Login ID from ${oldLoginId} to ${normalized}.`,
+      metadata: { oldLoginId, newLoginId: normalized },
+    }).catch(() => undefined);
+    res.json({ data: { loginId: normalized } });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Persist the authenticated user's single preferred notification channel (email, whatsapp, sms, or in_app).
+ * Inputs: Request body { channel } and valid X-CSRF-Token header.
+ * Outputs: JSON { data: { preferredNotificationChannel } }.
+ * Side Effects: Updates User.preferredNotificationChannel.
+ */
+authRouter.post('/update-notification-channel', requireAuthenticated, async (req, res, next) => {
+  try {
+    if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) {
+      res.status(403).json({ error: 'Security token expired. Refresh and try again.' });
+      return;
+    }
+    const actor = res.locals.actor as Actor;
+    const input = updateNotificationChannelSchema.parse(req.body ?? {});
+    const account = await User.findByIdAndUpdate(
+      actor.id,
+      { $set: { preferredNotificationChannel: input.channel } },
+      { new: true },
+    ).select('preferredNotificationChannel').lean();
+    if (!account) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+    res.json({ data: { preferredNotificationChannel: account.preferredNotificationChannel } });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Verify that the email exists on an active User account (primary or alternate email), then send a 6-digit OTP strictly via the user's preferred channel and report exact delivery failure if unsent.
+ * Inputs: Request body { email }.
+ * Outputs: 200 with delivery confirmation, 404 if email is not registered, or 502/503 with exact dispatch failure reason.
+ * Side Effects: Stores a bcrypt-hashed 15-minute OTP in PasswordResetCode and invokes the configured webhook.
+ */
+authRouter.post('/forgot/request', forgotLimiter, async (req, res, next) => {
+  try {
+    const input = forgotRequestSchema.parse(req.body ?? {});
+    const isPhoneChannel = input.channel === 'whatsapp' || input.channel === 'sms';
+    const rawEmail = (input.email ?? '').trim().toLowerCase();
+    const rawPhoneDigits = (input.phone ?? '').replace(/\D/g, '');
+    const last10 = rawPhoneDigits.length >= 10 ? rawPhoneDigits.slice(-10) : '';
+
+    if (isPhoneChannel && !last10) {
+      res.status(400).json({ error: 'Enter a valid 10+ digit registered mobile number.' });
+      return;
+    }
+    if (!isPhoneChannel && (!rawEmail || !rawEmail.includes('@'))) {
+      res.status(400).json({ error: 'Enter a valid registered email address.' });
+      return;
+    }
+
+    let account = null as null | {
+      _id: unknown;
+      loginId: string;
+      displayName: string;
+      email?: string | null;
+      staffDetails?: { phone?: string | null } | null;
+    };
+
+    if (isPhoneChannel) {
+      const phoneRegex = new RegExp(`${last10}$`);
+      account = await User.findOne({
+        'staffDetails.phone': { $regex: phoneRegex },
+        status: 'active',
+        deletedAt: null,
+      })
+        .select('_id loginId displayName email staffDetails.phone')
+        .lean();
+
+      if (!account) {
+        const studentProfile = await StudentProfile.findOne({
+          phone: { $regex: phoneRegex },
+          deletedAt: null,
+        })
+          .select('studentId')
+          .lean();
+        if (studentProfile?.studentId) {
+          account = await User.findOne({
+            studentId: studentProfile.studentId,
+            status: 'active',
+            deletedAt: null,
+          })
+            .select('_id loginId displayName email staffDetails.phone')
+            .lean();
+        }
+      }
+    } else {
+      account = await User.findOne({
+        $or: [
+          { email: rawEmail },
+          { 'staffDetails.alternateEmail': rawEmail },
+        ],
+        status: 'active',
+        deletedAt: null,
+      })
+        .select('_id loginId displayName email staffDetails.phone')
+        .lean();
+    }
+
+    if (!account) {
+      res.status(404).json({
+        error: isPhoneChannel
+          ? 'No active account is registered with this mobile number. Please check the number or contact IT Cell Admin.'
+          : 'No active account is registered with this email address. Please check the email or contact IT Cell Admin.',
+      });
+      return;
+    }
+
+    const code = String(randomInt(100000, 1000000));
+    const codeHash = await bcrypt.hash(code, 10);
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    const lookupKey = isPhoneChannel ? `phone:${last10}` : rawEmail;
+    await PasswordResetCode.deleteMany({ userId: account._id, usedAt: null });
+    await PasswordResetCode.create({
+      userId: account._id,
+      email: lookupKey,
+      codeHash,
+      expiresAt,
+    });
+
+    const loginUrl = `${resolveErpPublicUrl()}/erp`;
+    const targetPhone = isPhoneChannel
+      ? (input.phone?.trim() || account.staffDetails?.phone || undefined)
+      : (account.staffDetails?.phone || undefined);
+    const message = [
+      `Hello ${account.displayName},`,
+      `Your CampusOS ERP recovery code is: ${code} (valid for 15 minutes).`,
+      `Your Login ID is: ${account.loginId}`,
+      `Open ${loginUrl} to verify the code and set a new password if needed.`,
+    ].join('\n');
+
+    const dispatch = await dispatchAccountNotification({
+      recipientName: account.displayName,
+      email: rawEmail || account.email || undefined,
+      phone: targetPhone,
+      subject: 'CampusOS ERP Recovery Code & Login ID',
+      message,
+      preferredChannel: input.channel,
+    });
+
+    const primaryResult = dispatch[0];
+    if (!primaryResult || primaryResult.status !== 'SENT') {
+      const channelLabel = (primaryResult?.channel ?? input.channel).toUpperCase();
+      const statusCode = primaryResult?.status === 'NOT_CONFIGURED' ? 503 : 502;
+      res.status(statusCode).json({
+        error: `Account verified, but recovery code could not be sent via ${channelLabel}: ${primaryResult?.detail || primaryResult?.status || 'Unknown delivery error'}.`,
+        dispatch,
+      });
+      return;
+    }
+
+    res.json({
+      data: {
+        sent: true,
+        channel: primaryResult.channel,
+        dispatch,
+        message: `Account verified. A 6-digit recovery code has been sent via ${primaryResult.channel.toUpperCase()}.`,
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Verify a 6-digit recovery OTP (by email or mobile number) to return the user's Login ID and optionally set a new password.
+ * Inputs: Request body { email?, phone?, code, newPassword? }.
+ * Outputs: JSON { data: { loginId, passwordUpdated } }.
+ * Side Effects: Marks OTP used, increments failed attempts, optionally updates User.passwordHash and records AuditLog.
+ */
+authRouter.post('/forgot/reset', forgotLimiter, async (req, res, next) => {
+  try {
+    const input = forgotResetSchema.parse(req.body ?? {});
+    const rawEmail = (input.email ?? '').trim().toLowerCase();
+    const rawPhoneDigits = (input.phone ?? '').replace(/\D/g, '');
+    const last10 = rawPhoneDigits.length >= 10 ? rawPhoneDigits.slice(-10) : '';
+    const lookupKey = last10 ? `phone:${last10}` : rawEmail;
+    if (!lookupKey) {
+      res.status(400).json({ error: 'Provide the registered email or mobile number used to request the code.' });
+      return;
+    }
+    const record = await PasswordResetCode.findOne({
+      email: lookupKey,
+      usedAt: null,
+      expiresAt: { $gt: new Date() },
+    })
+      .select('+codeHash')
+      .sort({ createdAt: -1 });
+
+    if (!record) {
+      res.status(400).json({ error: 'Recovery code is invalid or expired. Request a new code.' });
+      return;
+    }
+    if (record.attempts >= 5) {
+      record.usedAt = new Date();
+      await record.save();
+      res.status(429).json({ error: 'Too many invalid attempts. Request a new code.' });
+      return;
+    }
+
+    const matches = await bcrypt.compare(input.code, record.codeHash);
+    if (!matches) {
+      record.attempts += 1;
+      await record.save();
+      res.status(400).json({ error: 'Incorrect recovery code. Please try again.' });
+      return;
+    }
+
+    const account = await User.findOne({ _id: record.userId, status: 'active', deletedAt: null }).select('+passwordHash');
+    if (!account) {
+      res.status(404).json({ error: 'Account not found or deactivated.' });
+      return;
+    }
+
+    record.usedAt = new Date();
+    await record.save();
+
+    let passwordUpdated = false;
+    if (input.newPassword && input.newPassword.length >= 6) {
+      account.passwordHash = await bcrypt.hash(input.newPassword, 12);
+      account.mustChangePassword = false;
+      await account.save();
+      passwordUpdated = true;
+    }
+
+    void AuditLog.create({
+      action: passwordUpdated ? 'PASSWORD_RECOVERED_BY_CODE' : 'LOGIN_ID_RECOVERED_BY_CODE',
+      actorId: account._id,
+      actorLabel: account.loginId,
+      targetId: String(account._id),
+      targetLabel: account.loginId,
+      summary: passwordUpdated
+        ? `${account.displayName} recovered Login ID and set a new password via email code.`
+        : `${account.displayName} recovered Login ID via email code.`,
+    }).catch(() => undefined);
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      data: {
+        loginId: account.loginId,
+        passwordUpdated,
+        message: passwordUpdated
+          ? `Your Login ID is ${account.loginId} and your new password has been saved.`
+          : `Your Login ID is ${account.loginId}.`,
+      },
+    });
+  } catch (error) { next(error); }
+});
+
 authRouter.post('/logout', requireAuthenticated, (req, res) => {
   if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) { res.status(403).json({ error: 'Security token expired. Refresh and try again.' }); return; }
+  const actor = res.locals.actor as Actor;
+  const loginAt = req.session.loginAt ?? null;
+  const logoutAt = new Date().toISOString();
+  const durationMinutes =
+    loginAt && !Number.isNaN(Date.parse(loginAt))
+      ? Math.max(0, Math.round((Date.parse(logoutAt) - Date.parse(loginAt)) / 60000))
+      : null;
+  const userAgent = String(req.header('user-agent') ?? '').slice(0, 160);
   req.session.destroy((error) => {
     if (error) { res.status(500).json({ error: 'Could not end the session.' }); return; }
+    void AuditLog.create({
+      action: 'USER_LOGOUT',
+      actorId: actor.id,
+      actorLabel: actor.loginId,
+      targetId: actor.id,
+      targetLabel: actor.loginId,
+      summary:
+        durationMinutes !== null
+          ? `${actor.displayName} signed out after ${durationMinutes} min.`
+          : `${actor.displayName} signed out.`,
+      metadata: { event: 'LOGOUT', loginAt, logoutAt, durationMinutes, userAgent },
+    }).catch(() => undefined);
     res.clearCookie('college_erp.sid', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/' });
     res.json({ data: { signedOut: true } });
   });
 });
 
-export function generateTemporaryPassword() { return randomBytes(18).toString('base64url'); }
+/**
+ * Purpose: Generate a random 6-character alphanumeric password for new or reset accounts.
+ * Inputs: None.
+ * Outputs: 6-character string from an unambiguous alphanumeric alphabet.
+ * Side Effects: None.
+ */
+export function generateTemporaryPassword() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  let result = '';
+  for (let i = 0; i < 6; i += 1) {
+    result += alphabet[randomInt(alphabet.length)];
+  }
+  return result;
+}

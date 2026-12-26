@@ -1,0 +1,21 @@
+name: Keep Render Alive
+
+on:
+  schedule:
+    # Ping every 14 minutes to help prevent Render free-tier spin-down.
+    - cron: '*/14 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping ERP health endpoint
+        run: |
+          curl --silent --show-error --fail --max-time 60 --retry 1 --retry-delay 5 \
+            "https://college-erp-oagb.onrender.com/api/health"
+          echo ""

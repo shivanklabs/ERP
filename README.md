@@ -4,6 +4,14 @@ Integrated **College ERP** built as a **modular monolith** with one shared web a
 
 ---
 
+## Live Deployment
+
+- **Live URL:** https://college-erp-oagb.onrender.com/
+- **ERP Login Gateway:** https://college-erp-oagb.onrender.com/erp
+- **Verified (2026-12-23):** Public website (`/`) and `/erp` sign-in gateway load cleanly (HTTP 200, `/api/public/website-content` 200, `/api/auth/csrf` 200, no console/UI errors). Authenticated post-login portal flows were not exercised without credentials.
+
+---
+
 ## Tech Stack
 
 - **Frontend (`apps/web`):** React 19, TypeScript, Vite 7 (`http://localhost:5173`)

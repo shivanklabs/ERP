@@ -1,38 +1,67 @@
-import { useEffect, useState } from 'react';
-import AdminPortal from '../../../modules/shivank-admin/frontend/src/AdminPortal';
-import StudentPortal from '../../../modules/dev-student/frontend/src/StudentPortal';
-import LibraryPortal from '../../../modules/saurabh-library/frontend/src/LibraryPortal';
-import ParentPortal from '../../../modules/shivank-parent/frontend/src/ParentPortal';
-import type { PortalSwitchOption } from '../../../shared/components/src';
+import { Suspense, lazy, startTransition, useEffect, useState } from 'react';
+import { LoadingState, type PortalSwitchOption } from '../../../shared/components/src';
 
-type PortalMode = 'admin' | 'student' | 'library' | 'parent';
+const portalLoaders = {
+  finance: () => import('../../../modules/yash-finance/frontend/src/FinancePortal'),
+  admin: () => import('../../../modules/shivank-admin/frontend/src/AdminPortal'),
+  faculty: () => import('../../../modules/shivank-faculty/frontend/src/FacultyPortal'),
+  student: () => import('../../../modules/dev-student/frontend/src/StudentPortal'),
+  library: () => import('../../../modules/saurabh-library/frontend/src/LibraryPortal'),
+  parent: () => import('../../../modules/shivank-parent/frontend/src/ParentPortal'),
+  exam: () => import('../../../modules/nishta-exam/frontend/src/ExamPortal'),
+  comm: () => import('../../../modules/communication/frontend/src/CommunicationPortal'),
+};
+
+const FinancePortal = lazy(portalLoaders.finance);
+const AdminPortal = lazy(portalLoaders.admin);
+const FacultyPortal = lazy(portalLoaders.faculty);
+const StudentPortal = lazy(portalLoaders.student);
+const LibraryPortal = lazy(portalLoaders.library);
+const ParentPortal = lazy(portalLoaders.parent);
+const ExamPortal = lazy(portalLoaders.exam);
+const CommunicationPortal = lazy(portalLoaders.comm);
+
+type PortalMode = 'admin' | 'faculty' | 'student' | 'library' | 'parent' | 'exam' | 'finance' | 'comm';
 const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR']);
 
 /**
  * Purpose: Resolve explicit portal selection from browser pathname or URL hash.
  * Inputs: None.
- * Outputs: PortalMode when explicitly targeted (/admin, /student, /library, /parent, or hash), otherwise null.
+ * Outputs: PortalMode when explicitly targeted (/admin, /student, /library, /parent, /exam, or hash), otherwise null.
  * Side Effects: Reads window.location.pathname and window.location.hash.
  */
 function readExplicitPortal(): PortalMode | null {
   const pathname = window.location.pathname.toLowerCase();
   const hash = window.location.hash.toLowerCase();
+  if (pathname === '/finance' || pathname.startsWith('/finance/')) return 'finance';
+  if (pathname === '/comm' || pathname.startsWith('/comm/') || pathname === '/communication' || pathname.startsWith('/communication/')) return 'comm';
+  if (pathname === '/faculty' || pathname.startsWith('/faculty/') || hash.includes('faculty')) return 'faculty';
   if (pathname === '/student' || pathname.startsWith('/student/') || hash.includes('student')) return 'student';
   if (pathname === '/library' || pathname.startsWith('/library/') || hash.includes('library')) return 'library';
   if (pathname === '/parent' || pathname.startsWith('/parent/') || hash.includes('parent')) return 'parent';
+  if (pathname === '/exam' || pathname.startsWith('/exam/') || hash.includes('exam')) return 'exam';
   if (pathname === '/admin' || pathname.startsWith('/admin/') || hash.includes('admin')) return 'admin';
   return null;
 }
 
 /**
- * Purpose: Root ERP portal shell routing users across Administration, Student, Library, and Parent portals using one unified topbar switcher.
+ * Purpose: Root ERP portal shell routing users across Administration, Student, Library, Parent, and Examination Cell portals using one unified topbar switcher.
  * Inputs: None.
  * Outputs: Active portal React element with role-scoped portalSwitcher.
  * Side Effects: Checks /api/auth/me for role-scoped switching and updates URL on portal switches.
  */
 export default function App() {
   const [portal, setPortal] = useState<PortalMode>(() => readExplicitPortal() ?? 'admin');
-  const [roles, setRoles] = useState<string[]>([]);
+  const [roles, setRoles] = useState<string[]>(() => {
+    try {
+      const raw = window.sessionStorage.getItem('campusos:admin-user-hint');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as { assignments?: Array<{ role: string }> };
+      return (parsed.assignments ?? []).map((entry) => entry.role);
+    } catch {
+      return [];
+    }
+  });
 
   useEffect(() => {
     const syncFromLocation = () => {
@@ -57,8 +86,10 @@ export default function App() {
           const userRoles = (payload?.data?.assignments ?? []).map((entry) => entry.role);
           setRoles(userRoles);
           if (!readExplicitPortal() && userRoles.length > 0 && !userRoles.some((role) => ADMIN_ROLES.has(role))) {
-            if (userRoles.includes('STUDENT')) setPortal('student');
+            if (userRoles.includes('EXAM_ADMIN')) setPortal('exam');
+            else if (userRoles.includes('STUDENT')) setPortal('student');
             else if (userRoles.includes('PARENT')) setPortal('parent');
+            else if (userRoles.includes('FACULTY')) setPortal('faculty');
             else setPortal('library');
           }
         })
@@ -72,62 +103,74 @@ export default function App() {
     };
   }, []);
 
+  // Warm sibling portal chunks once after idle for IT_CELL_ADMIN so switching portals feels instantaneous.
+  useEffect(() => {
+    if (!roles.includes('IT_CELL_ADMIN')) return;
+    const timer = window.setTimeout(() => {
+      (Object.keys(portalLoaders) as PortalMode[]).forEach((key) => {
+        if (key !== portal) void portalLoaders[key]().catch(() => undefined);
+      });
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [roles, portal]);
+
   /**
-   * Purpose: Switch the active portal view and synchronize browser URL.
+   * Purpose: Switch the active portal view with startTransition so React keeps UI responsive instead of flashing a blocking fallback.
    * Inputs: next target PortalMode.
    * Outputs: None.
-   * Side Effects: Updates React state and browser history.
+   * Side Effects: Updates browser history and triggers non-blocking portal transition.
    */
   function switchPortal(next: PortalMode) {
-    if (next === 'student') {
-      window.history.pushState(null, '', '/student');
-    } else if (next === 'library') {
-      window.history.pushState(null, '', '/library');
-    } else if (next === 'parent') {
-      window.history.pushState(null, '', '/parent');
-    } else {
-      window.history.pushState(null, '', '/admin');
+    const targetPath = next === 'admin' ? '/admin' : `/${next}`;
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState(null, '', targetPath);
     }
-    setPortal(next);
+    startTransition(() => {
+      setPortal(next);
+    });
   }
 
-  const isAdmin = roles.some((role) => ADMIN_ROLES.has(role));
-  const isStudent = roles.includes('STUDENT');
-  const isParent = roles.includes('PARENT');
-
+  const isItCellAdmin = roles.includes('IT_CELL_ADMIN');
   const portalSwitcher: PortalSwitchOption[] = [];
-  if (isAdmin) {
+  // Only IT_CELL_ADMIN receives cross-portal switching (including standalone Comm Desk).
+  // All other roles use the embedded Communication section inside their own portal sidebar
+  // so they never leave their portal or lose context when navigating back.
+  if (isItCellAdmin) {
     portalSwitcher.push(
       { id: 'admin', label: 'Admin', active: portal === 'admin', onClick: () => switchPortal('admin') },
+      { id: 'faculty', label: 'Faculty', active: portal === 'faculty', onClick: () => switchPortal('faculty') },
+      { id: 'exam', label: 'Exam Cell', active: portal === 'exam', onClick: () => switchPortal('exam') },
       { id: 'student', label: 'Student', active: portal === 'student', onClick: () => switchPortal('student') },
       { id: 'library', label: 'Library', active: portal === 'library', onClick: () => switchPortal('library') },
+      { id: 'finance', label: 'Finance', active: portal === 'finance', onClick: () => switchPortal('finance') },
       { id: 'parent', label: 'Parent', active: portal === 'parent', onClick: () => switchPortal('parent') },
-    );
-  } else if (isStudent) {
-    portalSwitcher.push(
-      { id: 'student', label: 'Student', active: portal === 'student', onClick: () => switchPortal('student') },
-      { id: 'library', label: 'Library', active: portal === 'library', onClick: () => switchPortal('library') },
-    );
-  } else if (isParent && roles.some((r) => ['FACULTY', 'STAFF'].includes(r))) {
-    portalSwitcher.push(
-      { id: 'parent', label: 'Parent', active: portal === 'parent', onClick: () => switchPortal('parent') },
-      { id: 'library', label: 'Library', active: portal === 'library', onClick: () => switchPortal('library') },
+      { id: 'comm', label: 'Comm Desk', active: portal === 'comm', onClick: () => switchPortal('comm') },
     );
   }
-
   const switcherProp = portalSwitcher.length > 1 ? portalSwitcher : undefined;
 
-  if (portal === 'student') {
-    return <StudentPortal portalSwitcher={switcherProp} />;
-  }
+  const content =
+    portal === 'comm' ? (
+      <CommunicationPortal portalSwitcher={switcherProp} />
+    ) : portal === 'finance' ? (
+      <FinancePortal portalSwitcher={switcherProp} />
+    ) : portal === 'faculty' ? (
+      <FacultyPortal portalSwitcher={switcherProp} />
+    ) : portal === 'student' ? (
+      <StudentPortal portalSwitcher={switcherProp} />
+    ) : portal === 'library' ? (
+      <LibraryPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />
+    ) : portal === 'parent' ? (
+      <ParentPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />
+    ) : portal === 'exam' ? (
+      <ExamPortal onSwitchPortal={switchPortal} portalSwitcher={switcherProp} />
+    ) : (
+      <AdminPortal portalSwitcher={switcherProp} />
+    );
 
-  if (portal === 'library') {
-    return <LibraryPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />;
-  }
-
-  if (portal === 'parent') {
-    return <ParentPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />;
-  }
-
-  return <AdminPortal portalSwitcher={switcherProp} />;
+  return (
+    <Suspense fallback={<LoadingState message="Loading portal…" />}>
+      {content}
+    </Suspense>
+  );
 }

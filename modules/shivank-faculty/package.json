@@ -1,0 +1,7 @@
+{
+  "name": "@college-erp/shivank-faculty",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Role-adaptive Faculty Portal for teachers, HODs, Deans, Principals, Class Mentors, and support staff."
+}

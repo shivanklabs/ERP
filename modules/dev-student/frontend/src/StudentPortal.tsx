@@ -16,14 +16,17 @@ import {
 import {
   ApiHttpError,
   formatShortDate,
+  setStudentInspectId,
   studentRequest,
   type CurrentActor,
   type DashboardResponse,
+  type InspectStudentSummary,
 } from './api';
 import { AttendanceTimetableView, CoursesAssignmentsView, ProfileView } from './components/AcademicViews';
 import { ServicesView } from './components/CampusServicesView';
 import { AttendanceSubjectBarGraph, FeeDonutChart } from './components/Charts';
 import { FeesView, LibraryView, PlacementView, ResultsView } from './components/ContractViews';
+import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
 import './student.css';
 
 type StudentRoute =
@@ -35,7 +38,8 @@ type StudentRoute =
   | 'fees'
   | 'library'
   | 'placement'
-  | 'services';
+  | 'services'
+  | 'communication';
 
 const NAV_ITEMS: Array<{
   route: StudentRoute;
@@ -44,13 +48,14 @@ const NAV_ITEMS: Array<{
   group: 'overview' | 'academics' | 'records' | 'campus';
 }> = [
   { route: 'dashboard', label: 'Dashboard', icon: 'home', group: 'overview' },
-  { route: 'profile', label: 'Profile & Academics', icon: 'student', group: 'overview' },
-  { route: 'attendance', label: 'Attendance & Timetable', icon: 'clock', group: 'academics' },
+  { route: 'profile', label: 'My Profile', icon: 'student', group: 'overview' },
+  { route: 'attendance', label: 'Attendance & Schedule', icon: 'clock', group: 'academics' },
   { route: 'courses', label: 'Courses & Assignments', icon: 'academics', group: 'academics' },
-  { route: 'results', label: 'Exam Results & Forms', icon: 'exam', group: 'records' },
-  { route: 'fees', label: 'Fee Status & Receipts', icon: 'finance', group: 'records' },
-  { route: 'library', label: 'Library Management', icon: 'faculty', group: 'campus' },
+  { route: 'results', label: 'Exams & Results', icon: 'exam', group: 'records' },
+  { route: 'fees', label: 'Fees & Receipts', icon: 'finance', group: 'records' },
+  { route: 'library', label: 'Library', icon: 'faculty', group: 'campus' },
   { route: 'placement', label: 'Placements', icon: 'report', group: 'campus' },
+  { route: 'communication', label: 'Communication', icon: 'bell', group: 'campus' },
   { route: 'services', label: 'Gatepass & Complaints', icon: 'gatepass', group: 'campus' },
 ];
 
@@ -93,6 +98,8 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
   const [authNotice, setAuthNotice] = useState('');
   const [toast, setToast] = useState('');
   const [query, setQuery] = useState('');
+  const [inspectList, setInspectList] = useState<InspectStudentSummary[]>([]);
+  const [inspectStudentId, setInspectStudentId] = useState('');
 
   const flash = useCallback((message: string) => {
     setToast(message);
@@ -106,6 +113,21 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
       const me = await studentRequest<CurrentActor>('/auth/me', token.token);
       setActor(me);
       setAuthNotice('');
+      const hasStudent = me.assignments.some((a) => a.role === 'STUDENT') && Boolean(me.studentId);
+      const isAdminInspector = me.assignments.some((a) => a.role === 'IT_CELL_ADMIN');
+      if (!hasStudent && isAdminInspector && !me.mustChangePassword) {
+        const roster = await studentRequest<{ items: InspectStudentSummary[] }>('/student/admin/inspect-students', token.token);
+        setInspectList(roster.items);
+        if (roster.items.length) {
+          const initialId = roster.items[0].studentId;
+          setStudentInspectId(initialId);
+          setInspectStudentId(initialId);
+        }
+      } else {
+        setStudentInspectId('');
+        setInspectStudentId('');
+        setInspectList([]);
+      }
     } catch {
       setActor(null);
     } finally {
@@ -124,9 +146,10 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const navigate = useCallback((nextRoute: StudentRoute) => {
-    const targetPath = `/student/${nextRoute}`;
-    if (window.location.pathname !== targetPath) {
+  const navigate = useCallback((nextRoute: StudentRoute, search = '') => {
+    const cleanSearch = search ? (search.startsWith('?') ? search : `?${search}`) : '';
+    const targetPath = `/student/${nextRoute}${cleanSearch}`;
+    if (`${window.location.pathname}${window.location.search}` !== targetPath) {
       window.history.pushState({}, '', targetPath);
     }
     setRoute(nextRoute);
@@ -154,7 +177,9 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
     event.preventDefault();
     setLoginError('');
     try {
-      await studentRequest('/auth/login', csrf, {
+      const freshToken = await studentRequest<{ token: string }>('/auth/csrf', '');
+      setCsrf(freshToken.token);
+      await studentRequest('/auth/login', freshToken.token, {
         method: 'POST',
         body: JSON.stringify({ loginId, password }),
       });
@@ -198,14 +223,15 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
     return (
       <SwissAuthCard portalLabel="Student Portal" mark="S">
         <h1>Student Sign In</h1>
-        <p>Sign in with your college student login ID to view attendance, courses, library, placements, and results.</p>
+        <p>Sign in with your Student ID (same as your Login ID) to view attendance, courses, library, placements, and results.</p>
         {authNotice && <div className="login-error" role="alert" style={{ marginBottom: 14 }}>{authNotice}</div>}
         <form className="login-form" onSubmit={handleLogin}>
-          <FormField label="Login ID">
+          <FormField label="Student ID / Login ID">
             <input
               className="input"
               id="st-loginId"
               autoComplete="username"
+              placeholder="e.g. STU-2024-001"
               value={loginId}
               onChange={(e) => setLoginId(e.target.value)}
               required
@@ -235,13 +261,34 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
   }
 
   const isStudent = actor.assignments.some((a) => a.role === 'STUDENT') && Boolean(actor.studentId);
-  if (!isStudent) {
+  const isItCellAdmin = actor.assignments.some((a) => a.role === 'IT_CELL_ADMIN');
+  const isAdminInspectMode = !isStudent && isItCellAdmin;
+  if (!isStudent && !isItCellAdmin) {
     return (
       <SwissAuthCard portalLabel="Student Portal" mark="S">
         <h1>403 — Student access unavailable</h1>
         <p>
-          Your account ({actor.loginId}) does not have an active <code>STUDENT</code> assignment with a linked Student ID.
+          Your account ({actor.loginId}) does not have an active <code>STUDENT</code> assignment with a linked Student ID / Login ID.
         </p>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <a className="btn btn-primary" href="/admin">Go to Admin Portal</a>
+          <button className="btn" type="button" onClick={() => void handleLogout()}>Sign out</button>
+        </div>
+      </SwissAuthCard>
+    );
+  }
+
+  const inspectedStudent = isAdminInspectMode
+    ? inspectList.find((item) => item.studentId === inspectStudentId) ?? inspectList[0] ?? null
+    : null;
+  const activeStudentId = isAdminInspectMode ? (inspectedStudent?.studentId ?? inspectStudentId) : (actor.studentId ?? '');
+  const activeStudentName = isAdminInspectMode ? (inspectedStudent?.fullName ?? 'Student') : actor.displayName;
+
+  if (isAdminInspectMode && !activeStudentId) {
+    return (
+      <SwissAuthCard portalLabel="Student Portal" mark="S">
+        <h1>No student profiles provisioned</h1>
+        <p>No active student records were found in the database yet. Create a student account in the Admin Portal first.</p>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <a className="btn btn-primary" href="/admin">Go to Admin Portal</a>
           <button className="btn" type="button" onClick={() => void handleLogout()}>Sign out</button>
@@ -279,27 +326,66 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
       navGroups={navGroups}
       activeNavId={route}
       onSelectNav={(id) => navigate(id as StudentRoute)}
-      footerTitle={actor.studentId ?? 'Student'}
-      footerCaption="Student Portal workspace"
+      footerTitle={activeStudentId || 'Student'}
+      footerCaption={isAdminInspectMode ? 'Admin inspection mode (read-only)' : 'Student Portal workspace'}
       searchQuery={query}
       onSearchChange={setQuery}
       searchPlaceholder="Search this page…"
       portalSwitcher={portalSwitcher}
       userName={actor.displayName}
-      userRole={`STUDENT · ${actor.studentId}`}
+      userRole={isAdminInspectMode ? `IT CELL ADMIN · ${activeStudentId}` : `STUDENT · ${activeStudentId}`}
       onSignOut={() => void handleLogout()}
       toast={toast}
     >
       {authNotice && <InlineNotice tone="warning">{authNotice}</InlineNotice>}
-      {route === 'dashboard' && <DashboardView csrf={csrf} query={query} onNavigate={navigate} onAuthError={handleAuthError} />}
-      {route === 'profile' && <ProfileView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
-      {route === 'attendance' && <AttendanceTimetableView csrf={csrf} query={query} onAuthError={handleAuthError} />}
-      {route === 'courses' && <CoursesAssignmentsView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
-      {route === 'results' && <ResultsView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
-      {route === 'fees' && <FeesView csrf={csrf} query={query} studentName={actor.displayName} studentId={actor.studentId ?? ''} onSuccess={flash} onAuthError={handleAuthError} />}
-      {route === 'library' && <LibraryView csrf={csrf} query={query} studentName={actor.displayName} studentId={actor.studentId ?? ''} onSuccess={flash} onAuthError={handleAuthError} />}
-      {route === 'placement' && <PlacementView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
-      {route === 'services' && <ServicesView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
+      {isAdminInspectMode && inspectList.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+            padding: '10px 14px',
+            marginBottom: 16,
+            border: '1px solid var(--border-grid)',
+            background: 'var(--bg-surface)',
+          }}
+        >
+          <div style={{ fontSize: 12, fontWeight: 600 }}>
+            Admin inspection (read-only) — viewing {inspectList.length} provisioned students
+          </div>
+          <select
+            className="input select-input"
+            aria-label="Inspect student record"
+            style={{ minWidth: 280 }}
+            value={activeStudentId}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setStudentInspectId(nextId);
+              setInspectStudentId(nextId);
+            }}
+          >
+            {inspectList.map((item) => (
+              <option key={item.studentId} value={item.studentId}>
+                {item.studentId} · {item.fullName} ({item.departmentCode} · {item.classId})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <div key={activeStudentId}>
+        {route === 'dashboard' && <DashboardView csrf={csrf} query={query} onNavigate={navigate} onAuthError={handleAuthError} />}
+        {route === 'profile' && <ProfileView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
+        {route === 'attendance' && <AttendanceTimetableView csrf={csrf} query={query} onAuthError={handleAuthError} />}
+        {route === 'courses' && <CoursesAssignmentsView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
+        {route === 'results' && <ResultsView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
+        {route === 'fees' && <FeesView csrf={csrf} query={query} studentName={activeStudentName} studentId={activeStudentId} onSuccess={flash} onAuthError={handleAuthError} />}
+        {route === 'library' && <LibraryView csrf={csrf} query={query} studentName={activeStudentName} studentId={activeStudentId} onSuccess={flash} onAuthError={handleAuthError} />}
+        {route === 'placement' && <PlacementView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
+        {route === 'services' && <ServicesView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
+        {route === 'communication' && <EmbeddedCommDesk mode="student" />}
+      </div>
     </PortalShell>
   );
 }
@@ -318,7 +404,7 @@ function DashboardView({
 }: {
   csrf: string;
   query: string;
-  onNavigate: (route: StudentRoute) => void;
+  onNavigate: (route: StudentRoute, search?: string) => void;
   onAuthError: (err: unknown) => void;
 }) {
   const [data, setData] = useState<DashboardResponse | null>(null);
@@ -411,8 +497,8 @@ function DashboardView({
       <div className="swiss-grid-12" style={{ marginBottom: 0 }}>
         <div className="col-7">
           <SectionBlock
-            title="Attendance % by Subject"
-            caption="Each subject shown with exact attendance percentage"
+            title="Subject-wise Attendance"
+            caption="Exact attendance percentage across enrolled courses"
             action={<button className="btn btn-sm" type="button" onClick={() => onNavigate('attendance')}>Detailed View</button>}
           >
             <AttendanceSubjectBarGraph subjects={filteredAttendance} />
@@ -421,8 +507,8 @@ function DashboardView({
 
         <div className="col-5">
           <SectionBlock
-            title="Total vs Submitted / Due Fee"
-            caption="Read-only fee breakdown from Finance"
+            title="Fee Overview"
+            caption="Summary of total, paid, and pending fees"
             action={<button className="btn btn-sm" type="button" onClick={() => onNavigate('fees')}>View Invoices</button>}
           >
             {data.feeSummary.available ? (
@@ -441,8 +527,8 @@ function DashboardView({
       <div className="swiss-grid-12" style={{ marginBottom: 0 }}>
         <div className="col-6">
           <SectionBlock
-            title="Notices & Exam Notifications"
-            caption="Switch between general campus notices and exam notifications"
+            title="Notices & Updates"
+            caption="Campus announcements and examination alerts"
             action={
               <div className="tab-strip">
                 <button type="button" className={`tab-btn ${noticeTab === 'all' ? 'active' : ''}`} onClick={() => setNoticeTab('all')}>Notices</button>
@@ -471,9 +557,9 @@ function DashboardView({
 
         <div className="col-6">
           <SectionBlock
-            title={`Classes for ${data.activeDay} & Quick Services`}
-            caption="Scheduled timetable slots and campus support"
-            action={<button className="btn btn-sm" type="button" onClick={() => onNavigate('attendance')}>Weekly Table</button>}
+            title={`Today's Classes (${data.activeDay})`}
+            caption="Scheduled lectures, labs, and quick portal links"
+            action={<button className="btn btn-sm" type="button" onClick={() => onNavigate('attendance')}>Weekly Timetable</button>}
           >
             {filteredSchedule.length === 0 ? (
               <EmptyState message={`No classes match for ${data.activeDay}.`} />
@@ -490,6 +576,8 @@ function DashboardView({
             )}
 
             <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+              <button className="btn btn-sm" type="button" onClick={() => onNavigate('results', '?view=complete')}>Semester Marksheets</button>
+              <button className="btn btn-sm" type="button" onClick={() => onNavigate('results', '?view=internal')}>Internal Assessment</button>
               <button className="btn btn-sm" type="button" onClick={() => onNavigate('services')}>Gatepass Portal</button>
               <button className="btn btn-sm" type="button" onClick={() => onNavigate('services')}>Student Complaint</button>
               <button className="btn btn-sm" type="button" onClick={() => onNavigate('library')}>Library Books</button>
@@ -537,8 +625,8 @@ function StudentLibraryDashboardCard({ csrf, onOpenLibrary }: { csrf: string; on
 
   return (
     <SectionBlock
-      title="Library Summary & No-Dues Status (Read-Only)"
-      caption="Live circulation, ₹5/day overdue fines, and targeted online resources via saurabh-library"
+      title="Library & No-Dues Summary"
+      caption="Active borrowings, overdue fines, and clearance status"
       action={
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn btn-sm" type="button" onClick={onOpenLibrary}>
@@ -630,8 +718,8 @@ function StudentPasswordChange({
           <input className="input" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
         </FormField>
         <FormField label="New password">
-          <input className="input" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
-          <span className="helper">Use at least 12 characters, including upper- and lower-case letters and a number.</span>
+          <input className="input" type="password" autoComplete="new-password" minLength={6} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+          <span className="helper">Use at least 6 characters.</span>
         </FormField>
         <FormField label="Confirm new password">
           <input className="input" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />

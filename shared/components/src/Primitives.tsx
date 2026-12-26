@@ -1,5 +1,23 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { SwissIcon } from './Icons';
+
+type CampusSpotlightSlide = {
+  src: string;
+  label: string;
+};
+
+const CAMPUS_SPOTLIGHT_SLIDES: readonly CampusSpotlightSlide[] = [
+  { src: '/images/campus/slider-1.jpg', label: 'DPG Degree College Campus' },
+  { src: '/images/campus/welcome-campus.jpg', label: 'Main Campus Grounds' },
+  { src: '/images/campus/campus-why.jpg', label: 'Academic Block' },
+  { src: '/images/campus/library.jpg', label: 'Central Library' },
+  { src: '/images/campus/computer-lab.jpg', label: 'Computer Laboratory' },
+  { src: '/images/campus/innovative-labs.jpg', label: 'Innovation Labs' },
+  { src: '/images/campus/classroom-1.jpg', label: 'Lecture Hall' },
+  { src: '/images/campus/sports-1.jpg', label: 'Sports Complex' },
+];
+
+const SPOTLIGHT_INTERVAL_MS = 7000;
 
 export type StatItem = {
   label: string;
@@ -80,7 +98,7 @@ export function StatStrip({ items }: { items: StatItem[] }) {
 
 /**
  * Purpose: Render a disciplined Swiss content section with a ruled header and crisp 1px grid framing.
- * Inputs: title, optional caption, optional header action ReactNode, optional flushBody boolean, and children.
+ * Inputs: title, optional caption, optional header action/actions ReactNode, optional flushBody boolean, and children.
  * Outputs: SectionBlock JSX element.
  * Side Effects: None.
  */
@@ -88,6 +106,7 @@ export function SectionBlock({
   title,
   caption,
   action,
+  actions,
   flushBody = false,
   className = '',
   children,
@@ -95,10 +114,12 @@ export function SectionBlock({
   title: string;
   caption?: string;
   action?: ReactNode;
+  actions?: ReactNode;
   flushBody?: boolean;
   className?: string;
   children: ReactNode;
 }) {
+  const headerAction = action ?? actions;
   return (
     <section className={`section-block ${className}`.trim()}>
       <div className="section-head">
@@ -106,7 +127,7 @@ export function SectionBlock({
           <h2 className="section-title">{title}</h2>
           {caption && <div className="section-caption">{caption}</div>}
         </div>
-        {action && <div className="section-action">{action}</div>}
+        {headerAction && <div className="section-action">{headerAction}</div>}
       </div>
       <div className={flushBody ? 'section-body-flush' : 'section-body'}>{children}</div>
     </section>
@@ -175,20 +196,33 @@ export function PaginationBar({
 
 /**
  * Purpose: Render a consistent rectangular Swiss status badge with semantic tone mapping.
- * Inputs: status label string and optional explicit tone override.
+ * Inputs: status label string (or children fallback) and optional explicit tone override (including short aliases ok/warn/bad/info).
  * Outputs: StatusBadge span element.
  * Side Effects: None.
  */
 export function StatusBadge({
   status,
   tone,
+  children,
 }: {
-  status: string;
-  tone?: 'success' | 'warning' | 'danger' | 'neutral';
+  status?: string;
+  tone?: 'success' | 'warning' | 'danger' | 'neutral' | 'ok' | 'warn' | 'bad' | 'info';
+  children?: ReactNode;
 }) {
-  const normalized = status.toLowerCase();
+  const rawLabel = status ?? (typeof children === 'string' || typeof children === 'number' ? String(children) : '');
+  const normalized = rawLabel.toLowerCase();
+  const mappedTone =
+    tone === 'ok'
+      ? 'success'
+      : tone === 'warn'
+        ? 'warning'
+        : tone === 'bad'
+          ? 'danger'
+          : tone === 'info'
+            ? 'neutral'
+            : tone;
   const resolved =
-    tone ??
+    mappedTone ??
     (['active', 'approved', 'connected', 'verified', 'fulfilled', 'paid_offline'].includes(normalized)
       ? 'success'
       : ['pending', 'unavailable', 'requested', 'waitlisted'].includes(normalized)
@@ -196,24 +230,27 @@ export function StatusBadge({
         : ['rejected', 'revoked', 'overdue', 'lost', 'failed'].includes(normalized)
           ? 'danger'
           : 'neutral');
-  return <span className={`status-pill tone-${resolved}`}>{status.replaceAll('_', ' ')}</span>;
+  return <span className={`status-pill tone-${resolved}`}>{status ? status.replaceAll('_', ' ') : children}</span>;
 }
 
 /**
  * Purpose: Render an editorial inline notice banner with a 3px left rule.
- * Inputs: tone ('info' | 'warning' | 'error') and children content.
+ * Inputs: tone ('info' | 'warning' | 'error'), optional title string, and children content.
  * Outputs: InlineNotice div element.
  * Side Effects: None.
  */
 export function InlineNotice({
   tone = 'info',
+  title,
   children,
 }: {
   tone?: 'info' | 'warning' | 'error';
+  title?: string;
   children: ReactNode;
 }) {
   return (
     <div className={`notice-banner ${tone === 'warning' ? 'warn' : tone === 'error' ? 'error' : ''}`.trim()} role={tone === 'error' ? 'alert' : undefined}>
+      {title && <strong style={{ display: 'block', marginBottom: 4 }}>{title}</strong>}
       {children}
     </div>
   );
@@ -221,17 +258,21 @@ export function InlineNotice({
 
 /**
  * Purpose: Render a crisp Swiss modal dialog with backdrop dismissal and accessible labeling.
- * Inputs: title string, children body, and onClose callback.
+ * Inputs: title string, optional subtitle, children body, optional footer actions, and onClose callback.
  * Outputs: DialogModal JSX overlay.
  * Side Effects: Calls onClose when backdrop or close button is clicked.
  */
 export function DialogModal({
   title,
+  subtitle,
   children,
+  actions,
   onClose,
 }: {
   title: string;
+  subtitle?: string;
   children: ReactNode;
+  actions?: ReactNode;
   onClose: () => void;
 }) {
   return (
@@ -244,12 +285,16 @@ export function DialogModal({
     >
       <section className="modal" role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
-          <h3 className="modal-title">{title}</h3>
+          <div>
+            <h3 className="modal-title">{title}</h3>
+            {subtitle && <div className="section-caption" style={{ marginTop: 2 }}>{subtitle}</div>}
+          </div>
           <button type="button" className="close-btn" onClick={onClose} aria-label="Close">
             <SwissIcon name="close" size={14} />
           </button>
         </div>
         {children}
+        {actions && <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>{actions}</div>}
       </section>
     </div>
   );
@@ -279,25 +324,37 @@ export function FormField({
 }
 
 /**
- * Purpose: Render a clean typographic empty or loading state without decorative illustrations.
- * Inputs: message string and optional detail subtext.
+ * Purpose: Render a clean typographic empty state without decorative illustrations.
+ * Inputs: message/title string and optional detail/description subtext.
  * Outputs: EmptyState div element.
  * Side Effects: None.
  */
-export function EmptyState({ message, detail }: { message: string; detail?: string }) {
+export function EmptyState({
+  message,
+  detail,
+  title,
+  description,
+}: {
+  message?: string;
+  detail?: string;
+  title?: string;
+  description?: string;
+}) {
+  const heading = message ?? title ?? '';
+  const body = detail ?? description;
   return (
     <div className="empty-state">
-      <div className="empty-title">{message}</div>
-      {detail && <div className="empty-detail">{detail}</div>}
+      <div className="empty-title">{heading}</div>
+      {body && <div className="empty-detail">{body}</div>}
     </div>
   );
 }
 
 /**
- * Purpose: Render a centered Warm Paper Swiss authentication/status card container.
+ * Purpose: Render a centered Swiss authentication/status card over a rotating campus spotlight background.
  * Inputs: portalLabel string, optional mark character, and children card body.
- * Outputs: SwissAuthCard JSX wrapper.
- * Side Effects: None.
+ * Outputs: SwissAuthCard JSX wrapper with auto-refreshing campus backdrop and minimal slide indicator.
+ * Side Effects: Starts a periodic interval to rotate campus spotlight images and preloads the next image; respects prefers-reduced-motion.
  */
 export function SwissAuthCard({
   portalLabel,
@@ -308,12 +365,82 @@ export function SwissAuthCard({
   mark?: string;
   children: ReactNode;
 }) {
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    if (prefersReducedMotion || CAMPUS_SPOTLIGHT_SLIDES.length <= 1) return undefined;
+
+    const timerId = window.setInterval(() => {
+      setActiveIndex((prev) => (prev + 1) % CAMPUS_SPOTLIGHT_SLIDES.length);
+    }, SPOTLIGHT_INTERVAL_MS);
+
+    return () => window.clearInterval(timerId);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || CAMPUS_SPOTLIGHT_SLIDES.length <= 1) return;
+    const nextSlide = CAMPUS_SPOTLIGHT_SLIDES[(activeIndex + 1) % CAMPUS_SPOTLIGHT_SLIDES.length];
+    const preload = new window.Image();
+    preload.src = nextSlide.src;
+  }, [activeIndex]);
+
+  const currentSlide = CAMPUS_SPOTLIGHT_SLIDES[activeIndex];
+  const slideNumber = String(activeIndex + 1).padStart(2, '0');
+  const totalSlides = String(CAMPUS_SPOTLIGHT_SLIDES.length).padStart(2, '0');
+
   return (
     <div className="login-wrap">
+      <div className="login-spotlight-layer" aria-hidden="true">
+        {CAMPUS_SPOTLIGHT_SLIDES.map((slide, index) => (
+          <div
+            key={slide.src}
+            className={`login-spotlight-slide ${index === activeIndex ? 'is-active' : ''}`}
+            style={{ backgroundImage: `url("${slide.src}")` }}
+          />
+        ))}
+        <div className="login-spotlight-overlay" />
+      </div>
+
       <div className="login-card">
         <SwissBrand portalLabel={portalLabel} mark={mark} />
         {children}
       </div>
+
+      <div className="login-spotlight-caption" aria-label="Campus spotlight gallery">
+        <div className="login-spotlight-meta">
+          <span className="login-spotlight-index tabular-nums">{slideNumber} / {totalSlides}</span>
+          <span className="login-spotlight-label">{currentSlide.label}</span>
+        </div>
+        <div className="login-spotlight-dots" role="tablist" aria-label="Select campus image">
+          {CAMPUS_SPOTLIGHT_SLIDES.map((slide, index) => (
+            <button
+              key={slide.src}
+              type="button"
+              role="tab"
+              aria-selected={index === activeIndex}
+              aria-label={`Show ${slide.label}`}
+              className={`login-spotlight-dot ${index === activeIndex ? 'is-active' : ''}`}
+              onClick={() => setActiveIndex(index)}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Purpose: Render a standardized Swiss Academic loading placeholder state.
+ * Inputs: Optional message string.
+ * Outputs: Accessible status container with loading message.
+ * Side Effects: None.
+ */
+export function LoadingState({ message = 'Loading…' }: { message?: string }) {
+  return (
+    <div className="empty-state" role="status" aria-live="polite">
+      <div className="empty-state-title">{message}</div>
     </div>
   );
 }

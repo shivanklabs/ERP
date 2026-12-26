@@ -6,6 +6,7 @@ import {
   SwissAuthCard,
   type NavGroupSpec,
   type PortalSwitchOption,
+  type SearchSuggestionItem,
 } from '../../../../shared/components/src';
 import {
   CirculationDeskView,
@@ -21,6 +22,7 @@ import {
 } from './LibrarianDeskViews';
 import { ManageOnlineResourcesView, OnlineResourcesBrowseView } from './OnlineResourceViews';
 import { LibrarianPolicyClearanceView, MyAlertsView, MyClearanceView } from './LibraryExtrasViews';
+import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
 import {
   libraryRequest,
   type CatalogBook,
@@ -36,6 +38,7 @@ type LibrarySection =
   | 'My Issued Books'
   | 'My Requests'
   | 'Alerts'
+  | 'Communication'
   | 'No-Dues Clearance'
   | 'Department Overview'
   | 'Manage Books'
@@ -72,6 +75,40 @@ export default function LibraryPortal({
   const [section, setSection] = useState<LibrarySection>('Catalog');
   const [activeDeptId, setActiveDeptId] = useState('');
   const [query, setQuery] = useState('');
+  const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestionItem[]>([]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!context || trimmed.length < 1) {
+      setSearchSuggestions([]);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({ q: trimmed, limit: '8', page: '1' });
+      void fetch(`/api/library/catalog?${params.toString()}`, { credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((payload: { items?: CatalogBook[] } | null) => {
+          if (!active || !Array.isArray(payload?.items)) return;
+          setSearchSuggestions(
+            payload.items.slice(0, 8).map((book) => ({
+              id: book._id,
+              label: book.title,
+              code: book.accessionCode,
+              meta: [book.author, book.isbn ? `ISBN: ${book.isbn}` : '', book.category].filter(Boolean).join(' • '),
+              searchValue: book.accessionCode || book.title,
+            })),
+          );
+        })
+        .catch(() => {
+          if (active) setSearchSuggestions([]);
+        });
+    }, 180);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [context, query]);
   const [toast, setToast] = useState('');
   const [dataRefresh, setDataRefresh] = useState(0);
   const [unreadAlerts, setUnreadAlerts] = useState(0);
@@ -132,7 +169,9 @@ export default function LibraryPortal({
     event.preventDefault();
     setLoginError('');
     try {
-      await libraryRequest('/auth/login', csrf, {
+      const freshToken = await libraryRequest<{ token: string }>('/auth/csrf', '');
+      setCsrf(freshToken.token);
+      await libraryRequest('/auth/login', freshToken.token, {
         method: 'POST',
         body: JSON.stringify({ loginId, password }),
       });
@@ -271,9 +310,12 @@ export default function LibraryPortal({
   );
   const activeDept = managedDepartments.find((dept) => dept._id === activeDeptId) ?? managedDepartments[0] ?? null;
   const activeFacultyDept = facultyDepartments.find((dept) => dept._id === activeDeptId) ?? facultyDepartments[0] ?? null;
-  const topRole = context.capabilities.isLibrarian
-    ? 'FACULTY LIBRARIAN'
-    : (user.assignments[0]?.role?.replaceAll('_', ' ') ?? 'MEMBER');
+  const isItCellAdmin = user.assignments.some((entry) => entry.role === 'IT_CELL_ADMIN');
+  const topRole = isItCellAdmin
+    ? 'IT CELL ADMIN'
+    : context.capabilities.isLibrarian
+      ? 'FACULTY LIBRARIAN'
+      : (user.assignments[0]?.role?.replaceAll('_', ' ') ?? 'MEMBER');
 
   const navGroups: NavGroupSpec[] = [
     {
@@ -284,6 +326,7 @@ export default function LibraryPortal({
         { id: 'My Issued Books', label: 'My Issued Books', icon: 'refresh' },
         { id: 'My Requests', label: 'My Requests', icon: 'clock' },
         { id: 'Alerts', label: 'Alerts', icon: 'bell', badge: unreadAlerts },
+        { id: 'Communication', label: 'Communication', icon: 'users' },
         { id: 'No-Dues Clearance', label: 'No-Dues Clearance', icon: 'check' },
       ],
     },
@@ -353,7 +396,8 @@ export default function LibraryPortal({
       footerCaption={`Default ${context.policy.defaultLoanDays}d · Cross-dept enabled`}
       searchQuery={query}
       onSearchChange={setQuery}
-      searchPlaceholder="Search title, code, ID…"
+      searchPlaceholder="Search title, author, code, ISBN…"
+      searchSuggestions={searchSuggestions}
       portalSwitcher={resolvedSwitcher}
       onNotificationsClick={() => changeSection('Alerts')}
       hasUnreadNotifications={unreadAlerts > 0}
@@ -382,6 +426,7 @@ export default function LibraryPortal({
       {section === 'My Issued Books' && <MyIssuesView csrf={csrf} refresh={dataRefresh} />}
       {section === 'My Requests' && <MyRequestsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
       {section === 'Alerts' && <MyAlertsView csrf={csrf} refresh={dataRefresh} onUnreadChange={setUnreadAlerts} />}
+      {section === 'Communication' && <EmbeddedCommDesk mode="cell" cellTarget="LIBRARY" title="Library Communication Desk" />}
       {section === 'No-Dues Clearance' && <MyClearanceView csrf={csrf} refresh={dataRefresh} />}
       {section === 'Department Overview' && activeDept && (
         <LibrarianOverviewView
@@ -533,12 +578,12 @@ function LibraryPasswordChange({
             className="input"
             type="password"
             autoComplete="new-password"
-            minLength={12}
+            minLength={6}
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             required
           />
-          <span className="helper">Use at least 12 characters with upper-case, lower-case, and a number.</span>
+          <span className="helper">Use at least 6 characters.</span>
         </LibraryField>
         <LibraryField label="Confirm new password">
           <input
