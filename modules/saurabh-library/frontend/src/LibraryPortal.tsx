@@ -169,7 +169,9 @@ export default function LibraryPortal({
     event.preventDefault();
     setLoginError('');
     try {
-      await libraryRequest('/auth/login', csrf, {
+      const freshToken = await libraryRequest<{ token: string }>('/auth/csrf', '');
+      setCsrf(freshToken.token);
+      await libraryRequest('/auth/login', freshToken.token, {
         method: 'POST',
         body: JSON.stringify({ loginId, password }),
       });

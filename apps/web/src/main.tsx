@@ -195,7 +195,6 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
   const initialHint = readPortalHint();
   const [checking, setChecking] = useState(false);
   const [delegateToAdmin, setDelegateToAdmin] = useState(() => initialHint === '/admin');
-  const [csrf, setCsrf] = useState('');
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -228,13 +227,10 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
   const checkSession = useCallback(async (showSpinner = false) => {
     if (showSpinner) setChecking(true);
     try {
-      const [csrfResult, meResult] = await Promise.allSettled([
+      const [, meResult] = await Promise.allSettled([
         fetchJson<{ token: string }>('/auth/csrf', ''),
         fetchJson<PortalActor>('/auth/me', ''),
       ]);
-      if (csrfResult.status === 'fulfilled') {
-        setCsrf(csrfResult.value.token);
-      }
       if (meResult.status !== 'fulfilled') {
         writePortalHint(null);
         setDelegateToAdmin(false);
@@ -268,13 +264,8 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
     setError('');
     setSubmitting(true);
     try {
-      let activeCsrf = csrf;
-      if (!activeCsrf) {
-        const token = await fetchJson<{ token: string }>('/auth/csrf', '');
-        activeCsrf = token.token;
-        setCsrf(activeCsrf);
-      }
-      await fetchJson('/auth/login', activeCsrf, {
+      const token = await fetchJson<{ token: string }>('/auth/csrf', '');
+      await fetchJson('/auth/login', token.token, {
         method: 'POST',
         body: JSON.stringify({ loginId, password }),
       });

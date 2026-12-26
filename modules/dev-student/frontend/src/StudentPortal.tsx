@@ -176,7 +176,9 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
     event.preventDefault();
     setLoginError('');
     try {
-      await studentRequest('/auth/login', csrf, {
+      const freshToken = await studentRequest<{ token: string }>('/auth/csrf', '');
+      setCsrf(freshToken.token);
+      await studentRequest('/auth/login', freshToken.token, {
         method: 'POST',
         body: JSON.stringify({ loginId, password }),
       });

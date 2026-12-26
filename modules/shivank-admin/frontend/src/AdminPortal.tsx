@@ -311,16 +311,18 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
   }, [user, section]);
 
   /**
-   * Purpose: Submit administrator credentials to establish a server-side session.
+   * Purpose: Submit administrator credentials using a fresh CSRF token to prevent stale-token 403 errors on retries.
    * Inputs: React FormEvent.
    * Outputs: Promise<void>.
-   * Side Effects: Posts to /api/auth/login and refreshes session state.
+   * Side Effects: Fetches /api/auth/csrf, posts to /api/auth/login, and refreshes session state.
    */
   async function handleLogin(event: FormEvent) {
     event.preventDefault();
     setLoginError('');
     try {
-      await request('/auth/login', csrf, { method: 'POST', body: JSON.stringify({ loginId, password }) });
+      const freshToken = await request<{ token: string }>('/auth/csrf', '');
+      setCsrf(freshToken.token);
+      await request('/auth/login', freshToken.token, { method: 'POST', body: JSON.stringify({ loginId, password }) });
       setPassword('');
       await refreshSession();
       window.dispatchEvent(new Event('campusos:auth-changed'));

@@ -276,7 +276,9 @@ export default function ParentPortal({
     event.preventDefault();
     setLoginError('');
     try {
-      await parentRequest('/auth/login', csrf, {
+      const freshToken = await parentRequest<{ token: string }>('/auth/csrf', '');
+      setCsrf(freshToken.token);
+      await parentRequest('/auth/login', freshToken.token, {
         method: 'POST',
         body: JSON.stringify({ loginId, password }),
       });
