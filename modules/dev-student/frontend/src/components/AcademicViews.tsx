@@ -485,7 +485,7 @@ export function ProfileView({
               >
                 <option value="email">Email</option>
                 <option value="whatsapp">WhatsApp</option>
-                <option value="sms">SMS</option>
+                <option value="sms" disabled>SMS (Currently unavailable)</option>
                 <option value="in_app">In-App Only</option>
               </select>
             </div>
