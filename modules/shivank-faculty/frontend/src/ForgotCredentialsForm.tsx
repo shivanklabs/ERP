@@ -188,7 +188,7 @@ export default function ForgotCredentialsForm({ onBack }: { onBack: () => void }
               setError('');
             }}
           >
-            {opt === 'email' ? 'Email' : opt === 'whatsapp' ? 'WhatsApp' : 'SMS'}
+            {opt === 'email' ? 'Email' : opt === 'whatsapp' ? 'WhatsApp' : 'SMS (Unavailable)'}
           </button>
         ))}
       </div>
@@ -222,9 +222,18 @@ export default function ForgotCredentialsForm({ onBack }: { onBack: () => void }
             />
           </div>
         )}
+        {channel === 'sms' && (
+          <div className="login-error" role="status">
+            SMS service is currently unavailable. Please use <strong>Email</strong> or <strong>WhatsApp</strong>.
+          </div>
+        )}
         {error && <div className="login-error" role="alert">{error}</div>}
-        <button type="submit" className="btn btn-primary" disabled={submitting} style={{ width: '100%' }}>
-          {submitting ? 'Verifying & sending…' : `Send 6-Digit Code via ${channel.toUpperCase()}`}
+        <button type="submit" className="btn btn-primary" disabled={submitting || channel === 'sms'} style={{ width: '100%' }}>
+          {channel === 'sms'
+            ? 'SMS Service Unavailable'
+            : submitting
+              ? 'Verifying & sending…'
+              : `Send 6-Digit Code via ${channel.toUpperCase()}`}
         </button>
         <button type="button" className="btn btn-sm" onClick={onBack}>
           Back to Sign In

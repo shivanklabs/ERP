@@ -645,7 +645,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
               >
                 <option value="email">Email only</option>
                 <option value="whatsapp">WhatsApp only</option>
-                <option value="sms">SMS only</option>
+                <option value="sms" disabled>SMS (Currently unavailable)</option>
                 <option value="in_app">In-App only (no external alert)</option>
               </select>
             </div>

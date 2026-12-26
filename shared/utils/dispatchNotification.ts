@@ -290,6 +290,15 @@ export async function dispatchAccountNotification(
     if (process.env.FAST2SMS_API_KEY?.trim()) {
       return [await sendViaFast2Sms(input.phone, input.message)];
     }
+    if (!process.env.SMS_WEBHOOK_URL?.trim()) {
+      return [
+        {
+          channel: 'sms',
+          status: 'NOT_CONFIGURED',
+          detail: 'SMS service is currently unavailable. Please use Email or WhatsApp.',
+        },
+      ];
+    }
     return [
       await postWebhook(process.env.SMS_WEBHOOK_URL, process.env.SMS_WEBHOOK_TOKEN, 'sms', {
         to: input.phone,
