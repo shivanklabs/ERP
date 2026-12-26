@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
+import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { Department } from '../../../shivank-admin/database/models/Department.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
@@ -906,10 +907,16 @@ async function notifyBroadcastAudience(
   targetGroupId: string | null,
   now: Date,
 ): Promise<void> {
-  let userIds: string[] = [];
+  let users: Array<{ _id: unknown; displayName?: string; email?: string | null }> = [];
   if (targetAudience === 'GROUP' && targetGroupId) {
     const group = await CommGroup.findOne({ _id: targetGroupId, deletedAt: null }).select('memberIds').lean();
-    userIds = (group?.memberIds ?? []).map((id) => String(id));
+    const memberIds = group?.memberIds ?? [];
+    if (memberIds.length > 0) {
+      users = await User.find({ _id: { $in: memberIds }, status: 'active', deletedAt: null })
+        .select('_id displayName email')
+        .limit(1000)
+        .lean();
+    }
   } else {
     const roles =
       targetAudience === 'STUDENTS'
@@ -917,17 +924,17 @@ async function notifyBroadcastAudience(
         : targetAudience === 'FACULTY'
           ? ['FACULTY', 'CLASS_MENTOR', 'HOD']
           : ['STUDENT', 'FACULTY', 'CLASS_MENTOR', 'HOD'];
-    const users = await User.find({
+    users = await User.find({
       status: 'active',
       deletedAt: null,
       assignments: { $elemMatch: { departmentId: new Types.ObjectId(departmentId), role: { $in: roles } } },
     })
-      .select('_id')
+      .select('_id displayName email')
       .limit(1000)
       .lean();
-    userIds = users.map((u) => String(u._id));
   }
 
+  const userIds = users.map((u) => String(u._id));
   emitToUsers(userIds, {
     event: 'broadcast:published',
     broadcastId: String(broadcastId),
@@ -937,6 +944,37 @@ async function notifyBroadcastAudience(
     priority,
     timestamp: now.toISOString(),
   });
+
+  // Dispatch every important (HIGH/URGENT) notice directly to recipient emails via Brevo/Email provider (non-blocking, capped safely).
+  const isImportantNotice = priority === 'HIGH' || priority === 'URGENT' ||
+    ['DATESHEET', 'LOW_ATTENDANCE', 'FINE_ALERT', 'URGENT_CIRCULAR'].includes(category);
+  if (isImportantNotice && (process.env.BREVO_API_KEY?.trim() || process.env.EMAIL_WEBHOOK_URL?.trim())) {
+    const recipients = users
+      .filter((u) => typeof u.email === 'string' && u.email.includes('@'))
+      .slice(0, 250);
+    if (recipients.length > 0) {
+      const portalUrl = `${resolveErpPublicUrl()}/erp`;
+      void Promise.allSettled(
+        recipients.map((u) =>
+          dispatchAccountNotification({
+            recipientName: u.displayName || 'CampusOS User',
+            email: u.email as string,
+            subject: `[${priority}] ${title} (${broadcastCode})`,
+            message: [
+              `Hello ${u.displayName || 'User'},`,
+              `A new official CampusOS notice has been published:`,
+              `Category: ${category}`,
+              `Priority: ${priority}`,
+              `Title: ${title}`,
+              `Notice Code: ${broadcastCode}`,
+              `Open ${portalUrl} to read the full notice and acknowledge it.`,
+            ].join('\n'),
+            preferredChannel: 'email',
+          }),
+        ),
+      );
+    }
+  }
 }
 
 /**

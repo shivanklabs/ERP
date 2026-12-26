@@ -644,7 +644,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
                 onChange={(e) => setNotifChannel(e.target.value as 'email' | 'whatsapp' | 'sms' | 'in_app')}
               >
                 <option value="email">Email only</option>
-                <option value="whatsapp">WhatsApp only</option>
+                <option value="whatsapp" disabled>WhatsApp (Currently unavailable)</option>
                 <option value="sms" disabled>SMS (Currently unavailable)</option>
                 <option value="in_app">In-App only (no external alert)</option>
               </select>

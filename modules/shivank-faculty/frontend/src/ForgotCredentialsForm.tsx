@@ -188,7 +188,7 @@ export default function ForgotCredentialsForm({ onBack }: { onBack: () => void }
               setError('');
             }}
           >
-            {opt === 'email' ? 'Email' : opt === 'whatsapp' ? 'WhatsApp' : 'SMS (Unavailable)'}
+            {opt === 'email' ? 'Email' : opt === 'whatsapp' ? 'WhatsApp (Unavailable)' : 'SMS (Unavailable)'}
           </button>
         ))}
       </div>
@@ -222,15 +222,15 @@ export default function ForgotCredentialsForm({ onBack }: { onBack: () => void }
             />
           </div>
         )}
-        {channel === 'sms' && (
+        {(channel === 'sms' || channel === 'whatsapp') && (
           <div className="login-error" role="status">
-            SMS service is currently unavailable. Please use <strong>Email</strong> or <strong>WhatsApp</strong>.
+            {channel.toUpperCase()} service is currently unavailable. Please use <strong>Email</strong>.
           </div>
         )}
         {error && <div className="login-error" role="alert">{error}</div>}
-        <button type="submit" className="btn btn-primary" disabled={submitting || channel === 'sms'} style={{ width: '100%' }}>
-          {channel === 'sms'
-            ? 'SMS Service Unavailable'
+        <button type="submit" className="btn btn-primary" disabled={submitting || channel === 'sms' || channel === 'whatsapp'} style={{ width: '100%' }}>
+          {channel === 'sms' || channel === 'whatsapp'
+            ? `${channel.toUpperCase()} Service Unavailable`
             : submitting
               ? 'Verifying & sending…'
               : `Send 6-Digit Code via ${channel.toUpperCase()}`}
