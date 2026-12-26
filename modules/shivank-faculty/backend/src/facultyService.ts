@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
+import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 import { AdminSetting } from '../../../shivank-admin/database/models/AdminSetting.js';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { Department } from '../../../shivank-admin/database/models/Department.js';
@@ -1357,6 +1358,46 @@ export async function createFacultyAnnouncement(
   });
 
   await writeFacultyAudit(actor, 'FACULTY_ANNOUNCEMENT_PUBLISHED', `Published notice "${created.title}".`, String(created._id), created.title);
+
+  // Email published announcement to active scoped students & faculty (non-blocking, capped safely).
+  if (process.env.BREVO_API_KEY?.trim() || process.env.EMAIL_WEBHOOK_URL?.trim()) {
+    const userQuery: Record<string, unknown> = { status: 'active', deletedAt: null, email: { $ne: '' } };
+    if (input.audienceScope === 'department' && targetDeptId && mongoose.isValidObjectId(targetDeptId)) {
+      userQuery['assignments.departmentId'] = new mongoose.Types.ObjectId(targetDeptId);
+      userQuery['assignments.role'] = { $in: ['STUDENT', 'FACULTY', 'CLASS_MENTOR', 'HOD'] };
+    } else if (input.audienceScope === 'class' && input.classId) {
+      userQuery['assignments.classId'] = input.classId.toUpperCase();
+      userQuery['assignments.role'] = { $in: ['STUDENT', 'CLASS_MENTOR', 'FACULTY'] };
+    } else {
+      userQuery['assignments.role'] = { $in: ['STUDENT', 'FACULTY', 'CLASS_MENTOR', 'HOD'] };
+    }
+    const portalUrl = `${resolveErpPublicUrl()}/erp`;
+    void User.find(userQuery)
+      .select('displayName email')
+      .limit(250)
+      .lean()
+      .then((recipients) =>
+        Promise.allSettled(
+          recipients
+            .filter((r) => typeof r.email === 'string' && r.email.includes('@'))
+            .map((r) =>
+              dispatchAccountNotification({
+                recipientName: r.displayName || 'CampusOS User',
+                email: r.email as string,
+                subject: `[${input.category.toUpperCase()}] ${input.title}`,
+                message: [
+                  `Hello ${r.displayName || 'User'},`,
+                  input.message,
+                  `Open ${portalUrl} for full details.`,
+                ].join('\n\n'),
+                preferredChannel: 'email',
+              }),
+            ),
+        ),
+      )
+      .catch(() => undefined);
+  }
+
   return { id: String(created._id), title: created.title };
 }
 
