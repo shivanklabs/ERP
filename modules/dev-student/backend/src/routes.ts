@@ -523,19 +523,30 @@ studentRouter.get('/attendance', async (req, res, next) => {
     const scope: 'semester' | 'month' | 'year' =
       scopeRaw === 'month' || scopeRaw === 'year' ? scopeRaw : 'semester';
     const requestedMonth = typeof req.query.month === 'string' ? req.query.month.trim() : '';
+    const semesterParam = typeof req.query.semester === 'string' ? req.query.semester.trim() : '';
+    const parsedSemester = semesterParam ? Number(semesterParam) : NaN;
+    const activeSemester =
+      Number.isInteger(parsedSemester) && parsedSemester >= 1 && parsedSemester <= 12
+        ? parsedSemester
+        : profile.semester;
 
     const queryFilter =
       scope === 'year'
         ? { studentId: profile.studentId, academicYear: profile.academicYear, deletedAt: null }
-        : { studentId: profile.studentId, semester: profile.semester, deletedAt: null };
+        : { studentId: profile.studentId, semester: activeSemester, deletedAt: null };
 
-    const [records, holidays] = await Promise.all([
+    const [records, semesterRows, holidays] = await Promise.all([
       AttendanceRecord.find(queryFilter).sort({ semester: -1, courseCode: 1 }).lean(),
+      AttendanceRecord.distinct('semester', { studentId: profile.studentId, deletedAt: null }),
       AcademicHoliday.find({ date: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) }, deletedAt: null })
         .sort({ date: 1 })
         .limit(10)
         .lean(),
     ]);
+
+    const semestersAvailable = Array.from(
+      new Set([...(semesterRows as number[]), profile.semester].filter((n) => Number.isInteger(n) && n >= 1)),
+    ).sort((a, b) => b - a);
 
     const monthMap = new Map<string, string>();
     for (const rec of records) {
@@ -592,7 +603,8 @@ studentRouter.get('/attendance', async (req, res, next) => {
         scope,
         activeMonth,
         availableMonths,
-        semester: profile.semester,
+        semester: activeSemester,
+        semestersAvailable,
         academicYear: profile.academicYear,
         overallPercentage: roundPercent(attendedClasses, totalClasses),
         totalClasses,
@@ -802,17 +814,24 @@ studentRouter.get('/results', async (req, res, next) => {
       ExamServiceRequest.find({ studentId: profile.studentId, deletedAt: null }).sort({ createdAt: -1 }).limit(20).lean(),
     ]);
 
-    const semestersAvailable = contractData.publishedResults.map((r) => r.semester).sort((a, b) => b - a);
+    const resultSemesters = Array.from(new Set(contractData.publishedResults.map((r) => r.semester))).sort((a, b) => b - a);
+    const internalSemesters = Array.from(new Set(contractData.internalMarks.map((m) => m.semester))).sort((a, b) => b - a);
+    const semestersAvailable = Array.from(new Set([...resultSemesters, ...internalSemesters])).sort((a, b) => b - a);
     const parsedSemester = semesterParam !== 'all' ? Number(semesterParam) : null;
-    const filteredResults = parsedSemester && Number.isInteger(parsedSemester)
-      ? contractData.publishedResults.filter((r) => r.semester === parsedSemester)
+    const validSemester = parsedSemester && Number.isInteger(parsedSemester) ? parsedSemester : null;
+    const filteredResults = validSemester
+      ? contractData.publishedResults.filter((r) => r.semester === validSemester)
       : contractData.publishedResults;
+    const filteredInternalMarks = validSemester
+      ? contractData.internalMarks.filter((m) => m.semester === validSemester)
+      : contractData.internalMarks;
 
     res.json({
       data: {
         ...contractData,
         studentMeta: {
           studentId: profile.studentId,
+          loginId: profile.loginId,
           rollNumber: profile.rollNumber,
           fullName: profile.fullName,
           program: profile.program,
@@ -820,8 +839,11 @@ studentRouter.get('/results', async (req, res, next) => {
           currentSemester: profile.semester,
         },
         semestersAvailable,
-        selectedSemester: parsedSemester ? String(parsedSemester) : 'all',
+        resultSemesters,
+        internalSemesters,
+        selectedSemester: validSemester ? String(validSemester) : 'all',
         publishedResults: filteredResults,
+        internalMarks: filteredInternalMarks,
         examRequests: examRequests.map((item) => ({
           id: String(item._id),
           requestType: item.requestType,
