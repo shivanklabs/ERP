@@ -553,8 +553,37 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
       await User.updateOne({ _id: account._id }, { $set: { status: 'inactive', deletedAt: new Date(), deletedBy: actor.id, deletionReason: 'Audit record could not be written.' } });
       throw error;
     }
+    const recipientEmail =
+      input.email?.trim() ||
+      (isStudent ? input.studentDetails?.alternateEmail?.trim() : input.staffDetails?.alternateEmail?.trim()) ||
+      undefined;
+    const recipientPhone =
+      (isStudent ? input.studentDetails?.phone?.trim() : input.staffDetails?.phone?.trim()) || undefined;
+    const loginUrl = `${resolveErpPublicUrl()}/erp`;
+    const welcomeMessage = [
+      `Hello ${input.displayName},`,
+      `Your CampusOS ERP (${input.role.replaceAll('_', ' ')}) account has been created.`,
+      `Login URL: ${loginUrl}`,
+      `Login ID: ${account.loginId}`,
+      `Temporary Password: ${temporaryPassword}`,
+      isStudent
+        ? 'You can sign in directly with these credentials.'
+        : 'You will be prompted to set a new password on your first sign-in.',
+    ].join('\n');
+
+    const dispatch = recipientEmail
+      ? await dispatchAccountNotification({
+          recipientName: input.displayName,
+          email: recipientEmail,
+          phone: recipientPhone,
+          subject: 'Your CampusOS ERP Account Credentials',
+          message: welcomeMessage,
+          preferredChannel: 'email',
+        })
+      : [];
+
     res.setHeader('Cache-Control', 'no-store');
-    res.status(201).json({ data: { loginId: account.loginId, initialPassword: temporaryPassword } });
+    res.status(201).json({ data: { loginId: account.loginId, initialPassword: temporaryPassword, dispatch } });
   } catch (error) { next(error); }
 });
 
@@ -1186,6 +1215,48 @@ adminRouter.post('/notifications', requireAnyRole(...adminRoles, 'CLASS_MENTOR')
       input.audienceScope,
       { targetChannel: input.targetChannel, category: input.category },
     );
+
+    // Email notice automatically to active scoped students & faculty when an email provider is configured (non-blocking, capped safely).
+    if (
+      (input.targetChannel === 'students' || input.targetChannel === 'both') &&
+      (process.env.BREVO_API_KEY?.trim() || process.env.EMAIL_WEBHOOK_URL?.trim())
+    ) {
+      const userQuery: Record<string, unknown> = { status: 'active', deletedAt: null, email: { $ne: '' } };
+      if (input.audienceScope === 'department' && input.departmentId) {
+        userQuery['assignments.departmentId'] = new mongoose.Types.ObjectId(input.departmentId);
+        userQuery['assignments.role'] = { $in: ['STUDENT', 'FACULTY', 'CLASS_MENTOR', 'HOD'] };
+      } else if (input.audienceScope === 'class' && input.classId) {
+        userQuery['assignments.classId'] = input.classId;
+        userQuery['assignments.role'] = { $in: ['STUDENT', 'CLASS_MENTOR', 'FACULTY'] };
+      } else {
+        userQuery['assignments.role'] = { $in: ['STUDENT', 'FACULTY', 'CLASS_MENTOR', 'HOD'] };
+      }
+      const portalUrl = `${resolveErpPublicUrl()}/erp`;
+      void User.find(userQuery)
+        .select('displayName email')
+        .limit(250)
+        .lean()
+        .then((recipients) =>
+          Promise.allSettled(
+            recipients
+              .filter((r) => typeof r.email === 'string' && r.email.includes('@'))
+              .map((r) =>
+                dispatchAccountNotification({
+                  recipientName: r.displayName || 'CampusOS User',
+                  email: r.email as string,
+                  subject: `[${input.category.toUpperCase()}] ${input.title}`,
+                  message: [
+                    `Hello ${r.displayName || 'User'},`,
+                    input.message,
+                    `Open ${portalUrl} for full details.`,
+                  ].join('\n\n'),
+                  preferredChannel: 'email',
+                }),
+              ),
+          ),
+        )
+        .catch(() => undefined);
+    }
 
     res.status(201).json({
       data: {
