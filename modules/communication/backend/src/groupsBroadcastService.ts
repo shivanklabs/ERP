@@ -566,6 +566,23 @@ export async function getGroupDetail(actor: Actor, groupId: string) {
     throw new CommServiceError(403, 'You are not a member of this official class group.');
   }
 
+  // Enforce strict class/course access on STUDENT_CHAT groups for regular faculty
+  // so stale legacy memberIds entries cannot bypass listGroups() isolation.
+  const isRegularFacultyOnStudentGroup =
+    groupType === 'STUDENT_CHAT' &&
+    !isStudentOnly(scope) &&
+    !scope.isAdmin &&
+    !scope.isPrincipal &&
+    !deanCoversDepartment(scope, deptId) &&
+    !(scope.isHod && scope.hodDepartmentIds.includes(deptId)) &&
+    String(group.createdById) !== ctx.id;
+  if (isRegularFacultyOnStudentGroup) {
+    const facultyClassKeys = await resolveFacultyAssignedClassKeys(ctx.id, ctx.assignments);
+    if (!groupMatchesFacultyClass(groupType, group.classLabel ?? '', group.name ?? '', facultyClassKeys)) {
+      throw new CommServiceError(403, 'This student group is outside your assigned classes and courses.');
+    }
+  }
+
   const rawJoinRequests = Array.isArray(group.joinRequests) ? group.joinRequests : [];
   const [messages, dept, memberUsers, allDepts] = await Promise.all([
     CommGroupMessage.find({ groupId: group._id, deletedAt: null }).sort({ createdAt: 1 }).limit(300).lean(),
@@ -671,6 +688,23 @@ export async function sendGroupMessage(
   const isAdmin = group.adminIds.some((id) => String(id) === ctx.id) || canApproveDepartmentBroadcast(scope, deptId);
   if (!isMember && !isAdmin) {
     throw new CommServiceError(403, 'You are not a member of this official class group.');
+  }
+
+  // Enforce strict class/course access on STUDENT_CHAT groups for regular faculty
+  // so stale legacy memberIds entries cannot bypass listGroups() isolation.
+  const isRegularFacultyOnStudentGroup =
+    groupType === 'STUDENT_CHAT' &&
+    !isStudentOnly(scope) &&
+    !scope.isAdmin &&
+    !scope.isPrincipal &&
+    !deanCoversDepartment(scope, deptId) &&
+    !(scope.isHod && scope.hodDepartmentIds.includes(deptId)) &&
+    String(group.createdById) !== ctx.id;
+  if (isRegularFacultyOnStudentGroup) {
+    const facultyClassKeys = await resolveFacultyAssignedClassKeys(ctx.id, ctx.assignments);
+    if (!groupMatchesFacultyClass(groupType, group.classLabel ?? '', group.name ?? '', facultyClassKeys)) {
+      throw new CommServiceError(403, 'This student group is outside your assigned classes and courses.');
+    }
   }
   if (group.announcementOnly && !isAdmin) {
     throw new CommServiceError(403, 'Only assigned teachers, HOD, or Dean can post in this announcement-only group.');

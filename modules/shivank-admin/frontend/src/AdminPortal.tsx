@@ -1310,7 +1310,11 @@ function Users({
   const [staffDetails, setStaffDetails] = useState<StaffDetailFormValues>(EMPTY_STAFF_DETAILS);
   const [studentDetails, setStudentDetails] = useState<StudentDetailsForm>(() => createEmptyStudentDetails());
   const [departments, setDepartments] = useState<Department[]>([]);
-  const [credentials, setCredentials] = useState<{ loginId: string; initialPassword: string } | null>(null);
+  const [credentials, setCredentials] = useState<{
+    loginId: string;
+    initialPassword: string;
+    dispatch?: Array<{ channel: string; status: string; detail?: string }>;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [profileModal, setProfileModal] = useState<StudentProfileModalState | null>(null);
   const [staffModal, setStaffModal] = useState<{ id: string; loginId: string; displayName: string; email: string; avatarUrl: string; details: StaffDetailFormValues } | null>(null);
@@ -1435,7 +1439,11 @@ function Users({
           currentAddress: staffDetails.currentAddress.trim(),
         };
       }
-      const result = await request<{ loginId: string; initialPassword: string }>('/admin/users', csrf, {
+      const result = await request<{
+        loginId: string;
+        initialPassword: string;
+        dispatch?: Array<{ channel: string; status: string; detail?: string }>;
+      }>('/admin/users', csrf, {
         method: 'POST',
         body: JSON.stringify(payload),
       });
@@ -1573,7 +1581,11 @@ function Users({
   async function reset(item: UserRecord) {
     if (!window.confirm(`Generate a one-time temporary password for ${item.displayName}?`)) return;
     try {
-      const result = await request<{ loginId: string; initialPassword: string }>(`/admin/users/${item._id}/reset-password`, csrf, {
+      const result = await request<{
+        loginId: string;
+        initialPassword: string;
+        dispatch?: Array<{ channel: string; status: string; detail?: string }>;
+      }>(`/admin/users/${item._id}/reset-password`, csrf, {
         method: 'POST',
         body: '{}',
       });
@@ -1583,7 +1595,8 @@ function Users({
     }
   }
 
-  const allowedRoles = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR', 'STUDENT', 'PARENT', 'STAFF'];
+  // Single unified FACULTY role for all teachers; class/subject charge is assigned by HOD.
+  const allowedRoles = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'STUDENT', 'PARENT', 'STAFF'];
   const assignments = user.assignments;
   const mayCreateStudents = assignments.some((entry) => entry.role === 'CLASS_MENTOR');
 
@@ -2003,6 +2016,17 @@ function Users({
         <DialogModal title="One-time temporary credentials" onClose={() => setCredentials(null)}>
           <div style={{ display: 'grid', gap: 14 }}>
             <InlineNotice tone="warning">Copy the temporary password now. It will not be shown again.</InlineNotice>
+            {credentials.dispatch && credentials.dispatch.length > 0 && (() => {
+              const primary = credentials.dispatch[0];
+              const isSent = primary.status === 'SENT';
+              return (
+                <InlineNotice tone={isSent ? 'info' : 'error'}>
+                  {isSent
+                    ? `Credentials automatically emailed via ${primary.channel.toUpperCase()}.`
+                    : `Auto-email (${primary.channel.toUpperCase()}): ${primary.status}${primary.detail ? ` — ${primary.detail}` : ''}. Please share the credentials manually below.`}
+                </InlineNotice>
+              );
+            })()}
             <FormField label="Login ID">
               <input className="input tabular-nums" readOnly value={credentials.loginId} />
             </FormField>
