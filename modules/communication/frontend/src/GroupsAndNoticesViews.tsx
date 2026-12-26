@@ -153,6 +153,9 @@ export function ClassGroupsView({
   const [msgBody, setMsgBody] = useState('');
   const [markOfficial, setMarkOfficial] = useState(false);
   const [sending, setSending] = useState(false);
+  const [joinNote, setJoinNote] = useState('');
+  const [requestingJoin, setRequestingJoin] = useState(false);
+  const [reviewingUserId, setReviewingUserId] = useState<string | null>(null);
 
   const streamEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -182,10 +185,69 @@ export function ClassGroupsView({
     });
   }, [groups, mode, search]);
 
+  const selectedSummary = useMemo(
+    () => visibleGroups.find((g) => g.id === selectedGroupId) ?? null,
+    [visibleGroups, selectedGroupId],
+  );
+
   const activeDetail =
-    groupDetail && (groupDetail.group.groupType === 'FACULTY_OFFICIAL' ? 'FACULTY_OFFICIAL' : 'STUDENT_CHAT') === mode
+    selectedSummary?.isMember !== false &&
+    groupDetail &&
+    (groupDetail.group.groupType === 'FACULTY_OFFICIAL' ? 'FACULTY_OFFICIAL' : 'STUDENT_CHAT') === mode
       ? groupDetail
       : null;
+
+  /**
+   * Purpose: Submit a request to join a department faculty group for HOD approval.
+   * Inputs: Target groupId string.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls POST /comm/groups/:id/join-request and refreshes the group list.
+   */
+  const handleRequestJoin = async (groupId: string) => {
+    setRequestingJoin(true);
+    onError('');
+    try {
+      const res = await apiFetch<{ status: string }>(`/comm/groups/${groupId}/join-request`, csrf, {
+        method: 'POST',
+        body: JSON.stringify({ note: joinNote.trim() }),
+      });
+      setJoinNote('');
+      onNotice(
+        res.status === 'ALREADY_MEMBER'
+          ? 'You are already a member of this group.'
+          : 'Join request sent to HOD for approval.',
+      );
+      await onRefreshGroups();
+    } catch (cause) {
+      onError(cause instanceof Error ? cause.message : 'Unable to send join request.');
+    } finally {
+      setRequestingJoin(false);
+    }
+  };
+
+  /**
+   * Purpose: Approve or reject a pending group join request as HOD/Group Admin.
+   * Inputs: groupId, targetUserId, and decision ('APPROVE' | 'REJECT').
+   * Outputs: Promise<void>.
+   * Side Effects: Calls PATCH /comm/groups/:id/join-requests/:userId and refreshes group list & detail.
+   */
+  const handleReviewJoinRequest = async (groupId: string, userId: string, decision: 'APPROVE' | 'REJECT') => {
+    setReviewingUserId(userId);
+    onError('');
+    try {
+      await apiFetch(`/comm/groups/${groupId}/join-requests/${userId}`, csrf, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision }),
+      });
+      onNotice(decision === 'APPROVE' ? 'Join request approved — member added.' : 'Join request rejected.');
+      await onRefreshGroups();
+      await onSelectGroup(groupId);
+    } catch (cause) {
+      onError(cause instanceof Error ? cause.message : 'Unable to review join request.');
+    } finally {
+      setReviewingUserId(null);
+    }
+  };
 
   const memberSuggestions: SearchSuggestionItem[] = useMemo(
     () =>
@@ -361,6 +423,22 @@ export function ClassGroupsView({
                         <span>{grp.department?.code ?? 'DEPT'}</span>
                         <span>•</span>
                         <span>{grp.memberCount} members</span>
+                        {grp.isMember === false && (
+                          <>
+                            <span>•</span>
+                            <span style={{ color: '#B83232', fontWeight: 600 }}>
+                              {grp.joinRequestStatus === 'PENDING' ? 'Pending HOD' : 'Request to join'}
+                            </span>
+                          </>
+                        )}
+                        {grp.isGroupAdmin && (grp.pendingJoinRequestCount ?? 0) > 0 && (
+                          <>
+                            <span>•</span>
+                            <span style={{ color: '#B83232', fontWeight: 600 }}>
+                              {grp.pendingJoinRequestCount} join req
+                            </span>
+                          </>
+                        )}
                         {grp.announcementOnly && (
                           <>
                             <span>•</span>
@@ -377,7 +455,50 @@ export function ClassGroupsView({
         </aside>
 
         <section className="comm-chat-pane">
-          {!activeDetail ? (
+          {selectedSummary && selectedSummary.isMember === false ? (
+            <div className="comm-chat-empty" style={{ padding: '24px' }}>
+              <div style={{ maxWidth: '420px', width: '100%', background: '#FFFFFF', border: '1px solid var(--border-grid, #D9D8D2)', padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <strong style={{ fontSize: '16px' }}>{selectedSummary.name}</strong>
+                  <StatusBadge
+                    status={selectedSummary.joinRequestStatus === 'PENDING' ? 'Pending HOD' : 'Not joined'}
+                    tone={selectedSummary.joinRequestStatus === 'PENDING' ? 'warning' : 'neutral'}
+                  />
+                </div>
+                <div style={{ fontSize: '12px', color: '#52514B' }}>
+                  {selectedSummary.department?.code ?? 'DEPT'} • {selectedSummary.memberCount} members • {selectedSummary.groupCode}
+                </div>
+                {selectedSummary.description && (
+                  <p style={{ margin: 0, fontSize: '13px', color: '#171717' }}>{selectedSummary.description}</p>
+                )}
+                {selectedSummary.joinRequestStatus === 'PENDING' ? (
+                  <InlineNotice tone="info">
+                    Your join request has been sent to the department HOD. You will get access as soon as it is approved.
+                  </InlineNotice>
+                ) : (
+                  <>
+                    <FormField label="Short note for HOD (optional)">
+                      <input
+                        className="input"
+                        value={joinNote}
+                        onChange={(e) => setJoinNote(e.target.value)}
+                        placeholder="e.g., Joined as BCA subject teacher"
+                        maxLength={240}
+                      />
+                    </FormField>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={requestingJoin}
+                      onClick={() => void handleRequestJoin(selectedSummary.id)}
+                    >
+                      {requestingJoin ? 'Sending request…' : 'Request to join this group'}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          ) : !activeDetail ? (
             <div className="comm-chat-empty">
               <EmptyState
                 message={isOfficialFaculty ? 'Select a faculty group' : 'Select a student chat group'}
@@ -410,6 +531,9 @@ export function ClassGroupsView({
                     }}
                   >
                     Members ({activeDetail.group.members?.length ?? activeDetail.group.memberCount})
+                    {(selectedSummary?.pendingJoinRequestCount ?? 0) > 0
+                      ? ` • ${selectedSummary?.pendingJoinRequestCount} req`
+                      : ''}
                   </button>
                   <StatusBadge
                     status={isOfficialFaculty ? 'OFFICIAL STAFF' : 'STUDENT CHAT'}
@@ -527,6 +651,39 @@ export function ClassGroupsView({
           onClose={() => setMembersOpen(false)}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {activeDetail.group.isGroupAdmin && (selectedSummary?.joinRequests?.length ?? 0) > 0 && (
+              <div style={{ border: '1px solid #B83232', background: '#FDF8F8', padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <strong style={{ fontSize: '12px', color: '#B83232', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Pending Join Requests ({selectedSummary?.joinRequests?.length ?? 0})
+                </strong>
+                {(selectedSummary?.joinRequests ?? []).map((req) => (
+                  <div key={req.userId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', borderTop: '1px solid #EBD7D7', paddingTop: '8px' }}>
+                    <div style={{ fontSize: '12px' }}>
+                      <strong>{req.displayName}</strong> <span style={{ color: '#52514B' }}>({req.loginId} • {req.role})</span>
+                      {req.note && <div style={{ color: '#52514B', marginTop: '2px' }}>{req.note}</div>}
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        disabled={reviewingUserId === req.userId}
+                        onClick={() => void handleReviewJoinRequest(activeDetail.group.id, req.userId, 'APPROVE')}
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={reviewingUserId === req.userId}
+                        onClick={() => void handleReviewJoinRequest(activeDetail.group.id, req.userId, 'REJECT')}
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             <SearchSuggestInput
               value={memberSearch}
               onChange={setMemberSearch}

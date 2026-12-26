@@ -132,7 +132,9 @@ export default function App() {
 
   const isItCellAdmin = roles.includes('IT_CELL_ADMIN');
   const portalSwitcher: PortalSwitchOption[] = [];
-  // Only IT_CELL_ADMIN receives cross-portal switching; all other IDs stay permanently on their Admin-assigned portal.
+  // Only IT_CELL_ADMIN receives cross-portal switching (including standalone Comm Desk).
+  // All other roles use the embedded Communication section inside their own portal sidebar
+  // so they never leave their portal or lose context when navigating back.
   if (isItCellAdmin) {
     portalSwitcher.push(
       { id: 'admin', label: 'Admin', active: portal === 'admin', onClick: () => switchPortal('admin') },
@@ -142,18 +144,8 @@ export default function App() {
       { id: 'library', label: 'Library', active: portal === 'library', onClick: () => switchPortal('library') },
       { id: 'finance', label: 'Finance', active: portal === 'finance', onClick: () => switchPortal('finance') },
       { id: 'parent', label: 'Parent', active: portal === 'parent', onClick: () => switchPortal('parent') },
+      { id: 'comm', label: 'Comm Desk', active: portal === 'comm', onClick: () => switchPortal('comm') },
     );
-  }
-  if (roles.length > 0 && !portalSwitcher.some((entry) => entry.id === 'comm')) {
-    if (portalSwitcher.length === 0) {
-      if (portal === 'library') portalSwitcher.push({ id: 'library', label: 'Library', active: true, onClick: () => switchPortal('library') });
-      else if (portal === 'faculty') portalSwitcher.push({ id: 'faculty', label: 'Faculty', active: true, onClick: () => switchPortal('faculty') });
-      else if (portal === 'finance') portalSwitcher.push({ id: 'finance', label: 'Finance', active: true, onClick: () => switchPortal('finance') });
-      else if (portal === 'exam') portalSwitcher.push({ id: 'exam', label: 'Exam Cell', active: true, onClick: () => switchPortal('exam') });
-      else if (portal === 'student') portalSwitcher.push({ id: 'student', label: 'Student', active: true, onClick: () => switchPortal('student') });
-      else if (portal === 'admin') portalSwitcher.push({ id: 'admin', label: 'Admin', active: true, onClick: () => switchPortal('admin') });
-    }
-    portalSwitcher.push({ id: 'comm', label: 'Comm Desk', active: portal === 'comm', onClick: () => switchPortal('comm') });
   }
   const switcherProp = portalSwitcher.length > 1 ? portalSwitcher : undefined;
 

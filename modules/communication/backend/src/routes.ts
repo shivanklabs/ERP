@@ -12,7 +12,9 @@ import {
   handleListBroadcasts,
   handleListGroups,
   handleListThreads,
+  handleRequestJoinGroup,
   handleReviewBroadcast,
+  handleReviewGroupJoinRequest,
   handleSendCommunicatorPing,
   handleSendGroupMessage,
   handleSendMessage,
@@ -66,6 +68,8 @@ export function createCommunicationRouter(writeLimiter?: RequestHandler): Router
   router.post('/groups', limitMiddleware, handleCreateGroup);
   router.get('/groups/:id', handleGetGroupDetail);
   router.post('/groups/:id/messages', limitMiddleware, handleSendGroupMessage);
+  router.post('/groups/:id/join-request', limitMiddleware, handleRequestJoinGroup);
+  router.patch('/groups/:id/join-requests/:userId', limitMiddleware, handleReviewGroupJoinRequest);
 
   // HOD-approved official notices/datesheets/high-priority alerts
   router.get('/broadcasts', handleListBroadcasts);

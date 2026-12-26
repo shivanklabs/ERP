@@ -85,6 +85,19 @@ export const sendGroupMessageBodySchema = z.object({
   isAnnouncement: z.boolean().default(false),
 });
 
+export const groupJoinRequestBodySchema = z.object({
+  note: z.string().trim().max(240).default(''),
+});
+
+export const groupJoinRequestParamsSchema = z.object({
+  id: objectIdSchema,
+  userId: objectIdSchema,
+});
+
+export const reviewGroupJoinRequestBodySchema = z.object({
+  decision: z.enum(['APPROVE', 'REJECT']),
+});
+
 export const createBroadcastBodySchema = z.object({
   title: z.string().trim().min(3, 'Title must be at least 3 characters.').max(160),
   body: z.string().trim().min(5, 'Notice content is required.').max(2500),

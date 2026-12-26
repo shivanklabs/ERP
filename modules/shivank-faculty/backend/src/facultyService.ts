@@ -11,6 +11,8 @@ import { StudentAnnouncement } from '../../../dev-student/database/models/Studen
 import { StudentAssignment } from '../../../dev-student/database/models/StudentAssignment.js';
 import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
 import { TimetableSlot } from '../../../dev-student/database/models/TimetableSlot.js';
+import { CourseTeachingBinding } from '../../database/models/CourseTeachingBinding.js';
+import { FacultyStudentMarks } from '../../database/models/FacultyStudentMarks.js';
 import { FacultyTask } from '../../database/models/FacultyTask.js';
 import {
   FACULTY_PORTAL_ROLES,
@@ -179,6 +181,56 @@ function buildStudentScopeFilter(actor: Actor, manifest: WorkspaceManifest): Rec
   if (deptIds.length > 0) clauses.push({ departmentId: { $in: deptIds } });
   if (manifest.classIds.length > 0) clauses.push({ classId: { $in: manifest.classIds } });
   return clauses.length > 0 ? { deletedAt: null, status: 'active', $or: clauses } : { _id: null };
+}
+
+/**
+ * Purpose: Strictly resolve StudentProfile query scope so random faculty without assigned classes/courses see 0 students,
+ * while HOD/Dean see only their department(s) and Principal/IT Cell Admin/Exam Admin see the whole college.
+ * Inputs: Authenticated Actor and WorkspaceManifest.
+ * Outputs: MongoDB query filter object for StudentProfile.
+ * Side Effects: Reads CourseTeachingBinding when actor is a regular FACULTY member.
+ */
+async function resolveStrictStudentScopeFilter(
+  actor: Actor,
+  manifest: WorkspaceManifest,
+): Promise<Record<string, unknown>> {
+  const roles = actor.assignments.map((a) => a.role);
+  if (
+    isCollegeWideActor(actor) ||
+    roles.includes('EXAM_ADMIN')
+  ) {
+    return { deletedAt: null, status: 'active' };
+  }
+
+  // HOD and Dean see only their assigned department(s).
+  if (roles.includes('DEAN') || roles.includes('HOD')) {
+    const deptIds = toObjectIds(manifest.departmentIds);
+    return deptIds.length > 0
+      ? { deletedAt: null, status: 'active', departmentId: { $in: deptIds } }
+      : { _id: null };
+  }
+
+  // Class Mentors and regular Faculty see ONLY students in explicitly assigned classId(s) / active teaching bindings.
+  const assignedClasses = new Set<string>(
+    manifest.classIds.map((c) => c.trim().toUpperCase()).filter(Boolean),
+  );
+  if (mongoose.isValidObjectId(actor.id)) {
+    const bindings = await CourseTeachingBinding.find({
+      currentFacultyUserId: new mongoose.Types.ObjectId(actor.id),
+      status: 'active',
+      deletedAt: null,
+    })
+      .select('classId')
+      .lean();
+    for (const b of bindings) {
+      if (b.classId) assignedClasses.add(b.classId.trim().toUpperCase());
+    }
+  }
+  const classList = [...assignedClasses];
+  if (classList.length === 0) {
+    return { _id: null };
+  }
+  return { deletedAt: null, status: 'active', classId: { $in: classList } };
 }
 
 /**
@@ -904,8 +956,15 @@ export async function listFacultyStudents(
   if (!manifest.capabilities.students.read) {
     throw new FacultyServiceError(403, 'Student roster access is disabled for your role.');
   }
-  const filter: Record<string, unknown> = buildStudentScopeFilter(actor, manifest);
-  if (options.classId) filter.classId = options.classId.toUpperCase();
+  const filter: Record<string, unknown> = await resolveStrictStudentScopeFilter(actor, manifest);
+  if (options.classId) {
+    const reqClass = options.classId.trim().toUpperCase();
+    if (filter.classId && typeof filter.classId === 'object' && '$in' in (filter.classId as Record<string, unknown>)) {
+      const allowed = ((filter.classId as { $in: string[] }).$in) ?? [];
+      if (!allowed.includes(reqClass)) return [];
+    }
+    filter.classId = reqClass;
+  }
   const escaped = escapeRegex((options.q ?? '').trim());
   if (escaped) {
     filter.$and = [
@@ -920,7 +979,7 @@ export async function listFacultyStudents(
   }
 
   const students = await StudentProfile.find(filter)
-    .select('studentId rollNumber fullName departmentCode classId semester academicYear status')
+    .select('studentId rollNumber fullName avatarUrl program departmentCode classId semester academicYear admissionBatch status')
     .sort({ classId: 1, rollNumber: 1 })
     .limit(250)
     .lean();
@@ -929,12 +988,108 @@ export async function listFacultyStudents(
     studentId: s.studentId,
     rollNumber: s.rollNumber,
     fullName: s.fullName,
+    avatarUrl: s.avatarUrl ?? '',
+    program: s.program ?? '',
     departmentCode: s.departmentCode,
     classId: s.classId,
     semester: s.semester,
     academicYear: s.academicYear,
+    admissionBatch: s.admissionBatch ?? '',
     status: s.status,
   }));
+}
+
+/**
+ * Purpose: Return a full non-sensitive Student Bio-Data Card (photo, college details, contact, attendance, and internal marks)
+ * while strictly excluding residential address and any government documents and enforcing assigned-class/department scope.
+ * Inputs: Authenticated Actor, WorkspaceManifest, and target studentId.
+ * Outputs: Non-sensitive student card object.
+ * Side Effects: Reads StudentProfile, AttendanceRecord, FacultyStudentMarks, and CourseOffering collections.
+ */
+export async function getFacultyStudentCard(
+  actor: Actor,
+  manifest: WorkspaceManifest,
+  studentId: string,
+) {
+  if (!manifest.capabilities.students.read) {
+    throw new FacultyServiceError(403, 'Student roster access is disabled for your role.');
+  }
+  const scopeFilter = await resolveStrictStudentScopeFilter(actor, manifest);
+  const student = await StudentProfile.findOne({
+    ...scopeFilter,
+    studentId: studentId.trim(),
+  })
+    .select('studentId rollNumber fullName avatarUrl program departmentCode classId semester academicYear admissionBatch mentorName collegeEmail phone guardianContactName guardianPhone status')
+    .lean();
+
+  if (!student) {
+    throw new FacultyServiceError(404, 'Student not found in your assigned class/course scope.');
+  }
+
+  const [attendanceRows, markRows] = await Promise.all([
+    AttendanceRecord.find({ studentId: student.studentId })
+      .select('courseOfferingId courseCode courseTitle semester attendedClasses totalClasses')
+      .lean(),
+    FacultyStudentMarks.find({ studentId: student.studentId.toUpperCase(), deletedAt: null })
+      .select('courseOfferingId classId section semester assignmentMarks sessional1Marks sessional2Marks pptMarks attendancePercent attendanceMarks grandTotal grandMax')
+      .lean(),
+  ]);
+
+  const courseIds = [...new Set(markRows.map((m) => String(m.courseOfferingId)))];
+  const courseMap = new Map<string, { courseCode: string; title: string }>();
+  if (courseIds.length > 0) {
+    const courses = await CourseOffering.find({ _id: { $in: toObjectIds(courseIds) } })
+      .select('_id courseCode title')
+      .lean();
+    for (const c of courses) {
+      courseMap.set(String(c._id), { courseCode: c.courseCode, title: c.title });
+    }
+  }
+
+  return {
+    student: {
+      studentId: student.studentId,
+      rollNumber: student.rollNumber,
+      fullName: student.fullName,
+      avatarUrl: student.avatarUrl ?? '',
+      program: student.program ?? '',
+      departmentCode: student.departmentCode,
+      classId: student.classId,
+      semester: student.semester,
+      academicYear: student.academicYear ?? '',
+      admissionBatch: student.admissionBatch ?? '',
+      mentorName: student.mentorName ?? '',
+      collegeEmail: student.collegeEmail ?? '',
+      phone: student.phone ?? '',
+      guardianContactName: student.guardianContactName ?? '',
+      guardianPhone: student.guardianPhone ?? '',
+      status: student.status,
+    },
+    attendance: attendanceRows.map((r) => ({
+      courseCode: r.courseCode,
+      courseTitle: r.courseTitle,
+      semester: r.semester,
+      attendedClasses: r.attendedClasses,
+      totalClasses: r.totalClasses,
+      percent: r.totalClasses > 0 ? Math.round((r.attendedClasses / r.totalClasses) * 100) : 0,
+    })),
+    marks: markRows.map((m) => {
+      const course = courseMap.get(String(m.courseOfferingId));
+      return {
+        courseCode: course?.courseCode ?? 'COURSE',
+        courseTitle: course?.title ?? '',
+        semester: m.semester,
+        assignmentMarks: m.assignmentMarks,
+        sessional1Marks: m.sessional1Marks,
+        sessional2Marks: m.sessional2Marks,
+        pptMarks: m.pptMarks,
+        attendancePercent: m.attendancePercent,
+        attendanceMarks: m.attendanceMarks,
+        grandTotal: m.grandTotal,
+        grandMax: m.grandMax,
+      };
+    }),
+  };
 }
 
 /**

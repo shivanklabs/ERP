@@ -206,10 +206,15 @@ export function EmbeddedCommDesk({
   );
 
   const loadGroupDetail = useCallback(async (token: string, groupId: string) => {
+    setSelectedGroupId(groupId);
+    const target = groups.find((g) => g.id === groupId);
+    if (target && target.isMember === false) {
+      setGroupDetail(null);
+      return;
+    }
     const res = await apiFetch<CommGroupDetail>(`/comm/groups/${groupId}`, token);
     setGroupDetail(res);
-    setSelectedGroupId(groupId);
-  }, []);
+  }, [groups]);
 
   const loadBroadcasts = useCallback(async (token: string) => {
     const res = await apiFetch<CommBroadcastItem[]>('/comm/broadcasts', token);
