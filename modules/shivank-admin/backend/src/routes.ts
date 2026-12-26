@@ -26,6 +26,7 @@ import { ROLE_HIERARCHY_RANK } from '../../../shivank-faculty/shared/contracts.j
 import { GuardianStudentLink } from '../../../shivank-parent/database/models/GuardianStudentLink.js';
 import { ParentNotification } from '../../../shivank-parent/database/models/ParentNotification.js';
 import { computeAgeHours } from './incidentHelpers.js';
+import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 import {
   adminRequestHasValidCsrf,
   buildDefaultAcademicWindow,
@@ -33,6 +34,7 @@ import {
   canAccessStudentScope,
   canManageTarget as canManageAssignments,
   canPublishAnnouncementScope,
+  isDeliverableEmailDomain,
   shouldUseNameBasedLoginId,
   studentDetailsAllowedForRole,
   studentIdAllowedForRole,
@@ -122,7 +124,13 @@ const studentProfileUpsertSchema = z.object({
 const studentIdParamSchema = z.string().trim().min(1).max(80);
 const userSchema = z.object({
   displayName: z.string().trim().min(2).max(120),
-  email: z.string().trim().email().max(254).optional(),
+  email: z
+    .string()
+    .trim()
+    .email('Enter a valid email address.')
+    .max(254)
+    .refine(isDeliverableEmailDomain, 'Use a real email domain (fake/disposable domains like example.com or mailinator.com are not allowed).')
+    .optional(),
   role: z.enum(USER_ROLES),
   departmentId: idSchema.optional(),
   classId: z.string().trim().min(1).max(80).optional(),
@@ -376,11 +384,25 @@ adminRouter.get('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (
     }
     const query = escapeRegex(String(req.query.q ?? '').trim());
     if (query) filter.$or = [{ loginId: { $regex: query, $options: 'i' } }, { displayName: { $regex: query, $options: 'i' } }, { email: { $regex: query, $options: 'i' } }, { studentId: { $regex: query, $options: 'i' } }];
-    const [users, total] = await Promise.all([User.find(filter).select('-passwordHash').sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(), User.countDocuments(filter)]);
+    const [users, total, activeSessions] = await Promise.all([
+      User.find(filter).select('-passwordHash').sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+      User.countDocuments(filter),
+      User.db.collection('sessions').find({ expires: { $gt: new Date() } }).project({ session: 1 }).toArray(),
+    ]);
+    const onlineUserIds = new Set<string>();
+    for (const doc of activeSessions) {
+      try {
+        const parsed = typeof doc.session === 'string' ? (JSON.parse(doc.session) as { userId?: string }) : (doc.session as { userId?: string } | undefined);
+        if (parsed?.userId) onlineUserIds.add(String(parsed.userId));
+      } catch {
+        // Ignore malformed session entry.
+      }
+    }
     const scopes = departmentScopes(actor); const classes = actor.assignments.filter((entry) => entry.role === 'CLASS_MENTOR' && entry.classId).map((entry) => entry.classId);
     const items = users.map((record) => {
       const assignments = inRole(actor, 'IT_CELL_ADMIN') ? record.assignments : inRole(actor, 'PRINCIPAL') ? record.assignments.filter((entry) => entry.role !== 'IT_CELL_ADMIN') : scopes.length ? record.assignments.filter((entry) => scopes.includes(String(entry.departmentId ?? ''))) : record.assignments.filter((entry) => entry.role === 'STUDENT' && !!entry.classId && classes.includes(entry.classId));
-      return { ...record, _id: String(record._id), assignments: assignments.map((assignment) => ({ ...assignment, departmentId: assignment.departmentId ? String(assignment.departmentId) : undefined })) };
+      const idStr = String(record._id);
+      return { ...record, _id: idStr, isOnline: onlineUserIds.has(idStr), assignments: assignments.map((assignment) => ({ ...assignment, departmentId: assignment.departmentId ? String(assignment.departmentId) : undefined })) };
     });
     res.json({ data: { items, total, page, pages: Math.max(1, Math.ceil(total / limit)) } });
   } catch (error) { next(error); }
@@ -847,15 +869,49 @@ adminRouter.post('/users/:id/reset-password', requireAnyRole(...adminRoles, 'CLA
       await account.save();
       throw error;
     }
+    const loginUrl = `${resolveErpPublicUrl()}/${isStudent ? 'student' : 'erp'}`;
+    const contactEmail = account.email || account.staffDetails?.alternateEmail || undefined;
+    let contactPhone = account.staffDetails?.phone || undefined;
+    if (!contactPhone && isStudent && account.studentId) {
+      const stuProfile = await StudentProfile.findOne({ studentId: account.studentId, deletedAt: null }).select('phone').lean();
+      contactPhone = stuProfile?.phone || undefined;
+    }
+    const preferredChannel = (account.preferredNotificationChannel as 'email' | 'whatsapp' | 'sms' | 'in_app' | undefined) ?? 'email';
+    const message = [
+      `Hello ${account.displayName},`,
+      `Your CampusOS ERP password has been reset by the administrator.`,
+      `Login URL: ${loginUrl}`,
+      `Login ID: ${account.loginId}`,
+      `Temporary Password: ${temporaryPassword}`,
+      isStudent
+        ? `Please keep your credentials secure.`
+        : `Please sign in and update your temporary password. It remains valid until you change it.`,
+    ].join('\n');
+
+    const dispatch = await dispatchAccountNotification({
+      recipientName: account.displayName,
+      email: contactEmail,
+      phone: contactPhone,
+      subject: 'CampusOS ERP Password Reset — New Credentials',
+      message,
+      preferredChannel,
+    });
+
+    const primaryDispatch = dispatch[0];
+    const dispatchSummary = primaryDispatch
+      ? ` Alert (${primaryDispatch.channel.toUpperCase()}): ${primaryDispatch.status}${primaryDispatch.detail ? ` (${primaryDispatch.detail})` : ''}.`
+      : '';
+
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       data: {
         loginId: account.loginId,
         initialPassword: temporaryPassword,
         sessionPreserved: true,
-        message: isStudent
+        dispatch,
+        message: (isStudent
           ? 'Password reset. Active login session has been preserved.'
-          : 'Password reset. Active login session has been preserved, and the temporary password remains valid until the user signs in and updates it.',
+          : 'Password reset. Active login session has been preserved, and the temporary password remains valid until the user signs in and updates it.') + dispatchSummary,
       },
     });
   } catch (error) { next(error); }

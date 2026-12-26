@@ -52,7 +52,7 @@ type DashboardData = {
   notifications: Notice[];
 };
 type Department = { _id: string; code: string; name: string; description?: string; status: 'active' | 'inactive'; facultyCount?: number; hodName?: string };
-type UserRecord = { _id: string; loginId: string; displayName: string; email?: string; avatarUrl?: string; studentId?: string; assignments: Assignment[]; status: 'active' | 'inactive'; createdAt: string };
+type UserRecord = { _id: string; loginId: string; displayName: string; email?: string; avatarUrl?: string; studentId?: string; isOnline?: boolean; assignments: Assignment[]; status: 'active' | 'inactive'; createdAt: string };
 type AuditEntry = {
   _id: string;
   action: string;
@@ -1658,7 +1658,21 @@ function Users({
                     <div className="person-cell">
                       <span className="mini-avatar" aria-hidden="true">{initials(item.displayName)}</span>
                       <div>
-                        <div className="primary-text">{item.displayName}</div>
+                        <div className="primary-text" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span
+                            title={item.isOnline ? 'Live Online' : 'Offline'}
+                            aria-label={item.isOnline ? 'Online' : 'Offline'}
+                            style={{
+                              width: 8,
+                              height: 8,
+                              borderRadius: '50%',
+                              display: 'inline-block',
+                              flexShrink: 0,
+                              backgroundColor: item.isOnline ? '#16A34A' : '#DC2626',
+                            }}
+                          />
+                          <span>{item.displayName}</span>
+                        </div>
                         <div className="secondary-text">
                           {item.studentId
                             ? (item.email ? `${item.studentId} · ${item.email}` : `Student ID ${item.studentId}`)

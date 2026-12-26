@@ -90,6 +90,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [showTempPasswords, setShowTempPasswords] = useState(false);
   const [authError, setAuthError] = useState('');
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
@@ -274,13 +275,37 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     }
   }
 
+  /**
+   * Purpose: Sign out cleanly using a fresh CSRF token and reset all Faculty Portal auth and temp-password UI state.
+   * Inputs: None.
+   * Outputs: Promise<void>.
+   * Side Effects: Fetches /api/auth/csrf, calls POST /api/auth/logout, clears sessionStorage hints, and resets local auth state.
+   */
   async function handleSignOut() {
-    await fetch('/api/auth/logout', {
-      method: 'POST',
-      headers: csrf ? { 'X-CSRF-Token': csrf } : undefined,
-      credentials: 'include',
-    }).catch(() => undefined);
+    try {
+      const csrfRes = await fetch('/api/auth/csrf', { credentials: 'include' });
+      const csrfBody = (await csrfRes.json().catch(() => ({}))) as ApiEnvelope<{ token?: string }>;
+      const activeCsrf = csrfRes.ok && csrfBody.data?.token ? csrfBody.data.token : csrf;
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: activeCsrf ? { 'X-CSRF-Token': activeCsrf } : undefined,
+        credentials: 'include',
+      });
+    } catch {
+      // Proceed with local cleanup even if session already expired.
+    }
+    try {
+      window.sessionStorage.removeItem('campusos:admin-user-hint');
+      window.sessionStorage.removeItem('campusos:last-portal-hint');
+    } catch {
+      // Ignore storage errors.
+    }
     setBootstrap(null);
+    setMustChangePassword(false);
+    setCurrentPassword('');
+    setNewPassword('');
+    setPassword('');
+    setAuthError('');
     setCsrf('');
     window.dispatchEvent(new Event('campusos:auth-changed'));
   }
@@ -323,18 +348,20 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     return (
       <SwissAuthCard portalLabel="Faculty Portal">
         <h1>Update temporary password</h1>
-        <p>Your account requires a password update before opening the Faculty Portal.</p>
-        <form className="login-form" onSubmit={(e) => { void handleChangePassword(e); }}>
+        <p>Enter the 6-character temporary password you used to sign in, then choose a new password.</p>
+        <form className="login-form" autoComplete="off" onSubmit={(e) => { void handleChangePassword(e); }}>
           <div className="field">
             <label htmlFor="faculty-current-password">Temporary / Current Password</label>
             <input
               id="faculty-current-password"
               className="input"
               required
-              type="password"
+              type={showTempPasswords ? 'text' : 'password'}
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              autoComplete="current-password"
+              placeholder="Enter 6-char temporary password"
+              autoComplete="off"
+              name="temp-current-pass"
             />
           </div>
           <div className="field">
@@ -343,13 +370,22 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
               id="faculty-new-password"
               className="input"
               required
-              type="password"
+              type={showTempPasswords ? 'text' : 'password'}
               minLength={6}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Choose a new password"
               autoComplete="new-password"
             />
           </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={showTempPasswords}
+              onChange={(e) => setShowTempPasswords(e.target.checked)}
+            />
+            <span>Show passwords</span>
+          </label>
           {authError && <div className="login-error" role="alert">{authError}</div>}
           <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>Update password</button>
           <button type="button" className="btn btn-sm" onClick={() => { void handleSignOut(); }}>Sign out</button>
