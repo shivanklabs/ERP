@@ -105,11 +105,45 @@ type StudentDto = {
   studentId: string;
   rollNumber: string;
   fullName: string;
+  avatarUrl?: string;
+  program?: string;
   departmentCode: string;
   classId: string;
   semester: number;
   academicYear: string;
+  admissionBatch?: string;
   status: string;
+};
+
+type StudentCardData = {
+  student: StudentDto & {
+    mentorName?: string;
+    collegeEmail?: string;
+    phone?: string;
+    guardianContactName?: string;
+    guardianPhone?: string;
+  };
+  attendance: Array<{
+    courseCode: string;
+    courseTitle: string;
+    semester: number;
+    attendedClasses: number;
+    totalClasses: number;
+    percent: number;
+  }>;
+  marks: Array<{
+    courseCode: string;
+    courseTitle: string;
+    semester: number;
+    assignmentMarks: number;
+    sessional1Marks: number;
+    sessional2Marks: number;
+    pptMarks: number;
+    attendancePercent: number;
+    attendanceMarks: number;
+    grandTotal: number;
+    grandMax: number;
+  }>;
 };
 
 type AttendanceDto = {
@@ -947,6 +981,8 @@ export function FacultyScopedResourceView({
   const [announcements, setAnnouncements] = useState<DashboardPayload['recentAnnouncements']>([]);
   const [assignments, setAssignments] = useState<Array<{ id: string; courseCode: string; classId: string; title: string; dueDate: string; maxMarks: number }>>([]);
   const [report, setReport] = useState<{ scopeSummary: string; studentsCount: number; coursesCount: number; pendingGatepasses: number; tasks: Record<string, number> } | null>(null);
+  const [selectedCard, setSelectedCard] = useState<StudentCardData | null>(null);
+  const [cardLoading, setCardLoading] = useState(false);
   const [error, setError] = useState('');
 
   const [noticeForm, setNoticeForm] = useState({ title: '', message: '', category: 'academic', audienceScope: 'department' });
@@ -1024,13 +1060,156 @@ export function FacultyScopedResourceView({
       )}
 
       {resource === 'students' && (
-        <SectionBlock title="Student roster" caption={`${students.length} student(s)`} flushBody>
-          {students.length === 0 ? <EmptyState title="No students" description="No students matched your scope." /> : (
-            <div className="table-wrap"><table className="data-table"><thead><tr><th>Roll No</th><th>Student ID</th><th>Name</th><th>Class</th><th>Sem</th><th>Status</th></tr></thead><tbody>
-              {students.map((s) => <tr key={s.studentId}><td className="tabular-nums">{s.rollNumber}</td><td className="tabular-nums">{s.studentId}</td><td><strong>{s.fullName}</strong></td><td>{s.classId}</td><td>{s.semester}</td><td><StatusBadge tone={statusTone(s.status)}>{s.status}</StatusBadge></td></tr>)}
-            </tbody></table></div>
+        <SectionBlock title="Student roster" caption={`${students.length} assigned student(s) · Click any student for full non-sensitive bio-data card`} flushBody>
+          {students.length === 0 ? (
+            <EmptyState
+              title="No students assigned"
+              description="Students appear here only when an HOD, Dean, or Admin assigns you a class, section, or subject."
+            />
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Photo</th>
+                    <th>Roll No</th>
+                    <th>Student ID</th>
+                    <th>Name</th>
+                    <th>Class</th>
+                    <th>Sem</th>
+                    <th>Status</th>
+                    <th>Card</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {students.map((s) => {
+                    const initials = s.fullName.split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('');
+                    return (
+                      <tr key={s.studentId}>
+                        <td>
+                          {s.avatarUrl ? (
+                            <img
+                              src={s.avatarUrl}
+                              alt={s.fullName}
+                              style={{ width: 32, height: 32, borderRadius: '50%', objectFit: 'cover', display: 'block' }}
+                            />
+                          ) : (
+                            <span className="mini-avatar" aria-hidden="true">{initials || 'S'}</span>
+                          )}
+                        </td>
+                        <td className="tabular-nums">{s.rollNumber}</td>
+                        <td className="tabular-nums">{s.studentId}</td>
+                        <td><strong>{s.fullName}</strong></td>
+                        <td>{s.classId}</td>
+                        <td>{s.semester}</td>
+                        <td><StatusBadge tone={statusTone(s.status)}>{s.status}</StatusBadge></td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={cardLoading}
+                            onClick={() => {
+                              setCardLoading(true);
+                              setError('');
+                              void api<StudentCardData>(`/faculty/students/${encodeURIComponent(s.studentId)}/card`)
+                                .then((data) => setSelectedCard(data))
+                                .catch((err) => setError(err instanceof Error ? err.message : 'Could not load student card.'))
+                                .finally(() => setCardLoading(false));
+                            }}
+                          >
+                            View Card
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </SectionBlock>
+      )}
+      {selectedCard && (
+        <DialogModal
+          title={selectedCard.student.fullName}
+          subtitle={`${selectedCard.student.studentId} · ${selectedCard.student.classId} · Sem ${selectedCard.student.semester}`}
+          onClose={() => setSelectedCard(null)}
+        >
+          <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 14 }}>
+            {selectedCard.student.avatarUrl ? (
+              <img
+                src={selectedCard.student.avatarUrl}
+                alt={selectedCard.student.fullName}
+                style={{ width: 64, height: 64, borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--border-grid)' }}
+              />
+            ) : (
+              <span className="mini-avatar" style={{ width: 64, height: 64, fontSize: 20 }}>
+                {selectedCard.student.fullName.split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('')}
+              </span>
+            )}
+            <div style={{ fontSize: 13 }}>
+              <div><strong>Roll No:</strong> {selectedCard.student.rollNumber} · <strong>Dept:</strong> {selectedCard.student.departmentCode}</div>
+              <div><strong>Program:</strong> {selectedCard.student.program || '—'} · <strong>Batch:</strong> {selectedCard.student.admissionBatch || '—'}</div>
+              <div><strong>Mentor:</strong> {selectedCard.student.mentorName || '—'} · <strong>Academic Year:</strong> {selectedCard.student.academicYear || '—'}</div>
+            </div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 12, padding: '10px 0', borderTop: '1px solid var(--border-grid)', borderBottom: '1px solid var(--border-grid)' }}>
+            <div><strong>College Email:</strong> {selectedCard.student.collegeEmail || '—'}</div>
+            <div><strong>Phone:</strong> {selectedCard.student.phone || '—'}</div>
+            <div><strong>Guardian:</strong> {selectedCard.student.guardianContactName || '—'}</div>
+            <div><strong>Guardian Phone:</strong> {selectedCard.student.guardianPhone || '—'}</div>
+          </div>
+          <div className="muted" style={{ fontSize: 11, marginTop: 6, marginBottom: 10 }}>
+            Residential address and government documents are hidden for privacy.
+          </div>
+          <div style={{ marginBottom: 12 }}>
+            <strong style={{ fontSize: 13 }}>Attendance Summary</strong>
+            {selectedCard.attendance.length === 0 ? (
+              <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>No attendance records yet.</div>
+            ) : (
+              <div className="table-wrap" style={{ marginTop: 6 }}>
+                <table className="data-table">
+                  <thead><tr><th>Course</th><th>Attended</th><th>Total</th><th>%</th></tr></thead>
+                  <tbody>
+                    {selectedCard.attendance.map((a) => (
+                      <tr key={a.courseCode}>
+                        <td>{a.courseCode} {a.courseTitle ? `· ${a.courseTitle}` : ''}</td>
+                        <td className="tabular-nums">{a.attendedClasses}</td>
+                        <td className="tabular-nums">{a.totalClasses}</td>
+                        <td className="tabular-nums">{a.percent}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          <div>
+            <strong style={{ fontSize: 13 }}>Internal Marks</strong>
+            {selectedCard.marks.length === 0 ? (
+              <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>No marks recorded yet.</div>
+            ) : (
+              <div className="table-wrap" style={{ marginTop: 6 }}>
+                <table className="data-table">
+                  <thead><tr><th>Course</th><th>Assign</th><th>S1</th><th>S2</th><th>PPT</th><th>Att.</th><th>Total</th></tr></thead>
+                  <tbody>
+                    {selectedCard.marks.map((m) => (
+                      <tr key={`${m.courseCode}-${m.semester}`}>
+                        <td>{m.courseCode}</td>
+                        <td className="tabular-nums">{m.assignmentMarks}</td>
+                        <td className="tabular-nums">{m.sessional1Marks}</td>
+                        <td className="tabular-nums">{m.sessional2Marks}</td>
+                        <td className="tabular-nums">{m.pptMarks}</td>
+                        <td className="tabular-nums">{m.attendanceMarks}</td>
+                        <td className="tabular-nums"><strong>{m.grandTotal}/{m.grandMax}</strong></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </DialogModal>
       )}
 
       {resource === 'attendance' && (

@@ -37,7 +37,7 @@ import {
   saveCourseMarksConfig,
   saveStudentMarksEntries,
 } from './facultyAcademicService.js';
-import { requireFacultyContext, FacultyServiceError } from './facultyService.js';
+import { getFacultyStudentCard, requireFacultyContext, FacultyServiceError } from './facultyService.js';
 import { actorFrom } from '../../../../shared/auth/backend/sessionAuth.js';
 import { z } from 'zod';
 import { facultyRequestHasValidCsrf } from './facultyPolicy.js';
@@ -111,6 +111,18 @@ facultyRouter.get('/attendance/monitor', async (req, res, next) => {
 facultyRouter.get('/courses', coursesHandler);
 facultyRouter.get('/timetable', timetableHandler);
 facultyRouter.get('/students', studentsHandler);
+facultyRouter.get('/students/:studentId/card', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    const studentId = z.string().trim().min(1).max(80).parse(req.params.studentId);
+    const data = await getFacultyStudentCard(actor, manifest, studentId);
+    res.json({ data });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
 facultyRouter.get('/attendance', attendanceHandler);
 facultyRouter.post('/attendance/mark', markAttendanceHandler);
 facultyRouter.get('/assignments', listAssignmentsHandler);
