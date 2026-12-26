@@ -62,6 +62,38 @@ const forgotLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many recovery attempts. Try again later.' },
 });
+const forgotAccountLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 6,
+  keyGenerator: (req) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const phoneDigits = typeof req.body?.phone === 'string' ? req.body.phone.replace(/\D/g, '').slice(-10) : '';
+    if (phoneDigits.length === 10) return `forgot-phone:${phoneDigits}`;
+    if (email) return `forgot-email:${email}`;
+    return `forgot-ip:${ipKeyGenerator(req.ip ?? '')}`;
+  },
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many recovery attempts for this account. Please wait 15 minutes and try again.' },
+});
+const loginIdChangeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  keyGenerator: (req) => (req.session.userId ? `lid:${req.session.userId}` : `ip:${ipKeyGenerator(req.ip ?? '')}`),
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many Login ID change attempts. Please wait a few minutes.' },
+});
+const RESERVED_LOGIN_PREFIXES: Array<{ prefix: string; allowedRoles: string[] }> = [
+  { prefix: 'ADMIN', allowedRoles: ['IT_CELL_ADMIN'] },
+  { prefix: 'IT', allowedRoles: ['IT_CELL_ADMIN'] },
+  { prefix: 'PRINCIPAL', allowedRoles: ['PRINCIPAL', 'IT_CELL_ADMIN'] },
+  { prefix: 'DEAN', allowedRoles: ['DEAN', 'PRINCIPAL', 'IT_CELL_ADMIN'] },
+  { prefix: 'HOD', allowedRoles: ['HOD', 'DEAN', 'PRINCIPAL', 'IT_CELL_ADMIN'] },
+  { prefix: 'EXAM', allowedRoles: ['EXAM_ADMIN', 'IT_CELL_ADMIN'] },
+  { prefix: 'FINANCE', allowedRoles: ['IT_CELL_ADMIN'] },
+  { prefix: 'LIB', allowedRoles: ['IT_CELL_ADMIN'] },
+];
 
 authRouter.get('/csrf', (req, res) => {
   if (!req.session.csrfToken) req.session.csrfToken = createCsrfToken();
@@ -130,8 +162,11 @@ authRouter.post('/change-password', requireAuthenticated, async (req, res, next)
     account.mustChangePassword = false;
     await account.save();
     await deleteUserSessions(String(account._id), req.sessionID);
+    const preservedLoginAt = req.session.loginAt ?? new Date().toISOString();
     await new Promise<void>((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
-    req.session.userId = String(account._id); req.session.csrfToken = createCsrfToken();
+    req.session.userId = String(account._id);
+    req.session.csrfToken = createCsrfToken();
+    req.session.loginAt = preservedLoginAt;
     res.json({ data: { changed: true } });
   } catch (error) { next(error); }
 });
@@ -142,7 +177,7 @@ authRouter.post('/change-password', requireAuthenticated, async (req, res, next)
  * Outputs: JSON { data: { loginId } } on success, or 409 if already taken.
  * Side Effects: Updates User.loginId and writes an AuditLog entry.
  */
-authRouter.post('/update-login-id', requireAuthenticated, async (req, res, next) => {
+authRouter.post('/update-login-id', requireAuthenticated, loginIdChangeLimiter, async (req, res, next) => {
   try {
     if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) {
       res.status(403).json({ error: 'Security token expired. Refresh and try again.' });
@@ -153,6 +188,16 @@ authRouter.post('/update-login-id', requireAuthenticated, async (req, res, next)
     const normalized = input.newLoginId.toUpperCase();
     if (normalized === actor.loginId.toUpperCase()) {
       res.json({ data: { loginId: normalized, unchanged: true } });
+      return;
+    }
+    const actorRoles = new Set((actor.assignments ?? []).map((a) => a.role));
+    const blockedPrefix = RESERVED_LOGIN_PREFIXES.find(
+      ({ prefix, allowedRoles }) =>
+        (normalized === prefix || normalized.startsWith(`${prefix}-`) || normalized.startsWith(`${prefix}_`) || normalized.startsWith(`${prefix}.`)) &&
+        !allowedRoles.some((r) => actorRoles.has(r)),
+    );
+    if (blockedPrefix) {
+      res.status(403).json({ error: `Login ID cannot start with reserved prefix "${blockedPrefix.prefix}". Choose a personal Login ID.` });
       return;
     }
     const taken = await User.exists({ loginId: normalized, _id: { $ne: actor.id } });
@@ -214,7 +259,13 @@ authRouter.post('/update-notification-channel', requireAuthenticated, async (req
  * Outputs: 200 with delivery confirmation, 404 if email is not registered, or 502/503 with exact dispatch failure reason.
  * Side Effects: Stores a bcrypt-hashed 15-minute OTP in PasswordResetCode and invokes the configured webhook.
  */
-authRouter.post('/forgot/request', forgotLimiter, async (req, res, next) => {
+authRouter.post('/forgot/request', (req, res, next) => {
+  if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) {
+    res.status(403).json({ error: 'Security token expired. Refresh the page and try again.' });
+    return;
+  }
+  next();
+}, forgotLimiter, forgotAccountLimiter, async (req, res, next) => {
   try {
     const input = forgotRequestSchema.parse(req.body ?? {});
     const isPhoneChannel = input.channel === 'whatsapp' || input.channel === 'sms';
@@ -288,6 +339,18 @@ authRouter.post('/forgot/request', forgotLimiter, async (req, res, next) => {
       return;
     }
 
+    const existingOtp = await PasswordResetCode.findOne({
+      userId: account._id,
+      usedAt: null,
+      createdAt: { $gt: new Date(Date.now() - 60_000) },
+    })
+      .select('createdAt')
+      .lean();
+    if (existingOtp) {
+      res.status(429).json({ error: 'A recovery code was already sent just now. Please wait 60 seconds before requesting a new code.' });
+      return;
+    }
+
     const code = String(randomInt(100000, 1000000));
     const codeHash = await bcrypt.hash(code, 10);
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
@@ -324,8 +387,9 @@ authRouter.post('/forgot/request', forgotLimiter, async (req, res, next) => {
     if (!primaryResult || primaryResult.status !== 'SENT') {
       const channelLabel = (primaryResult?.channel ?? input.channel).toUpperCase();
       const statusCode = primaryResult?.status === 'NOT_CONFIGURED' ? 503 : 502;
+      const altHint = input.channel === 'email' ? 'WhatsApp/SMS' : 'Email';
       res.status(statusCode).json({
-        error: `Account verified, but recovery code could not be sent via ${channelLabel}: ${primaryResult?.detail || primaryResult?.status || 'Unknown delivery error'}.`,
+        error: `Account verified, but recovery code could not be sent via ${channelLabel}: ${primaryResult?.detail || primaryResult?.status || 'Unknown delivery error'}. You can try ${altHint} or contact IT Cell Admin.`,
         dispatch,
       });
       return;
@@ -348,7 +412,13 @@ authRouter.post('/forgot/request', forgotLimiter, async (req, res, next) => {
  * Outputs: JSON { data: { loginId, passwordUpdated } }.
  * Side Effects: Marks OTP used, increments failed attempts, optionally updates User.passwordHash and records AuditLog.
  */
-authRouter.post('/forgot/reset', forgotLimiter, async (req, res, next) => {
+authRouter.post('/forgot/reset', (req, res, next) => {
+  if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) {
+    res.status(403).json({ error: 'Security token expired. Refresh the page and try again.' });
+    return;
+  }
+  next();
+}, forgotLimiter, forgotAccountLimiter, async (req, res, next) => {
   try {
     const input = forgotResetSchema.parse(req.body ?? {});
     const rawEmail = (input.email ?? '').trim().toLowerCase();

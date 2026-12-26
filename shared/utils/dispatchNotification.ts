@@ -47,7 +47,12 @@ async function postWebhook(
       signal: controller.signal,
     });
     if (!res.ok) {
-      return { channel, status: 'FAILED', detail: `Provider returned HTTP ${res.status}` };
+      const bodyText = (await res.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 120);
+      return {
+        channel,
+        status: 'FAILED',
+        detail: bodyText ? `Provider returned HTTP ${res.status} (${bodyText})` : `Provider returned HTTP ${res.status}`,
+      };
     }
     return { channel, status: 'SENT' };
   } catch (error) {

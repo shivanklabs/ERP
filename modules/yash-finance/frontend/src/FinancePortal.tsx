@@ -122,8 +122,19 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
   }
 
   async function logout() {
-    try { await api('auth/logout', {}); location.assign('/erp'); }
-    catch (e) { setError((e as Error).message); }
+    try {
+      await api('auth/logout', {});
+    } catch {
+      // Always finish client-side sign-out and redirect to ERP sign-in.
+    } finally {
+      try {
+        window.sessionStorage.removeItem('campusos:admin-user-hint');
+        window.sessionStorage.removeItem('campusos:last-portal-hint');
+      } catch {
+        // Ignore storage errors.
+      }
+      location.assign('/erp');
+    }
   }
 
   const warning = error && <InlineNotice tone="error">{error}</InlineNotice>;

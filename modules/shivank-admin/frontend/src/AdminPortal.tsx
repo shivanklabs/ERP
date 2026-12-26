@@ -339,7 +339,10 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
    */
   async function handleLogout() {
     try {
-      await request('/auth/logout', csrf, { method: 'POST' });
+      const csrfRes = await fetch('/api/auth/csrf', { credentials: 'include' });
+      const csrfBody = (await csrfRes.json().catch(() => ({}))) as { data?: { token?: string } };
+      const activeCsrf = csrfRes.ok && csrfBody.data?.token ? csrfBody.data.token : csrf;
+      await request('/auth/logout', activeCsrf, { method: 'POST' });
     } finally {
       setUser(null);
       setSection('Dashboard');

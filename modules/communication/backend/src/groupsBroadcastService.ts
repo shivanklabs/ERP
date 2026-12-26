@@ -315,10 +315,14 @@ export async function listGroups(actor: Actor, filters?: { groupType?: CommGroup
 
   if (autoJoinIds.length > 0 && Types.ObjectId.isValid(ctx.id)) {
     const actorOid = new Types.ObjectId(ctx.id);
-    void CommGroup.updateMany(
-      { _id: { $in: autoJoinIds } },
-      { $addToSet: { memberIds: actorOid }, $pull: { joinRequests: { userId: actorOid } } },
-    ).catch(() => undefined);
+    try {
+      await CommGroup.updateMany(
+        { _id: { $in: autoJoinIds } },
+        { $addToSet: { memberIds: actorOid }, $pull: { joinRequests: { userId: actorOid } } },
+      );
+    } catch {
+      // Non-fatal: keep returning visible group list if background auto-join fails transiently.
+    }
   }
 
   return results;
