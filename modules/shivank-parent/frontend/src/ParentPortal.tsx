@@ -298,8 +298,17 @@ export default function ParentPortal({
    */
   async function handleLogout() {
     try {
-      await parentRequest('/auth/logout', csrf, { method: 'POST' });
+      const csrfRes = await fetch('/api/auth/csrf', { credentials: 'include' });
+      const csrfBody = (await csrfRes.json().catch(() => ({}))) as { data?: { token?: string } };
+      const activeCsrf = csrfRes.ok && csrfBody.data?.token ? csrfBody.data.token : csrf;
+      await parentRequest('/auth/logout', activeCsrf, { method: 'POST' });
     } finally {
+      try {
+        window.sessionStorage.removeItem('campusos:admin-user-hint');
+        window.sessionStorage.removeItem('campusos:last-portal-hint');
+      } catch {
+        // Ignore storage errors.
+      }
       setActor(null);
       setContext(null);
       setSection('Overview');

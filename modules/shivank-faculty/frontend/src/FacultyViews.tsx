@@ -1061,28 +1061,29 @@ export function FacultyScopedResourceView({
 
       {resource === 'students' && (
         <SectionBlock title="Student roster" caption={`${students.length} assigned student(s) · Click any student for full non-sensitive bio-data card`} flushBody>
-          {students.length === 0 ? (
-            <EmptyState
-              title="No students assigned"
-              description="Students appear here only when an HOD, Dean, or Admin assigns you a class, section, or subject."
-            />
-          ) : (
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Photo</th>
+                  <th>Roll No</th>
+                  <th>Student ID</th>
+                  <th>Name</th>
+                  <th>Class</th>
+                  <th>Sem</th>
+                  <th>Status</th>
+                  <th>Card</th>
+                </tr>
+              </thead>
+              <tbody>
+                {students.length === 0 ? (
                   <tr>
-                    <th>Photo</th>
-                    <th>Roll No</th>
-                    <th>Student ID</th>
-                    <th>Name</th>
-                    <th>Class</th>
-                    <th>Sem</th>
-                    <th>Status</th>
-                    <th>Card</th>
+                    <td colSpan={8} style={{ textAlign: 'center', padding: '24px 16px', color: '#52514B' }}>
+                      No students assigned to your classes yet. Students appear here only when an HOD, Dean, or Admin assigns you a class, section, or subject.
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {students.map((s) => {
+                ) : (
+                  students.map((s) => {
                     const initials = s.fullName.split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('');
                     return (
                       <tr key={s.studentId}>
@@ -1122,11 +1123,11 @@ export function FacultyScopedResourceView({
                         </td>
                       </tr>
                     );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </SectionBlock>
       )}
       {selectedCard && (

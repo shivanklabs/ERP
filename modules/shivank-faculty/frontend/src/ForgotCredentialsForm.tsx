@@ -24,15 +24,32 @@ export default function ForgotCredentialsForm({ onBack }: { onBack: () => void }
 
   const isPhone = channel === 'whatsapp' || channel === 'sms';
 
+  /**
+   * Purpose: Fetch a fresh CSRF token so public recovery POST requests pass server-side CSRF validation.
+   * Inputs: None.
+   * Outputs: CSRF token string or empty string on failure.
+   * Side Effects: Calls GET /api/auth/csrf with credentials included.
+   */
+  async function fetchFreshCsrf(): Promise<string> {
+    const res = await fetch('/api/auth/csrf', { credentials: 'include' });
+    const body = (await res.json().catch(() => ({}))) as { data?: { token?: string } };
+    return res.ok && body.data?.token ? body.data.token : '';
+  }
+
   async function handleRequestCode(event: FormEvent) {
     event.preventDefault();
     setError('');
     setNotice('');
     setSubmitting(true);
     try {
+      const csrfToken = await fetchFreshCsrf();
       const res = await fetch('/api/auth/forgot/request', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
+        },
         body: JSON.stringify({
           channel,
           ...(isPhone ? { phone } : { email }),
@@ -61,9 +78,14 @@ export default function ForgotCredentialsForm({ onBack }: { onBack: () => void }
     setError('');
     setSubmitting(true);
     try {
+      const csrfToken = await fetchFreshCsrf();
       const res = await fetch('/api/auth/forgot/reset', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
+        },
         body: JSON.stringify({
           ...(isPhone ? { phone } : { email }),
           code,

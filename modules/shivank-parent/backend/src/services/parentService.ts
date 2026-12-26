@@ -889,12 +889,13 @@ export async function listScopedGuardianLinks(
     })
       .select('parentProfileId')
       .lean();
+    const searchRegex = new RegExp(pattern, 'i');
     const matchingStudentIds = scopedStudents
       .filter(
         (s) =>
-          new RegExp(pattern, 'i').test(s.studentId) ||
-          new RegExp(pattern, 'i').test(s.rollNumber) ||
-          new RegExp(pattern, 'i').test(s.fullName),
+          searchRegex.test(s.studentId) ||
+          searchRegex.test(s.rollNumber) ||
+          searchRegex.test(s.fullName),
       )
       .map((s) => s.studentId);
 
