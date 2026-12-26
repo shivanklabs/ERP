@@ -749,7 +749,7 @@ function Dashboard({ csrf, refresh, onNavigate }: { csrf: string; refresh: numbe
                       <div className="ops-copy">{data.feeCollection.note}</div>
                     </div>
                     <div className="ops-value tabular-nums">
-                      {data.feeCollection.value === null ? 'Not connected' : `₹${data.feeCollection.value.toLocaleString('en-IN')}`}
+                      {data.feeCollection.value === null ? 'No records yet' : `₹${data.feeCollection.value.toLocaleString('en-IN')}`}
                     </div>
                   </div>
                   <div className="ops-row">
@@ -758,7 +758,7 @@ function Dashboard({ csrf, refresh, onNavigate }: { csrf: string; refresh: numbe
                       <div className="ops-copy">{data.attendance.note}</div>
                     </div>
                     <div className="ops-value tabular-nums">
-                      {data.attendance.value === null ? 'Not connected' : `${data.attendance.value}%`}
+                      {data.attendance.value === null ? 'No records yet' : `${data.attendance.value}%`}
                     </div>
                   </div>
                   <div className="ops-row">
@@ -767,7 +767,7 @@ function Dashboard({ csrf, refresh, onNavigate }: { csrf: string; refresh: numbe
                       <div className="ops-copy">{data.examinations.note}</div>
                     </div>
                     <div className="ops-value tabular-nums">
-                      {data.examinations.value === null ? 'Not connected' : `${data.examinations.value} active`}
+                      {data.examinations.value === null ? 'No records yet' : `${data.examinations.value} active`}
                     </div>
                   </div>
                 </div>

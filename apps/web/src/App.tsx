@@ -103,6 +103,21 @@ export default function App() {
     };
   }, []);
 
+  // Keep browser document.title synced with the active portal when switching.
+  useEffect(() => {
+    const titles: Record<PortalMode, string> = {
+      admin: 'CampusOS | Admin Portal',
+      faculty: 'CampusOS | Faculty Portal',
+      student: 'CampusOS | Student Portal',
+      library: 'CampusOS | Library Portal',
+      exam: 'CampusOS | Exam Cell Portal',
+      finance: 'CampusOS | Finance Portal',
+      parent: 'CampusOS | Parent Portal',
+      comm: 'CampusOS | Communication Desk',
+    };
+    document.title = titles[portal] ?? 'CampusOS | College ERP';
+  }, [portal]);
+
   // Warm sibling portal chunks once after idle for IT_CELL_ADMIN so switching portals feels instantaneous.
   useEffect(() => {
     if (!roles.includes('IT_CELL_ADMIN')) return;
