@@ -26,6 +26,7 @@ import { ROLE_HIERARCHY_RANK } from '../../../shivank-faculty/shared/contracts.j
 import { GuardianStudentLink } from '../../../shivank-parent/database/models/GuardianStudentLink.js';
 import { ParentNotification } from '../../../shivank-parent/database/models/ParentNotification.js';
 import { computeAgeHours } from './incidentHelpers.js';
+import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 import {
   adminRequestHasValidCsrf,
   buildDefaultAcademicWindow,
@@ -868,15 +869,49 @@ adminRouter.post('/users/:id/reset-password', requireAnyRole(...adminRoles, 'CLA
       await account.save();
       throw error;
     }
+    const loginUrl = `${resolveErpPublicUrl()}/${isStudent ? 'student' : 'erp'}`;
+    const contactEmail = account.email || account.staffDetails?.alternateEmail || undefined;
+    let contactPhone = account.staffDetails?.phone || undefined;
+    if (!contactPhone && isStudent && account.studentId) {
+      const stuProfile = await StudentProfile.findOne({ studentId: account.studentId, deletedAt: null }).select('phone').lean();
+      contactPhone = stuProfile?.phone || undefined;
+    }
+    const preferredChannel = (account.preferredNotificationChannel as 'email' | 'whatsapp' | 'sms' | 'in_app' | undefined) ?? 'email';
+    const message = [
+      `Hello ${account.displayName},`,
+      `Your CampusOS ERP password has been reset by the administrator.`,
+      `Login URL: ${loginUrl}`,
+      `Login ID: ${account.loginId}`,
+      `Temporary Password: ${temporaryPassword}`,
+      isStudent
+        ? `Please keep your credentials secure.`
+        : `Please sign in and update your temporary password. It remains valid until you change it.`,
+    ].join('\n');
+
+    const dispatch = await dispatchAccountNotification({
+      recipientName: account.displayName,
+      email: contactEmail,
+      phone: contactPhone,
+      subject: 'CampusOS ERP Password Reset — New Credentials',
+      message,
+      preferredChannel,
+    });
+
+    const primaryDispatch = dispatch[0];
+    const dispatchSummary = primaryDispatch
+      ? ` Alert (${primaryDispatch.channel.toUpperCase()}): ${primaryDispatch.status}${primaryDispatch.detail ? ` (${primaryDispatch.detail})` : ''}.`
+      : '';
+
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       data: {
         loginId: account.loginId,
         initialPassword: temporaryPassword,
         sessionPreserved: true,
-        message: isStudent
+        dispatch,
+        message: (isStudent
           ? 'Password reset. Active login session has been preserved.'
-          : 'Password reset. Active login session has been preserved, and the temporary password remains valid until the user signs in and updates it.',
+          : 'Password reset. Active login session has been preserved, and the temporary password remains valid until the user signs in and updates it.') + dispatchSummary,
       },
     });
   } catch (error) { next(error); }
