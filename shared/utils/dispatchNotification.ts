@@ -67,6 +67,67 @@ async function postWebhook(
 }
 
 /**
+ * Purpose: Send transactional email directly via Brevo HTTPS API (v3/smtp/email) with zero third-party automation middlemen.
+ * Inputs: Recipient email, recipient name, subject, and plain-text message body.
+ * Outputs: DispatchChannelResult indicating SENT, NOT_CONFIGURED, or FAILED without throwing.
+ * Side Effects: Performs outbound HTTPS POST request to api.brevo.com using BREVO_API_KEY and EMAIL_FROM env vars.
+ */
+async function sendViaBrevo(
+  toEmail: string,
+  recipientName: string,
+  subject: string,
+  text: string,
+): Promise<DispatchChannelResult> {
+  const apiKey = process.env.BREVO_API_KEY?.trim();
+  const fromEmail = process.env.EMAIL_FROM?.trim();
+  const fromName = process.env.EMAIL_FROM_NAME?.trim() || 'CampusOS ERP';
+
+  if (!apiKey) {
+    return { channel: 'email', status: 'NOT_CONFIGURED', detail: 'BREVO_API_KEY not set' };
+  }
+  if (!fromEmail) {
+    return { channel: 'email', status: 'NOT_CONFIGURED', detail: 'EMAIL_FROM not set (add your verified Brevo sender email)' };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DISPATCH_TIMEOUT_MS);
+  try {
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'api-key': apiKey,
+      },
+      body: JSON.stringify({
+        sender: { name: fromName, email: fromEmail },
+        to: [{ email: toEmail, name: recipientName || toEmail }],
+        subject,
+        textContent: text,
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const bodyText = (await res.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 140);
+      return {
+        channel: 'email',
+        status: 'FAILED',
+        detail: bodyText ? `Brevo HTTP ${res.status} (${bodyText})` : `Brevo HTTP ${res.status}`,
+      };
+    }
+    return { channel: 'email', status: 'SENT' };
+  } catch (error) {
+    return {
+      channel: 'email',
+      status: 'FAILED',
+      detail: error instanceof Error ? error.message.slice(0, 120) : 'Network error',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Purpose: Dispatch a notification to exactly ONE user-preferred channel (Email, WhatsApp, SMS, or In-App only).
  * Inputs: Recipient contact metadata, subject, message body, and optional preferredChannel (defaults to email if available, else whatsapp/sms).
  * Outputs: Single-element DispatchChannelResult array confirming the chosen channel result.
@@ -86,6 +147,9 @@ export async function dispatchAccountNotification(
   if (chosen === 'email') {
     if (!input.email) {
       return [{ channel: 'email', status: 'FAILED', detail: 'No email address on file.' }];
+    }
+    if (process.env.BREVO_API_KEY?.trim()) {
+      return [await sendViaBrevo(input.email, input.recipientName, input.subject, input.message)];
     }
     return [
       await postWebhook(process.env.EMAIL_WEBHOOK_URL, process.env.EMAIL_WEBHOOK_TOKEN, 'email', {
