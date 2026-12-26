@@ -191,25 +191,29 @@ authRouter.post('/update-notification-channel', requireAuthenticated, async (req
 });
 
 /**
- * Purpose: Send a 6-digit OTP code strictly to the user's single preferred channel for recovering Login ID or resetting password.
+ * Purpose: Verify that the email exists on an active User account (primary or alternate email), then send a 6-digit OTP strictly via the user's preferred channel and report exact delivery failure if unsent.
  * Inputs: Request body { email }.
- * Outputs: Generic success JSON preventing account enumeration, plus delivery metadata.
- * Side Effects: Stores a bcrypt-hashed 15-minute OTP in PasswordResetCode and invokes configured notification webhooks.
+ * Outputs: 200 with delivery confirmation, 404 if email is not registered, or 502/503 with exact dispatch failure reason.
+ * Side Effects: Stores a bcrypt-hashed 15-minute OTP in PasswordResetCode and invokes the configured webhook.
  */
 authRouter.post('/forgot/request', forgotLimiter, async (req, res, next) => {
   try {
     const input = forgotRequestSchema.parse(req.body ?? {});
     const normalizedEmail = input.email.toLowerCase();
-    const account = await User.findOne({ email: normalizedEmail, status: 'active', deletedAt: null })
+    const account = await User.findOne({
+      $or: [
+        { email: normalizedEmail },
+        { 'staffDetails.alternateEmail': normalizedEmail },
+      ],
+      status: 'active',
+      deletedAt: null,
+    })
       .select('_id loginId displayName email staffDetails.phone preferredNotificationChannel')
       .lean();
 
     if (!account) {
-      res.json({
-        data: {
-          sent: true,
-          message: 'If an active account matches this email, a 6-digit recovery code has been sent.',
-        },
+      res.status(404).json({
+        error: 'No active account is registered with this email address. Please check the email or contact IT Cell Admin.',
       });
       return;
     }
@@ -244,11 +248,23 @@ authRouter.post('/forgot/request', forgotLimiter, async (req, res, next) => {
       preferredChannel: preferredChannel === 'in_app' ? 'email' : preferredChannel,
     });
 
+    const primaryResult = dispatch[0];
+    if (!primaryResult || primaryResult.status !== 'SENT') {
+      const channelLabel = (primaryResult?.channel ?? preferredChannel).toUpperCase();
+      const statusCode = primaryResult?.status === 'NOT_CONFIGURED' ? 503 : 502;
+      res.status(statusCode).json({
+        error: `Account verified, but recovery code could not be sent via ${channelLabel}: ${primaryResult?.detail || primaryResult?.status || 'Unknown delivery error'}.`,
+        dispatch,
+      });
+      return;
+    }
+
     res.json({
       data: {
         sent: true,
+        channel: primaryResult.channel,
         dispatch,
-        message: 'If an active account matches this email, a 6-digit recovery code has been sent.',
+        message: `Account verified. A 6-digit recovery code has been sent via ${primaryResult.channel.toUpperCase()}.`,
       },
     });
   } catch (error) { next(error); }
