@@ -31,6 +31,7 @@ const userSchema = new Schema({
   assignments: { type: [assignmentSchema], default: [] },
   status: { type: String, enum: ['active', 'inactive'], default: 'active', index: true },
   mustChangePassword: { type: Boolean, default: true },
+  preferredNotificationChannel: { type: String, enum: ['email', 'whatsapp', 'sms', 'in_app'], default: 'email' },
   studentId: { type: String, trim: true, maxlength: 80, sparse: true, unique: true },
   parentProfileId: { type: String, trim: true, maxlength: 80, sparse: true, unique: true },
   deletedAt: { type: Date, default: null, index: true },
@@ -39,5 +40,7 @@ const userSchema = new Schema({
 }, { timestamps: true, versionKey: false });
 
 userSchema.index({ 'assignments.role': 1, status: 1, deletedAt: 1 });
+userSchema.index({ 'assignments.departmentId': 1, 'assignments.role': 1, status: 1, deletedAt: 1 });
+userSchema.index({ email: 1, deletedAt: 1 });
 export type UserRecord = InferSchemaType<typeof userSchema>;
 export const User = model('User', userSchema);

@@ -169,7 +169,9 @@ export default function LibraryPortal({
     event.preventDefault();
     setLoginError('');
     try {
-      await libraryRequest('/auth/login', csrf, {
+      const freshToken = await libraryRequest<{ token: string }>('/auth/csrf', '');
+      setCsrf(freshToken.token);
+      await libraryRequest('/auth/login', freshToken.token, {
         method: 'POST',
         body: JSON.stringify({ loginId, password }),
       });
@@ -189,12 +191,22 @@ export default function LibraryPortal({
    */
   async function handleLogout() {
     try {
-      await libraryRequest('/auth/logout', csrf, { method: 'POST' });
+      const csrfRes = await fetch('/api/auth/csrf', { credentials: 'include' });
+      const csrfBody = (await csrfRes.json().catch(() => ({}))) as { data?: { token?: string } };
+      const activeCsrf = csrfRes.ok && csrfBody.data?.token ? csrfBody.data.token : csrf;
+      await libraryRequest('/auth/logout', activeCsrf, { method: 'POST' });
     } finally {
+      try {
+        window.sessionStorage.removeItem('campusos:admin-user-hint');
+        window.sessionStorage.removeItem('campusos:last-portal-hint');
+      } catch {
+        // Ignore storage errors.
+      }
       setUser(null);
       setContext(null);
       setSection('Catalog');
       window.dispatchEvent(new Event('campusos:auth-changed'));
+      window.location.assign('/erp');
     }
   }
 

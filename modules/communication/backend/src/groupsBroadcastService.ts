@@ -1,8 +1,11 @@
 import { Types } from 'mongoose';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
+import { getAccessibleClassKeys, getHierarchySnapshot, matchesStudentGroupKeys } from '../../../../shared/auth/backend/hierarchyGraph.js';
+import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { Department } from '../../../shivank-admin/database/models/Department.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
+import { CourseTeachingBinding } from '../../../shivank-faculty/database/models/CourseTeachingBinding.js';
 import { CommGroup, type CommGroupType } from '../../database/models/CommGroup.js';
 import { CommGroupMessage } from '../../database/models/CommGroupMessage.js';
 import {
@@ -102,15 +105,54 @@ function isStudentOnly(scope: ActorScope): boolean {
 }
 
 /**
+ * Purpose: Collect normalized class/section keys assigned to a faculty member via User assignments or active CourseTeachingBinding rows.
+ * Inputs: actorId string and assignment list from hydrated actor context.
+ * Outputs: Set of uppercase class/section keys (e.g., 'BCA-FSD', 'BCA-FSD-A').
+ * Side Effects: Reads active CourseTeachingBinding documents.
+ */
+/**
+ * Purpose: Collect normalized class/section and bound course keys assigned to a faculty member via User assignments or active CourseTeachingBinding rows.
+ * Inputs: actorId string and assignment list from hydrated actor context.
+ * Outputs: Set of uppercase class/section/course keys (e.g., 'BCA01', 'BCA01-A', 'MATH101', 'MATHEMATICS').
+ * Side Effects: Reads active CourseTeachingBinding and CourseOffering documents.
+ */
+async function resolveFacultyAssignedClassKeys(
+  actorId: string,
+  assignments: Array<{ classId?: string }>,
+): Promise<Set<string>> {
+  const snapshot = await getHierarchySnapshot();
+  const explicitClassIds = assignments
+    .map((a) => a.classId?.trim() ?? '')
+    .filter(Boolean);
+  return getAccessibleClassKeys(snapshot, actorId, explicitClassIds);
+}
+
+/**
+ * Purpose: Determine whether a student class group matches any class/subject assigned to a faculty member.
+ * Inputs: group type/classLabel/name and normalized faculty class key set.
+ * Outputs: Boolean true when the faculty teaches that class.
+ * Side Effects: None.
+ */
+function groupMatchesFacultyClass(
+  groupType: CommGroupType,
+  classLabel: string,
+  name: string,
+  classKeys: Set<string>,
+): boolean {
+  return matchesStudentGroupKeys(groupType, classLabel, name, classKeys);
+}
+
+/**
  * Purpose: List official class/batch and faculty staff groups visible to the authenticated actor.
- * Inputs: Actor from sessionAuth.
- * Outputs: Array of group summaries with groupType, department metadata, and post permissions.
- * Side Effects: Reads CommGroup and Department collections.
+ * Inputs: Actor from sessionAuth and optional groupType filter.
+ * Outputs: Array of group summaries with groupType, membership state, join-request status, and HOD review queue.
+ * Side Effects: Reads CommGroup/Department/CourseTeachingBinding and auto-enrolls faculty into matching assigned-class student groups.
  */
 export async function listGroups(actor: Actor, filters?: { groupType?: CommGroupType }) {
   const ctx = await hydrateActorContext(actor);
   const scope = deriveActorScope(ctx);
   const studentOnly = isStudentOnly(scope);
+  const isStaffFaculty = !studentOnly && (scope.isFaculty || scope.isHod || scope.isDean);
   const query: Record<string, unknown> = { deletedAt: null };
 
   // Enforce strict backend isolation: students can never see official faculty-only groups.
@@ -125,6 +167,10 @@ export async function listGroups(actor: Actor, filters?: { groupType?: CommGroup
     query.groupType = { $ne: 'FACULTY_OFFICIAL' };
   }
 
+  const facultyClassKeys = isStaffFaculty
+    ? await resolveFacultyAssignedClassKeys(ctx.id, ctx.assignments)
+    : new Set<string>();
+
   if (!scope.isAdmin && !scope.isPrincipal) {
     const actorOid = new Types.ObjectId(ctx.id);
     const orClauses: Array<Record<string, unknown>> = [{ memberIds: actorOid }, { adminIds: actorOid }];
@@ -136,6 +182,24 @@ export async function listGroups(actor: Actor, filters?: { groupType?: CommGroup
       if (managedDepts.length > 0) {
         orClauses.push({ departmentId: { $in: managedDepts.map((id) => new Types.ObjectId(id)) } });
       }
+      // Show department FACULTY_OFFICIAL groups (for request-to-join) and assigned-class STUDENT_CHAT groups to faculty.
+      if (isStaffFaculty && scope.facultyDepartmentIds.length > 0) {
+        const facultyDeptOids = scope.facultyDepartmentIds
+          .filter((id) => Types.ObjectId.isValid(id))
+          .map((id) => new Types.ObjectId(id));
+        if (facultyDeptOids.length > 0) {
+          orClauses.push({
+            groupType: 'FACULTY_OFFICIAL',
+            departmentId: { $in: facultyDeptOids },
+          });
+          if (facultyClassKeys.size > 0) {
+            orClauses.push({
+              groupType: { $ne: 'FACULTY_OFFICIAL' },
+              departmentId: { $in: facultyDeptOids },
+            });
+          }
+        }
+      }
       query.$or = orClauses;
     }
   }
@@ -146,11 +210,82 @@ export async function listGroups(actor: Actor, filters?: { groupType?: CommGroup
   ]);
   const deptMap = new Map(departments.map((d) => [String(d._id), { code: d.code, name: d.name }]));
 
-  return groups.map((g) => {
+  const results: Array<{
+    id: string;
+    groupCode: string;
+    groupType: CommGroupType;
+    name: string;
+    classLabel: string;
+    description: string;
+    departmentId: string;
+    department: { code: string; name: string } | null;
+    announcementOnly: boolean;
+    memberCount: number;
+    lastMessagePreview: string;
+    lastMessageAt: Date;
+    messageCount: number;
+    canPost: boolean;
+    isGroupAdmin: boolean;
+    isMember: boolean;
+    joinRequestStatus: 'NONE' | 'PENDING';
+    pendingJoinRequestCount: number;
+    joinRequests?: Array<{
+      userId: string;
+      loginId: string;
+      displayName: string;
+      role: string;
+      note: string;
+      requestedAt: Date;
+    }>;
+  }> = [];
+
+  const autoJoinIds: Types.ObjectId[] = [];
+  const hodEnrollGroupIds: Types.ObjectId[] = [];
+
+  for (const g of groups) {
     const deptId = String(g.departmentId);
-    const isGroupAdmin = g.adminIds.some((id) => String(id) === ctx.id) || canApproveDepartmentBroadcast(scope, deptId);
     const groupType: CommGroupType = g.groupType === 'FACULTY_OFFICIAL' ? 'FACULTY_OFFICIAL' : 'STUDENT_CHAT';
-    return {
+    const isDeptHod = scope.isHod && scope.hodDepartmentIds.includes(deptId);
+    const isGroupAdmin = g.adminIds.some((id) => String(id) === ctx.id) || canApproveDepartmentBroadcast(scope, deptId);
+    const isStoredMember = g.memberIds.some((id) => String(id) === ctx.id);
+    const isCreator = String(g.createdById) === ctx.id;
+    const alreadyMember = isStoredMember || isGroupAdmin;
+    const matchesClass = groupMatchesFacultyClass(groupType, g.classLabel ?? '', g.name ?? '', facultyClassKeys);
+
+    // Ensure department HOD is always persisted as a default member + admin of every group in their department.
+    if (isDeptHod && (!isStoredMember || !g.adminIds.some((id) => String(id) === ctx.id))) {
+      hodEnrollGroupIds.push(g._id as Types.ObjectId);
+    }
+
+    // Strict class/course scoping for regular FACULTY on STUDENT_CHAT groups:
+    // only show student groups matching their assigned class/course (or ones they created).
+    const isRegularFacultyOnly =
+      groupType === 'STUDENT_CHAT' &&
+      !studentOnly &&
+      !scope.isAdmin &&
+      !scope.isPrincipal &&
+      !deanCoversDepartment(scope, deptId) &&
+      !isDeptHod &&
+      !isCreator;
+    if (isRegularFacultyOnly && !matchesClass) {
+      continue;
+    }
+
+    let isMember = alreadyMember;
+    if (!alreadyMember && matchesClass) {
+      autoJoinIds.push(g._id as Types.ObjectId);
+      isMember = true;
+    }
+
+    // Do not expose unrelated student class groups to faculty who are neither members nor assigned to that class.
+    if (!isMember && groupType !== 'FACULTY_OFFICIAL' && !isGroupAdmin) {
+      continue;
+    }
+
+    const rawRequests = Array.isArray(g.joinRequests) ? g.joinRequests : [];
+    const hasPendingRequest = rawRequests.some((r) => String(r.userId) === ctx.id);
+
+    results.push({
       id: String(g._id),
       groupCode: g.groupCode,
       groupType,
@@ -160,14 +295,54 @@ export async function listGroups(actor: Actor, filters?: { groupType?: CommGroup
       departmentId: deptId,
       department: deptMap.get(deptId) ?? null,
       announcementOnly: g.announcementOnly,
-      memberCount: g.memberIds.length,
+      memberCount: g.memberIds.length + (!alreadyMember && matchesClass ? 1 : 0),
       lastMessagePreview: g.lastMessagePreview,
       lastMessageAt: g.lastMessageAt,
       messageCount: g.messageCount,
-      canPost: !g.announcementOnly || isGroupAdmin,
+      canPost: isMember && (!g.announcementOnly || isGroupAdmin),
       isGroupAdmin,
-    };
-  });
+      isMember,
+      joinRequestStatus: hasPendingRequest ? 'PENDING' : 'NONE',
+      pendingJoinRequestCount: isGroupAdmin ? rawRequests.length : 0,
+      ...(isGroupAdmin
+        ? {
+            joinRequests: rawRequests.map((r) => ({
+              userId: String(r.userId),
+              loginId: r.loginId,
+              displayName: r.displayName,
+              role: r.role,
+              note: r.note ?? '',
+              requestedAt: r.requestedAt,
+            })),
+          }
+        : {}),
+    });
+  }
+
+  if (autoJoinIds.length > 0 && Types.ObjectId.isValid(ctx.id)) {
+    const actorOid = new Types.ObjectId(ctx.id);
+    try {
+      await CommGroup.updateMany(
+        { _id: { $in: autoJoinIds } },
+        { $addToSet: { memberIds: actorOid }, $pull: { joinRequests: { userId: actorOid } } },
+      );
+    } catch {
+      // Non-fatal: keep returning visible group list if background auto-join fails transiently.
+    }
+  }
+  if (hodEnrollGroupIds.length > 0 && Types.ObjectId.isValid(ctx.id)) {
+    const actorOid = new Types.ObjectId(ctx.id);
+    try {
+      await CommGroup.updateMany(
+        { _id: { $in: hodEnrollGroupIds } },
+        { $addToSet: { memberIds: actorOid, adminIds: actorOid }, $pull: { joinRequests: { userId: actorOid } } },
+      );
+    } catch {
+      // Non-fatal HOD default enrollment sync.
+    }
+  }
+
+  return results;
 }
 
 /**
@@ -205,31 +380,74 @@ export async function createGroup(
   if (!department) throw new CommServiceError(404, 'Department not found.');
 
   const memberSet = new Set<string>([ctx.id, ...input.memberIds]);
-  if (department.hodUserId) memberSet.add(String(department.hodUserId));
+  const adminSet = new Set<string>([ctx.id]);
 
-  if (input.autoIncludeDepartmentStudents) {
-    const autoRoles =
-      groupType === 'FACULTY_OFFICIAL'
-        ? ['FACULTY', 'CLASS_MENTOR', 'HOD', 'DEAN']
-        : ['STUDENT', 'CLASS_MENTOR', 'FACULTY', 'HOD'];
-    const deptUsers = await User.find({
-      status: 'active',
-      deletedAt: null,
-      assignments: {
-        $elemMatch: {
-          departmentId: new Types.ObjectId(input.departmentId),
-          role: { $in: autoRoles },
-        },
-      },
-    })
-      .select('_id')
-      .limit(500)
-      .lean();
-    for (const user of deptUsers) memberSet.add(String(user._id));
+  // Always enroll department HOD(s) as default member and admin of every group in their department.
+  if (department.hodUserId) {
+    memberSet.add(String(department.hodUserId));
+    adminSet.add(String(department.hodUserId));
+  }
+  const deptHods = await User.find({
+    status: 'active',
+    deletedAt: null,
+    assignments: { $elemMatch: { departmentId: new Types.ObjectId(input.departmentId), role: 'HOD' } },
+  })
+    .select('_id')
+    .lean();
+  for (const hod of deptHods) {
+    memberSet.add(String(hod._id));
+    adminSet.add(String(hod._id));
   }
 
-  const adminSet = new Set<string>([ctx.id]);
-  if (department.hodUserId) adminSet.add(String(department.hodUserId));
+  if (input.autoIncludeDepartmentStudents) {
+    if (groupType === 'FACULTY_OFFICIAL') {
+      const deptUsers = await User.find({
+        status: 'active',
+        deletedAt: null,
+        assignments: {
+          $elemMatch: {
+            departmentId: new Types.ObjectId(input.departmentId),
+            role: { $in: ['FACULTY', 'CLASS_MENTOR', 'HOD', 'DEAN'] },
+          },
+        },
+      })
+        .select('_id')
+        .limit(500)
+        .lean();
+      for (const user of deptUsers) memberSet.add(String(user._id));
+    } else {
+      // For student groups, auto-include active students of the department (and class-matching students when classLabel is given),
+      // while faculty are added strictly by class/course assignment (plus department HOD already added above).
+      const studentMatch: Record<string, unknown> = {
+        departmentId: new Types.ObjectId(input.departmentId),
+        role: 'STUDENT',
+      };
+      const deptStudents = await User.find({
+        status: 'active',
+        deletedAt: null,
+        assignments: { $elemMatch: studentMatch },
+      })
+        .select('_id')
+        .limit(500)
+        .lean();
+      for (const user of deptStudents) memberSet.add(String(user._id));
+
+      const normalizedClass = input.classLabel.trim().toUpperCase();
+      if (normalizedClass) {
+        const classBindings = await CourseTeachingBinding.find({
+          departmentId: new Types.ObjectId(input.departmentId),
+          classId: normalizedClass,
+          status: 'active',
+          deletedAt: null,
+        })
+          .select('currentFacultyUserId')
+          .lean();
+        for (const b of classBindings) {
+          if (b.currentFacultyUserId) memberSet.add(String(b.currentFacultyUserId));
+        }
+      }
+    }
+  }
 
   const groupCode = makeCode(groupType === 'FACULTY_OFFICIAL' ? 'FGP' : 'GRP');
   const now = new Date();
@@ -304,6 +522,24 @@ export async function getGroupDetail(actor: Actor, groupId: string) {
     throw new CommServiceError(403, 'You are not a member of this official class group.');
   }
 
+  // Enforce strict class/course access on STUDENT_CHAT groups for regular faculty
+  // so stale legacy memberIds entries cannot bypass listGroups() isolation.
+  const isRegularFacultyOnStudentGroup =
+    groupType === 'STUDENT_CHAT' &&
+    !isStudentOnly(scope) &&
+    !scope.isAdmin &&
+    !scope.isPrincipal &&
+    !deanCoversDepartment(scope, deptId) &&
+    !(scope.isHod && scope.hodDepartmentIds.includes(deptId)) &&
+    String(group.createdById) !== ctx.id;
+  if (isRegularFacultyOnStudentGroup) {
+    const facultyClassKeys = await resolveFacultyAssignedClassKeys(ctx.id, ctx.assignments);
+    if (!groupMatchesFacultyClass(groupType, group.classLabel ?? '', group.name ?? '', facultyClassKeys)) {
+      throw new CommServiceError(403, 'This student group is outside your assigned classes and courses.');
+    }
+  }
+
+  const rawJoinRequests = Array.isArray(group.joinRequests) ? group.joinRequests : [];
   const [messages, dept, memberUsers, allDepts] = await Promise.all([
     CommGroupMessage.find({ groupId: group._id, deletedAt: null }).sort({ createdAt: 1 }).limit(300).lean(),
     Department.findOne({ _id: group.departmentId }).select('code name').lean(),
@@ -354,7 +590,20 @@ export async function getGroupDetail(actor: Actor, groupId: string) {
       memberCount: group.memberIds.length,
       canPost: !group.announcementOnly || isAdmin,
       isGroupAdmin: isAdmin,
+      isMember: true,
       members,
+      ...(isAdmin
+        ? {
+            joinRequests: rawJoinRequests.map((r) => ({
+              userId: String(r.userId),
+              loginId: r.loginId,
+              displayName: r.displayName,
+              role: r.role,
+              note: r.note ?? '',
+              requestedAt: r.requestedAt,
+            })),
+          }
+        : {}),
     },
     messages: messages.map((m) => ({
       id: String(m._id),
@@ -395,6 +644,23 @@ export async function sendGroupMessage(
   const isAdmin = group.adminIds.some((id) => String(id) === ctx.id) || canApproveDepartmentBroadcast(scope, deptId);
   if (!isMember && !isAdmin) {
     throw new CommServiceError(403, 'You are not a member of this official class group.');
+  }
+
+  // Enforce strict class/course access on STUDENT_CHAT groups for regular faculty
+  // so stale legacy memberIds entries cannot bypass listGroups() isolation.
+  const isRegularFacultyOnStudentGroup =
+    groupType === 'STUDENT_CHAT' &&
+    !isStudentOnly(scope) &&
+    !scope.isAdmin &&
+    !scope.isPrincipal &&
+    !deanCoversDepartment(scope, deptId) &&
+    !(scope.isHod && scope.hodDepartmentIds.includes(deptId)) &&
+    String(group.createdById) !== ctx.id;
+  if (isRegularFacultyOnStudentGroup) {
+    const facultyClassKeys = await resolveFacultyAssignedClassKeys(ctx.id, ctx.assignments);
+    if (!groupMatchesFacultyClass(groupType, group.classLabel ?? '', group.name ?? '', facultyClassKeys)) {
+      throw new CommServiceError(403, 'This student group is outside your assigned classes and courses.');
+    }
   }
   if (group.announcementOnly && !isAdmin) {
     throw new CommServiceError(403, 'Only assigned teachers, HOD, or Dean can post in this announcement-only group.');
@@ -734,10 +1000,16 @@ async function notifyBroadcastAudience(
   targetGroupId: string | null,
   now: Date,
 ): Promise<void> {
-  let userIds: string[] = [];
+  let users: Array<{ _id: unknown; displayName?: string; email?: string | null }> = [];
   if (targetAudience === 'GROUP' && targetGroupId) {
     const group = await CommGroup.findOne({ _id: targetGroupId, deletedAt: null }).select('memberIds').lean();
-    userIds = (group?.memberIds ?? []).map((id) => String(id));
+    const memberIds = group?.memberIds ?? [];
+    if (memberIds.length > 0) {
+      users = await User.find({ _id: { $in: memberIds }, status: 'active', deletedAt: null })
+        .select('_id displayName email')
+        .limit(1000)
+        .lean();
+    }
   } else {
     const roles =
       targetAudience === 'STUDENTS'
@@ -745,17 +1017,17 @@ async function notifyBroadcastAudience(
         : targetAudience === 'FACULTY'
           ? ['FACULTY', 'CLASS_MENTOR', 'HOD']
           : ['STUDENT', 'FACULTY', 'CLASS_MENTOR', 'HOD'];
-    const users = await User.find({
+    users = await User.find({
       status: 'active',
       deletedAt: null,
       assignments: { $elemMatch: { departmentId: new Types.ObjectId(departmentId), role: { $in: roles } } },
     })
-      .select('_id')
+      .select('_id displayName email')
       .limit(1000)
       .lean();
-    userIds = users.map((u) => String(u._id));
   }
 
+  const userIds = users.map((u) => String(u._id));
   emitToUsers(userIds, {
     event: 'broadcast:published',
     broadcastId: String(broadcastId),
@@ -765,4 +1037,179 @@ async function notifyBroadcastAudience(
     priority,
     timestamp: now.toISOString(),
   });
+
+  // Dispatch every important (HIGH/URGENT) notice directly to recipient emails via Brevo/Email provider (non-blocking, capped safely).
+  const isImportantNotice = priority === 'HIGH' || priority === 'URGENT' ||
+    ['DATESHEET', 'LOW_ATTENDANCE', 'FINE_ALERT', 'URGENT_CIRCULAR'].includes(category);
+  if (isImportantNotice && (process.env.BREVO_API_KEY?.trim() || process.env.EMAIL_WEBHOOK_URL?.trim())) {
+    const recipients = users
+      .filter((u) => typeof u.email === 'string' && u.email.includes('@'))
+      .slice(0, 250);
+    if (recipients.length > 0) {
+      const portalUrl = `${resolveErpPublicUrl()}/erp`;
+      void Promise.allSettled(
+        recipients.map((u) =>
+          dispatchAccountNotification({
+            recipientName: u.displayName || 'CampusOS User',
+            email: u.email as string,
+            subject: `[${priority}] ${title} (${broadcastCode})`,
+            message: [
+              `Hello ${u.displayName || 'User'},`,
+              `A new official CampusOS notice has been published:`,
+              `Category: ${category}`,
+              `Priority: ${priority}`,
+              `Title: ${title}`,
+              `Notice Code: ${broadcastCode}`,
+              `Open ${portalUrl} to read the full notice and acknowledge it.`,
+            ].join('\n'),
+            preferredChannel: 'email',
+          }),
+        ),
+      );
+    }
+  }
+}
+
+/**
+ * Purpose: Submit a request for a faculty member to join a department group, routed to HOD/Group Admins for approval.
+ * Inputs: Actor, groupId, and optional note string.
+ * Outputs: Status object ('ALREADY_MEMBER' | 'PENDING').
+ * Side Effects: Appends join request to CommGroup, logs audit event, and notifies HOD/admins over WebSocket.
+ */
+export async function requestJoinGroup(
+  actor: Actor,
+  groupId: string,
+  note: string,
+): Promise<{ status: 'ALREADY_MEMBER' | 'PENDING'; groupId: string }> {
+  const ctx = await hydrateActorContext(actor);
+  const scope = deriveActorScope(ctx);
+  if (isStudentOnly(scope)) {
+    throw new CommServiceError(403, 'Only faculty and staff can request to join official faculty groups.');
+  }
+
+  const group = await CommGroup.findOne({ _id: groupId, deletedAt: null });
+  if (!group) throw new CommServiceError(404, 'Group not found.');
+
+  const deptId = String(group.departmentId);
+  const isDeptStaff =
+    scope.isAdmin ||
+    scope.isPrincipal ||
+    deanCoversDepartment(scope, deptId) ||
+    scope.hodDepartmentIds.includes(deptId) ||
+    scope.facultyDepartmentIds.includes(deptId);
+
+  if (group.groupType === 'FACULTY_OFFICIAL' && !isDeptStaff) {
+    throw new CommServiceError(403, 'You can only request to join your own department faculty group.');
+  }
+
+  const alreadyMember =
+    group.memberIds.some((id) => String(id) === ctx.id) ||
+    group.adminIds.some((id) => String(id) === ctx.id) ||
+    canApproveDepartmentBroadcast(scope, deptId);
+  if (alreadyMember) {
+    return { status: 'ALREADY_MEMBER', groupId: String(group._id) };
+  }
+
+  const existing = (group.joinRequests ?? []).some((r) => String(r.userId) === ctx.id);
+  if (existing) {
+    return { status: 'PENDING', groupId: String(group._id) };
+  }
+
+  const now = new Date();
+  await CommGroup.updateOne(
+    { _id: group._id },
+    {
+      $push: {
+        joinRequests: {
+          userId: new Types.ObjectId(ctx.id),
+          loginId: ctx.loginId,
+          displayName: ctx.displayName,
+          role: scope.primaryRole,
+          note: note.trim().slice(0, 240),
+          requestedAt: now,
+        },
+      },
+    },
+  );
+
+  await logGovernance(
+    ctx.id,
+    ctx.loginId,
+    'COMM_GROUP_JOIN_REQUESTED',
+    String(group._id),
+    group.groupCode,
+    `${ctx.displayName} requested to join ${group.name}`,
+  );
+
+  const dept = await Department.findOne({ _id: group.departmentId }).select('hodUserId').lean();
+  const notifyIds = new Set<string>(group.adminIds.map((id) => String(id)));
+  if (dept?.hodUserId) notifyIds.add(String(dept.hodUserId));
+  emitToUsers(Array.from(notifyIds), {
+    event: 'group:created',
+    groupId: String(group._id),
+    groupCode: group.groupCode,
+    groupType: group.groupType === 'FACULTY_OFFICIAL' ? 'FACULTY_OFFICIAL' : 'STUDENT_CHAT',
+    name: group.name,
+    timestamp: now.toISOString(),
+  });
+
+  return { status: 'PENDING', groupId: String(group._id) };
+}
+
+/**
+ * Purpose: Approve or reject a faculty member's pending request to join a group (HOD/Dean/Principal/Admin/Group Admin).
+ * Inputs: Actor, groupId, targetUserId, and decision ('APPROVE' | 'REJECT').
+ * Outputs: Decision summary object.
+ * Side Effects: Updates CommGroup.memberIds and joinRequests, logs audit event, notifies requester via WebSocket.
+ */
+export async function reviewGroupJoinRequest(
+  actor: Actor,
+  groupId: string,
+  targetUserId: string,
+  decision: 'APPROVE' | 'REJECT',
+): Promise<{ status: 'APPROVED' | 'REJECTED'; groupId: string; userId: string }> {
+  const ctx = await hydrateActorContext(actor);
+  const scope = deriveActorScope(ctx);
+  const group = await CommGroup.findOne({ _id: groupId, deletedAt: null });
+  if (!group) throw new CommServiceError(404, 'Group not found.');
+
+  const deptId = String(group.departmentId);
+  const isAdmin = group.adminIds.some((id) => String(id) === ctx.id) || canApproveDepartmentBroadcast(scope, deptId);
+  if (!isAdmin) {
+    throw new CommServiceError(403, 'Only HOD, Dean, Principal, IT Cell Admin, or a Group Admin can review join requests.');
+  }
+
+  const targetOid = new Types.ObjectId(targetUserId);
+  const update =
+    decision === 'APPROVE'
+      ? { $addToSet: { memberIds: targetOid }, $pull: { joinRequests: { userId: targetOid } } }
+      : { $pull: { joinRequests: { userId: targetOid } } };
+
+  await CommGroup.updateOne({ _id: group._id }, update);
+
+  await logGovernance(
+    ctx.id,
+    ctx.loginId,
+    decision === 'APPROVE' ? 'COMM_GROUP_JOIN_APPROVED' : 'COMM_GROUP_JOIN_REJECTED',
+    String(group._id),
+    group.groupCode,
+    `${decision === 'APPROVE' ? 'Approved' : 'Rejected'} join request for user ${targetUserId} in ${group.name}`,
+  );
+
+  if (decision === 'APPROVE') {
+    emitToUsers([targetUserId], {
+      event: 'group:created',
+      groupId: String(group._id),
+      groupCode: group.groupCode,
+      groupType: group.groupType === 'FACULTY_OFFICIAL' ? 'FACULTY_OFFICIAL' : 'STUDENT_CHAT',
+      name: group.name,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  return {
+    status: decision === 'APPROVE' ? 'APPROVED' : 'REJECTED',
+    groupId: String(group._id),
+    userId: targetUserId,
+  };
 }

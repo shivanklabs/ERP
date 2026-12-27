@@ -17,6 +17,8 @@ import type {
   FacultyTaskStatus,
   WorkspaceManifest,
 } from '../../shared/contracts';
+import { FacultyAppointmentModal, type FacultyAppointmentDto } from './FacultyAppointmentModal';
+import StudentAcademicNotesSection from './StudentAcademicNotesSection';
 
 export type ApiRequestFn = <T>(path: string, init?: RequestInit) => Promise<T>;
 
@@ -105,11 +107,45 @@ type StudentDto = {
   studentId: string;
   rollNumber: string;
   fullName: string;
+  avatarUrl?: string;
+  program?: string;
   departmentCode: string;
   classId: string;
   semester: number;
   academicYear: string;
+  admissionBatch?: string;
   status: string;
+};
+
+type StudentCardData = {
+  student: StudentDto & {
+    mentorName?: string;
+    collegeEmail?: string;
+    phone?: string;
+    guardianContactName?: string;
+    guardianPhone?: string;
+  };
+  attendance: Array<{
+    courseCode: string;
+    courseTitle: string;
+    semester: number;
+    attendedClasses: number;
+    totalClasses: number;
+    percent: number;
+  }>;
+  marks: Array<{
+    courseCode: string;
+    courseTitle: string;
+    semester: number;
+    assignmentMarks: number;
+    sessional1Marks: number;
+    sessional2Marks: number;
+    pptMarks: number;
+    attendancePercent: number;
+    attendanceMarks: number;
+    grandTotal: number;
+    grandMax: number;
+  }>;
 };
 
 type AttendanceDto = {
@@ -192,7 +228,46 @@ export function FacultyDashboardView({
     todayAttendanceMarked: number;
   }>>([]);
   const [error, setError] = useState('');
+  const [quickQuery, setQuickQuery] = useState('');
+  const [quickResults, setQuickResults] = useState<StudentDto[]>([]);
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [quickSearched, setQuickSearched] = useState(false);
+  const [myAppointments, setMyAppointments] = useState<FacultyAppointmentDto[]>([]);
   const isMultiDeptRole = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN'].includes(manifest.highestRole);
+
+  useEffect(() => {
+    let active = true;
+    api<{ items?: FacultyAppointmentDto[] }>('/faculty/appointments?status=active')
+      .then((res) => { if (active) setMyAppointments(Array.isArray(res?.items) ? res.items.slice(0, 12) : []); })
+      .catch(() => { if (active) setMyAppointments([]); });
+    return () => { active = false; };
+  }, [api]);
+
+  /**
+   * Purpose: Perform a lightweight search-first student lookup scoped strictly to the actor's assigned department/class.
+   * Inputs: FormEvent from quick lookup bar.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls GET /api/faculty/students?q=... and populates quickResults.
+   */
+  async function handleQuickStudentSearch(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = quickQuery.trim();
+    if (!trimmed) {
+      setQuickResults([]);
+      setQuickSearched(false);
+      return;
+    }
+    setQuickBusy(true);
+    setQuickSearched(true);
+    try {
+      const res = await api<{ items?: StudentDto[] }>(`/faculty/students?q=${encodeURIComponent(trimmed)}`);
+      setQuickResults(Array.isArray(res?.items) ? res.items.slice(0, 8) : []);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to search students.');
+    } finally {
+      setQuickBusy(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -200,8 +275,8 @@ export function FacultyDashboardView({
       .then((res) => { if (active) setData(res); })
       .catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : 'Could not load overview.'); });
     if (isMultiDeptRole) {
-      api<{ items: typeof deptSummary }>('/faculty/departments/summary')
-        .then((res) => { if (active) setDeptSummary(res.items); })
+      api<{ items?: typeof deptSummary }>('/faculty/departments/summary')
+        .then((res) => { if (active) setDeptSummary(Array.isArray(res?.items) ? res.items : []); })
         .catch(() => { if (active) setDeptSummary([]); });
     }
     return () => { active = false; };
@@ -243,7 +318,93 @@ export function FacultyDashboardView({
           You are viewing the Faculty Portal with direct IT Cell Admin access. All sensitive operations are audited.
         </InlineNotice>
       )}
+      {manifest.capabilities.students.read && (
+        <div style={{ marginBottom: 16 }}>
+          <SectionBlock
+            title="Quick Student Search"
+            caption={`Scoped to ${manifest.scopeSummary} — type a Student ID, Roll No, or Name to look up records instantly`}
+          >
+            <form onSubmit={(e) => { void handleQuickStudentSearch(e); }} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <input
+                className="input"
+                style={{ flex: 1, minWidth: 220 }}
+                value={quickQuery}
+                onChange={(e) => setQuickQuery(e.target.value)}
+                placeholder="Search Student ID, Roll No, or Name…"
+              />
+              <button type="submit" className="btn btn-primary" disabled={quickBusy}>
+                {quickBusy ? 'Searching…' : 'Search'}
+              </button>
+              <button type="button" className="btn" onClick={() => onNavigate('students')}>
+                Open Roster
+              </button>
+            </form>
+            {quickSearched && (
+              <div style={{ marginTop: 12 }}>
+                {quickResults.length === 0 ? (
+                  <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                    No matching students found in your assigned scope.
+                  </p>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Roll No</th>
+                          <th>Student ID</th>
+                          <th>Name</th>
+                          <th>Class</th>
+                          <th>Sem</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {quickResults.map((s) => (
+                          <tr key={s.studentId}>
+                            <td className="tabular-nums">{s.rollNumber}</td>
+                            <td className="tabular-nums">{s.studentId}</td>
+                            <td><strong>{s.fullName}</strong></td>
+                            <td>{s.classId}</td>
+                            <td>{s.semester}</td>
+                            <td><StatusBadge tone={statusTone(s.status)}>{s.status}</StatusBadge></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </SectionBlock>
+        </div>
+      )}
       {stats.length > 0 && <StatStrip items={stats.slice(0, 4)} />}
+      {myAppointments.length > 0 && (
+        <div style={{ marginTop: 14 }}>
+          <SectionBlock
+            title={isMultiDeptRole || manifest.highestRole === 'HOD' ? 'Active department appointments' : 'My appointed duties & classes'}
+            caption={`${myAppointments.length} active appointment(s)`}
+          >
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {myAppointments.map((a) => (
+                <div
+                  key={a.id}
+                  style={{
+                    padding: '6px 10px',
+                    border: '1px solid var(--border-grid)',
+                    background: 'var(--bg-paper)',
+                    fontSize: 12,
+                  }}
+                >
+                  <strong>{a.title}</strong>
+                  {a.classId ? <span className="muted"> · {a.classId}</span> : null}
+                  {a.facultyName ? <span className="muted"> · {a.facultyName}</span> : null}
+                </div>
+              ))}
+            </div>
+          </SectionBlock>
+        </div>
+      )}
 
       {isMultiDeptRole && deptSummary.length > 0 && (
         <div style={{ marginTop: 16 }}>
@@ -684,6 +845,27 @@ export function FacultyDirectoryView({
   const [localSearch, setLocalSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [error, setError] = useState('');
+  const [appointTarget, setAppointTarget] = useState<{ id: string; displayName: string; loginId: string } | null>(null);
+  const [appointmentsByFaculty, setAppointmentsByFaculty] = useState<Map<string, FacultyAppointmentDto[]>>(new Map());
+  const [apptTick, setApptTick] = useState(0);
+
+  useEffect(() => {
+    if (!canInspect) return;
+    let active = true;
+    api<{ items: FacultyAppointmentDto[] }>('/faculty/appointments?status=active')
+      .then((res) => {
+        if (!active) return;
+        const grouped = new Map<string, FacultyAppointmentDto[]>();
+        for (const a of res.items) {
+          const list = grouped.get(a.facultyUserId) ?? [];
+          list.push(a);
+          grouped.set(a.facultyUserId, list);
+        }
+        setAppointmentsByFaculty(grouped);
+      })
+      .catch(() => { if (active) setAppointmentsByFaculty(new Map()); });
+    return () => { active = false; };
+  }, [api, canInspect, apptTick]);
   const [detail, setDetail] = useState<FacultyDetailDto | null>(null);
   const [detailTab, setDetailTab] = useState<'courses' | 'students' | 'tasks' | 'attendance'>('courses');
   const [detailLoading, setDetailLoading] = useState(false);
@@ -769,37 +951,88 @@ export function FacultyDirectoryView({
           <EmptyState title="No faculty records" description="No active faculty accounts matched your search." />
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
-            {visibleItems.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => { void openFacultyCard(m.id); }}
-                style={{
-                  textAlign: 'left',
-                  padding: 14,
-                  background: 'var(--bg-surface)',
-                  border: '1px solid var(--border-grid)',
-                  cursor: canInspect ? 'pointer' : 'default',
-                  display: 'grid',
-                  gap: 6,
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <strong>{m.displayName}</strong>
-                  <StatusBadge status={m.role.replaceAll('_', ' ')} tone="neutral" />
+            {visibleItems.map((m) => {
+              const memberAppts = appointmentsByFaculty.get(m.id) ?? [];
+              return (
+                <div
+                  key={m.id}
+                  style={{
+                    textAlign: 'left',
+                    padding: 14,
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border-grid)',
+                    display: 'grid',
+                    gap: 6,
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => { void openFacultyCard(m.id); }}
+                    style={{
+                      textAlign: 'left',
+                      padding: 0,
+                      border: 0,
+                      background: 'transparent',
+                      cursor: canInspect ? 'pointer' : 'default',
+                      display: 'grid',
+                      gap: 5,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <strong>{m.displayName}</strong>
+                      <StatusBadge status={m.role.replaceAll('_', ' ')} tone="neutral" />
+                    </div>
+                    <div className="muted tabular-nums" style={{ fontSize: 12 }}>{m.loginId} · Rank {m.rank}</div>
+                    <div className="muted" style={{ fontSize: 12 }}>{m.departmentCode || 'College-wide'}</div>
+                    {memberAppts.length > 0 && (
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 2 }}>
+                        {memberAppts.slice(0, 3).map((a) => (
+                          <span
+                            key={a.id}
+                            style={{
+                              fontSize: 10,
+                              padding: '2px 6px',
+                              border: '1px solid var(--border-grid)',
+                              background: 'var(--bg-paper)',
+                              color: 'var(--ink-primary)',
+                            }}
+                          >
+                            {a.title}{a.classId ? ` · ${a.classId}` : ''}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {canInspect && (
+                      <div style={{ fontSize: 11, color: 'var(--accent-academic)', fontWeight: 600 }}>
+                        Tap to inspect courses, students &amp; attendance →
+                      </div>
+                    )}
+                  </button>
+                  {canInspect && (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid var(--border-grid)', paddingTop: 6, marginTop: 2 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => setAppointTarget({ id: m.id, displayName: m.displayName, loginId: m.loginId })}
+                      >
+                        Appoint / Duties
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <div className="muted tabular-nums" style={{ fontSize: 12 }}>{m.loginId} · Rank {m.rank}</div>
-                <div className="muted" style={{ fontSize: 12 }}>{m.departmentCode || 'College-wide'}</div>
-                {canInspect && (
-                  <div style={{ fontSize: 11, color: 'var(--accent-academic)', fontWeight: 600 }}>
-                    Tap to inspect courses, students &amp; attendance →
-                  </div>
-                )}
-              </button>
-            ))}
+              );
+            })}
           </div>
         )}
       </SectionBlock>
+      {appointTarget && (
+        <FacultyAppointmentModal
+          api={api}
+          faculty={appointTarget}
+          onClose={() => setAppointTarget(null)}
+          onUpdated={() => setApptTick((t) => t + 1)}
+        />
+      )}
 
       {canInspect && (
         <div style={{ marginTop: 16 }}>
@@ -947,6 +1180,8 @@ export function FacultyScopedResourceView({
   const [announcements, setAnnouncements] = useState<DashboardPayload['recentAnnouncements']>([]);
   const [assignments, setAssignments] = useState<Array<{ id: string; courseCode: string; classId: string; title: string; dueDate: string; maxMarks: number }>>([]);
   const [report, setReport] = useState<{ scopeSummary: string; studentsCount: number; coursesCount: number; pendingGatepasses: number; tasks: Record<string, number> } | null>(null);
+  const [selectedCard, setSelectedCard] = useState<StudentCardData | null>(null);
+  const [cardLoading, setCardLoading] = useState(false);
   const [error, setError] = useState('');
 
   const [noticeForm, setNoticeForm] = useState({ title: '', message: '', category: 'academic', audienceScope: 'department' });
@@ -1024,13 +1259,165 @@ export function FacultyScopedResourceView({
       )}
 
       {resource === 'students' && (
-        <SectionBlock title="Student roster" caption={`${students.length} student(s)`} flushBody>
-          {students.length === 0 ? <EmptyState title="No students" description="No students matched your scope." /> : (
-            <div className="table-wrap"><table className="data-table"><thead><tr><th>Roll No</th><th>Student ID</th><th>Name</th><th>Class</th><th>Sem</th><th>Status</th></tr></thead><tbody>
-              {students.map((s) => <tr key={s.studentId}><td className="tabular-nums">{s.rollNumber}</td><td className="tabular-nums">{s.studentId}</td><td><strong>{s.fullName}</strong></td><td>{s.classId}</td><td>{s.semester}</td><td><StatusBadge tone={statusTone(s.status)}>{s.status}</StatusBadge></td></tr>)}
-            </tbody></table></div>
-          )}
+        <SectionBlock title="Student roster" caption={`${students.length} assigned student(s) · Click any student for full non-sensitive bio-data card`} flushBody>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Photo</th>
+                  <th>Roll No</th>
+                  <th>Student ID</th>
+                  <th>Name</th>
+                  <th>Class</th>
+                  <th>Sem</th>
+                  <th>Status</th>
+                  <th>Card</th>
+                </tr>
+              </thead>
+              <tbody>
+                {students.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} style={{ textAlign: 'center', padding: '24px 16px', color: '#52514B' }}>
+                      No students assigned to your classes yet. Students appear here only when an HOD, Dean, or Admin assigns you a class, section, or subject.
+                    </td>
+                  </tr>
+                ) : (
+                  students.map((s) => {
+                    const initials = s.fullName.split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('');
+                    return (
+                      <tr key={s.studentId}>
+                        <td>
+                          {s.avatarUrl ? (
+                            <img
+                              src={s.avatarUrl}
+                              alt={s.fullName}
+                              style={{ width: 32, height: 32, borderRadius: '50%', objectFit: 'cover', display: 'block' }}
+                            />
+                          ) : (
+                            <span className="mini-avatar" aria-hidden="true">{initials || 'S'}</span>
+                          )}
+                        </td>
+                        <td className="tabular-nums">{s.rollNumber}</td>
+                        <td className="tabular-nums">{s.studentId}</td>
+                        <td><strong>{s.fullName}</strong></td>
+                        <td>{s.classId}</td>
+                        <td>{s.semester}</td>
+                        <td><StatusBadge tone={statusTone(s.status)}>{s.status}</StatusBadge></td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={cardLoading}
+                            onClick={() => {
+                              setCardLoading(true);
+                              setError('');
+                              void api<StudentCardData>(`/faculty/students/${encodeURIComponent(s.studentId)}/card`)
+                                .then((data) => setSelectedCard(data))
+                                .catch((err) => setError(err instanceof Error ? err.message : 'Could not load student card.'))
+                                .finally(() => setCardLoading(false));
+                            }}
+                          >
+                            View Card
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </SectionBlock>
+      )}
+      {selectedCard && (
+        <DialogModal
+          title={selectedCard.student.fullName}
+          subtitle={`${selectedCard.student.studentId} · ${selectedCard.student.classId} · Sem ${selectedCard.student.semester}`}
+          onClose={() => setSelectedCard(null)}
+        >
+          <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 14 }}>
+            {selectedCard.student.avatarUrl ? (
+              <img
+                src={selectedCard.student.avatarUrl}
+                alt={selectedCard.student.fullName}
+                style={{ width: 64, height: 64, borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--border-grid)' }}
+              />
+            ) : (
+              <span className="mini-avatar" style={{ width: 64, height: 64, fontSize: 20 }}>
+                {selectedCard.student.fullName.split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('')}
+              </span>
+            )}
+            <div style={{ fontSize: 13 }}>
+              <div><strong>Roll No:</strong> {selectedCard.student.rollNumber} · <strong>Dept:</strong> {selectedCard.student.departmentCode}</div>
+              <div><strong>Program:</strong> {selectedCard.student.program || '—'} · <strong>Batch:</strong> {selectedCard.student.admissionBatch || '—'}</div>
+              <div><strong>Mentor:</strong> {selectedCard.student.mentorName || '—'} · <strong>Academic Year:</strong> {selectedCard.student.academicYear || '—'}</div>
+            </div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 12, padding: '10px 0', borderTop: '1px solid var(--border-grid)', borderBottom: '1px solid var(--border-grid)' }}>
+            <div><strong>College Email:</strong> {selectedCard.student.collegeEmail || '—'}</div>
+            <div><strong>Phone:</strong> {selectedCard.student.phone || '—'}</div>
+            <div><strong>Guardian:</strong> {selectedCard.student.guardianContactName || '—'}</div>
+            <div><strong>Guardian Phone:</strong> {selectedCard.student.guardianPhone || '—'}</div>
+          </div>
+          <div className="muted" style={{ fontSize: 11, marginTop: 6, marginBottom: 10 }}>
+            Residential address and government documents are hidden for privacy.
+          </div>
+          <div style={{ marginBottom: 12 }}>
+            <strong style={{ fontSize: 13 }}>Attendance Summary</strong>
+            {selectedCard.attendance.length === 0 ? (
+              <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>No attendance records yet.</div>
+            ) : (
+              <div className="table-wrap" style={{ marginTop: 6 }}>
+                <table className="data-table">
+                  <thead><tr><th>Course</th><th>Attended</th><th>Total</th><th>%</th></tr></thead>
+                  <tbody>
+                    {selectedCard.attendance.map((a) => (
+                      <tr key={a.courseCode}>
+                        <td>{a.courseCode} {a.courseTitle ? `· ${a.courseTitle}` : ''}</td>
+                        <td className="tabular-nums">{a.attendedClasses}</td>
+                        <td className="tabular-nums">{a.totalClasses}</td>
+                        <td className="tabular-nums">{a.percent}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          <div>
+            <strong style={{ fontSize: 13 }}>Internal Marks</strong>
+            {selectedCard.marks.length === 0 ? (
+              <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>No marks recorded yet.</div>
+            ) : (
+              <div className="table-wrap" style={{ marginTop: 6 }}>
+                <table className="data-table">
+                  <thead><tr><th>Course</th><th>Assign</th><th>S1</th><th>S2</th><th>PPT</th><th>Att.</th><th>Total</th></tr></thead>
+                  <tbody>
+                    {selectedCard.marks.map((m) => (
+                      <tr key={`${m.courseCode}-${m.semester}`}>
+                        <td>{m.courseCode}</td>
+                        <td className="tabular-nums">{m.assignmentMarks}</td>
+                        <td className="tabular-nums">{m.sessional1Marks}</td>
+                        <td className="tabular-nums">{m.sessional2Marks}</td>
+                        <td className="tabular-nums">{m.pptMarks}</td>
+                        <td className="tabular-nums">{m.attendanceMarks}</td>
+                        <td className="tabular-nums"><strong>{m.grandTotal}/{m.grandMax}</strong></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div style={{ marginTop: 12 }}>
+              <h4 style={{ margin: '0 0 8px' }}>Academic Notes & Mentoring Remarks</h4>
+              <StudentAcademicNotesSection
+                api={api}
+                studentId={selectedCard.student.studentId}
+                onToast={onToast}
+              />
+            </div>
+          </div>
+        </DialogModal>
       )}
 
       {resource === 'attendance' && (

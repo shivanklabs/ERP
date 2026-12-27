@@ -17,10 +17,13 @@ import {
   createGroupBodySchema,
   createThreadBodySchema,
   directoryQuerySchema,
+  groupJoinRequestBodySchema,
+  groupJoinRequestParamsSchema,
   listBroadcastsQuerySchema,
   listGroupsQuerySchema,
   listThreadsQuerySchema,
   reviewBroadcastBodySchema,
+  reviewGroupJoinRequestBodySchema,
   sendGroupMessageBodySchema,
   sendMessageBodySchema,
   threadIdParamsSchema,
@@ -33,7 +36,9 @@ import {
   getGroupDetail,
   listBroadcasts,
   listGroups,
+  requestJoinGroup,
   reviewBroadcast,
+  reviewGroupJoinRequest,
   sendGroupMessage,
 } from './groupsBroadcastService.js';
 import { getWsStats } from './wsHub.js';
@@ -290,6 +295,40 @@ export async function handleReviewBroadcast(req: Request, res: Response, next: N
     const body = reviewBroadcastBodySchema.parse(req.body);
     const updated = await reviewBroadcast(actorFrom(res), id, body);
     res.json({ data: updated });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Submit a join request for a department faculty group to be approved by HOD/Admin.
+ * Inputs: Express Request with group ID param and optional note, Response, NextFunction.
+ * Outputs: 200 JSON with join request status.
+ * Side Effects: Appends join request to CommGroup, logs audit event, notifies HOD via WebSocket.
+ */
+export async function handleRequestJoinGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { id } = threadIdParamsSchema.parse(req.params);
+    const body = groupJoinRequestBodySchema.parse(req.body ?? {});
+    const result = await requestJoinGroup(actorFrom(res), id, body.note);
+    res.json({ data: result });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Approve or reject a pending group join request (HOD/Dean/Principal/Admin/Group Admin).
+ * Inputs: Express Request with group ID + userId params and decision body, Response, NextFunction.
+ * Outputs: 200 JSON with updated membership status.
+ * Side Effects: Updates CommGroup.memberIds and joinRequests, logs audit event.
+ */
+export async function handleReviewGroupJoinRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { id, userId } = groupJoinRequestParamsSchema.parse(req.params);
+    const body = reviewGroupJoinRequestBodySchema.parse(req.body);
+    const result = await reviewGroupJoinRequest(actorFrom(res), id, userId, body.decision);
+    res.json({ data: result });
   } catch (error) {
     handleError(error, res, next);
   }

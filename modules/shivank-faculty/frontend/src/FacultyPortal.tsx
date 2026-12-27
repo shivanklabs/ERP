@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
+  DialogModal,
   EmptyState,
   InlineNotice,
   PortalShell,
@@ -13,6 +14,8 @@ import {
 import type { FacultyResource, WorkspaceManifest } from '../../shared/contracts';
 import { FacultyAssignmentsDesk, FacultyAttendanceDesk, FacultyMarksDesk } from './FacultyAcademicDesks';
 import { FacultyDashboardView, FacultyDirectoryView, FacultyScopedResourceView, FacultyTasksView } from './FacultyViews';
+import FacultyAccountRequestForm from './FacultyAccountRequestForm';
+import ForgotCredentialsForm from './ForgotCredentialsForm';
 import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
 
 type ApiEnvelope<T> = { data: T; error?: string; message?: string; requestId?: string };
@@ -64,6 +67,10 @@ const GROUP_LABELS: Record<'overview' | 'work' | 'academics' | 'operations', str
   operations: 'Operations',
 };
 
+const HodControlPanel = lazy(() => import('./HodControlPanel'));
+const DynamicCustomModuleView = lazy(() => import('./DynamicCustomModuleView'));
+import type { AssignedCustomModule } from './DynamicCustomModuleView';
+
 /**
  * Purpose: Render the backend-driven, role-adaptive Faculty Portal shell (HOD, Dean, Principal, Class Mentor, Faculty, Staff, and IT Cell Admin inspection).
  * Inputs: Optional portalSwitcher items from root App.
@@ -73,14 +80,26 @@ const GROUP_LABELS: Record<'overview' | 'work' | 'academics' | 'operations', str
 export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: PortalSwitchOption[] }) {
   const [csrf, setCsrf] = useState('');
   const [authChecked, setAuthChecked] = useState(false);
+  const [showRegister, setShowRegister] = useState(false);
+  const [showForgot, setShowForgot] = useState(false);
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [newLoginIdInput, setNewLoginIdInput] = useState('');
+  const [accountCurrentPass, setAccountCurrentPass] = useState('');
+  const [accountNewPass, setAccountNewPass] = useState('');
+  const [notifChannel, setNotifChannel] = useState<'email' | 'whatsapp' | 'sms' | 'in_app'>('email');
+  const [accountMsg, setAccountMsg] = useState('');
+  const [accountErr, setAccountErr] = useState('');
+  const [accountBusy, setAccountBusy] = useState(false);
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [showTempPasswords, setShowTempPasswords] = useState(false);
   const [authError, setAuthError] = useState('');
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
-  const [activeNav, setActiveNav] = useState<FacultyResource | 'communication'>('dashboard');
+  const [activeNav, setActiveNav] = useState<string>('dashboard');
+  const [customModules, setCustomModules] = useState<AssignedCustomModule[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestionItem[]>([]);
 
@@ -135,24 +154,26 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
   }, [csrf]);
 
   /**
-   * Purpose: Fetch CSRF token, verify active session, detect temporary-password state, and load Faculty Portal bootstrap context.
+   * Purpose: Fetch CSRF token, verify active session, detect temporary-password state, and load Faculty Portal bootstrap in parallel.
    * Inputs: None.
    * Outputs: Promise<void>.
-   * Side Effects: Calls GET /api/auth/csrf, /api/auth/me, and /api/faculty/bootstrap; updates csrf, bootstrap, mustChangePassword, authError, and authChecked state.
+   * Side Effects: Calls GET /api/auth/csrf, /api/auth/me, and /api/faculty/bootstrap concurrently; updates csrf, bootstrap, mustChangePassword, authError, and authChecked state.
    */
   const loadBootstrap = useCallback(async () => {
     try {
-      const csrfRes = await fetch('/api/auth/csrf', { credentials: 'include' });
+      const [csrfRes, meRes, bootRes] = await Promise.all([
+        fetch('/api/auth/csrf', { credentials: 'include' }),
+        fetch('/api/auth/me', { credentials: 'include' }),
+        fetch('/api/faculty/bootstrap', { credentials: 'include' }),
+      ]);
       const csrfBody = (await csrfRes.json().catch(() => ({}))) as ApiEnvelope<{ token?: string }>;
       if (csrfRes.ok && csrfBody.data?.token) {
         setCsrf(csrfBody.data.token);
       }
 
-      const meRes = await fetch('/api/auth/me', { credentials: 'include' });
       if (!meRes.ok) {
         setBootstrap(null);
         setMustChangePassword(false);
-        setAuthChecked(true);
         return;
       }
       const meBody = (await meRes.json().catch(() => ({}))) as ApiEnvelope<{ mustChangePassword?: boolean }>;
@@ -160,12 +181,10 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
         setMustChangePassword(true);
         setBootstrap(null);
         setAuthError('');
-        setAuthChecked(true);
         return;
       }
       setMustChangePassword(false);
 
-      const bootRes = await fetch('/api/faculty/bootstrap', { credentials: 'include' });
       const bootBody = (await bootRes.json().catch(() => ({}))) as ApiEnvelope<BootstrapData>;
       if (!bootRes.ok) {
         setAuthError(formatApiError(bootBody, bootRes.status));
@@ -261,16 +280,58 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     }
   }
 
+  /**
+   * Purpose: Sign out cleanly using a fresh CSRF token and reset all Faculty Portal auth and temp-password UI state.
+   * Inputs: None.
+   * Outputs: Promise<void>.
+   * Side Effects: Fetches /api/auth/csrf, calls POST /api/auth/logout, clears sessionStorage hints, and resets local auth state.
+   */
   async function handleSignOut() {
-    await fetch('/api/auth/logout', {
-      method: 'POST',
-      headers: csrf ? { 'X-CSRF-Token': csrf } : undefined,
-      credentials: 'include',
-    }).catch(() => undefined);
+    try {
+      const csrfRes = await fetch('/api/auth/csrf', { credentials: 'include' });
+      const csrfBody = (await csrfRes.json().catch(() => ({}))) as ApiEnvelope<{ token?: string }>;
+      const activeCsrf = csrfRes.ok && csrfBody.data?.token ? csrfBody.data.token : csrf;
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: activeCsrf ? { 'X-CSRF-Token': activeCsrf } : undefined,
+        credentials: 'include',
+      });
+    } catch {
+      // Proceed with local cleanup even if session already expired.
+    }
+    try {
+      window.sessionStorage.removeItem('campusos:admin-user-hint');
+      window.sessionStorage.removeItem('campusos:last-portal-hint');
+    } catch {
+      // Ignore storage errors.
+    }
     setBootstrap(null);
+    setMustChangePassword(false);
+    setCurrentPassword('');
+    setNewPassword('');
+    setPassword('');
+    setAuthError('');
     setCsrf('');
     window.dispatchEvent(new Event('campusos:auth-changed'));
+    window.location.assign('/erp');
   }
+
+  const loadCustomModules = useCallback(async () => {
+    try {
+      const res = await fetch('/api/faculty/workspace/assigned', { credentials: 'include' });
+      if (!res.ok) return;
+      const body = (await res.json().catch(() => ({}))) as ApiEnvelope<{ items?: AssignedCustomModule[] }>;
+      if (Array.isArray(body.data?.items)) {
+        setCustomModules(body.data.items);
+      }
+    } catch {
+      // Non-fatal: dynamic modules refresh on next reload.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (bootstrap) void loadCustomModules();
+  }, [bootstrap, loadCustomModules]);
 
   const navGroups: NavGroupSpec[] = useMemo(() => {
     if (!bootstrap) return [];
@@ -291,12 +352,29 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
                 : undefined,
         })),
     }));
+    if (customModules.length > 0) {
+      groups.push({
+        label: 'Assigned Modules',
+        items: customModules.map((m) => ({
+          id: `custom:${m.id}` as FacultyResource,
+          label: m.title,
+          icon: RESOURCE_ICONS.tasks,
+          badge: undefined,
+        })),
+      });
+    }
+    if (['HOD', 'DEAN', 'PRINCIPAL', 'IT_CELL_ADMIN'].includes(bootstrap.manifest.highestRole)) {
+      groups.push({
+        label: 'Department Control',
+        items: [{ id: 'hod_control' as FacultyResource, label: 'Dept Management', icon: 'settings', badge: undefined }],
+      });
+    }
     groups.push({
       label: 'Communication',
       items: [{ id: 'communication' as FacultyResource, label: 'Communication Desk', icon: 'bell', badge: undefined }],
     });
     return groups;
-  }, [bootstrap]);
+  }, [bootstrap, customModules]);
 
   if (!authChecked) {
     return (
@@ -310,18 +388,20 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     return (
       <SwissAuthCard portalLabel="Faculty Portal">
         <h1>Update temporary password</h1>
-        <p>Your account requires a password update before opening the Faculty Portal.</p>
-        <form className="login-form" onSubmit={(e) => { void handleChangePassword(e); }}>
+        <p>Enter the 6-character temporary password you used to sign in, then choose a new password.</p>
+        <form className="login-form" autoComplete="off" onSubmit={(e) => { void handleChangePassword(e); }}>
           <div className="field">
             <label htmlFor="faculty-current-password">Temporary / Current Password</label>
             <input
               id="faculty-current-password"
               className="input"
               required
-              type="password"
+              type={showTempPasswords ? 'text' : 'password'}
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              autoComplete="current-password"
+              placeholder="Enter 6-char temporary password"
+              autoComplete="off"
+              name="temp-current-pass"
             />
           </div>
           <div className="field">
@@ -330,13 +410,22 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
               id="faculty-new-password"
               className="input"
               required
-              type="password"
+              type={showTempPasswords ? 'text' : 'password'}
               minLength={6}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Choose a new password"
               autoComplete="new-password"
             />
           </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={showTempPasswords}
+              onChange={(e) => setShowTempPasswords(e.target.checked)}
+            />
+            <span>Show passwords</span>
+          </label>
           {authError && <div className="login-error" role="alert">{authError}</div>}
           <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>Update password</button>
           <button type="button" className="btn btn-sm" onClick={() => { void handleSignOut(); }}>Sign out</button>
@@ -346,6 +435,12 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
   }
 
   if (!bootstrap) {
+    if (showRegister) {
+      return <FacultyAccountRequestForm onBack={() => setShowRegister(false)} />;
+    }
+    if (showForgot) {
+      return <ForgotCredentialsForm onBack={() => setShowForgot(false)} />;
+    }
     return (
       <SwissAuthCard portalLabel="Faculty Portal">
         <h1>Sign in to Faculty Workspace</h1>
@@ -378,21 +473,57 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
           </div>
           {authError && <div className="login-error" role="alert">{authError}</div>}
           <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>Sign in</button>
+          <button
+            type="button"
+            className="btn"
+            style={{ width: '100%', marginTop: 4 }}
+            onClick={() => {
+              setAuthError('');
+              setShowRegister(true);
+            }}
+          >
+            Create Faculty Account
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ width: '100%', marginTop: 2 }}
+            onClick={() => {
+              setAuthError('');
+              setShowForgot(true);
+            }}
+          >
+            Forgot Login ID / Password?
+          </button>
         </form>
       </SwissAuthCard>
     );
   }
 
-  const currentNav = activeNav === 'communication' ? undefined : bootstrap.manifest.navigation.find((item) => item.id === activeNav);
+  const activeCustomModule = activeNav.startsWith('custom:')
+    ? customModules.find((m) => `custom:${m.id}` === activeNav) ?? null
+    : null;
+  const currentNav =
+    activeNav === 'communication' || activeNav === 'hod_control' || activeCustomModule
+      ? undefined
+      : bootstrap.manifest.navigation.find((item) => item.id === activeNav);
 
   return (
     <PortalShell
       portalLabel="Faculty Portal"
       breadcrumbRoot={bootstrap.manifest.personaLabel}
-      breadcrumbCurrent={activeNav === 'communication' ? 'Communication Desk' : (currentNav?.label ?? 'Overview')}
+      breadcrumbCurrent={
+        activeNav === 'communication'
+          ? 'Communication Desk'
+          : activeNav === 'hod_control'
+            ? 'Dept Management'
+            : activeCustomModule
+              ? activeCustomModule.title
+              : (currentNav?.label ?? 'Overview')
+      }
       navGroups={navGroups}
       activeNavId={activeNav}
-      onSelectNav={(id) => { setActiveNav(id as FacultyResource | 'communication'); setSearchQuery(''); }}
+      onSelectNav={(id) => { setActiveNav(id); setSearchQuery(''); }}
       footerTitle={bootstrap.manifest.highestRole.replaceAll('_', ' ')}
       footerCaption={`Rank ${bootstrap.manifest.hierarchyRank} · ${bootstrap.manifest.scopeSummary}`}
       searchQuery={searchQuery}
@@ -402,10 +533,201 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
       portalSwitcher={portalSwitcher}
       userName={bootstrap.user.displayName}
       userRole={bootstrap.manifest.personaLabel}
+      sidebarExtra={
+        <div style={{ padding: '8px 12px' }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ width: '100%' }}
+            onClick={() => {
+              setNewLoginIdInput(bootstrap.user.loginId);
+              setAccountCurrentPass('');
+              setAccountNewPass('');
+              setAccountMsg('');
+              setAccountErr('');
+              setShowAccountModal(true);
+            }}
+          >
+            My Account (ID / Password)
+          </button>
+        </div>
+      }
       onSignOut={() => { void handleSignOut(); }}
       toast={toast}
     >
-      {activeNav === 'communication' ? (
+      {showAccountModal && (
+        <DialogModal
+          title="My Account Settings"
+          subtitle={`Current Login ID: ${bootstrap.user.loginId}`}
+          onClose={() => { if (!accountBusy) setShowAccountModal(false); }}
+        >
+          {accountErr && <InlineNotice tone="error">{accountErr}</InlineNotice>}
+          {accountMsg && <InlineNotice tone="info">{accountMsg}</InlineNotice>}
+          <form
+            className="login-form"
+            style={{ marginBottom: 16 }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              setAccountErr('');
+              setAccountMsg('');
+              setAccountBusy(true);
+              void (async () => {
+                try {
+                  const res = await api<{ loginId: string }>('/auth/update-login-id', {
+                    method: 'POST',
+                    body: JSON.stringify({ newLoginId: newLoginIdInput }),
+                  });
+                  setAccountMsg(`Login ID updated to ${res.loginId}.`);
+                  showToast(`Login ID updated to ${res.loginId}.`);
+                  await loadBootstrap();
+                } catch (cause) {
+                  setAccountErr(cause instanceof Error ? cause.message : 'Could not update Login ID.');
+                } finally {
+                  setAccountBusy(false);
+                }
+              })();
+            }}
+          >
+            <div className="field">
+              <label htmlFor="my-new-login-id">Change Login ID / Username</label>
+              <input
+                id="my-new-login-id"
+                className="input"
+                required
+                minLength={3}
+                maxLength={40}
+                value={newLoginIdInput}
+                onChange={(e) => setNewLoginIdInput(e.target.value)}
+                placeholder="e.g. FAC-RAJESH-CS"
+              />
+            </div>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={accountBusy}>
+              Save Login ID
+            </button>
+          </form>
+          <form
+            className="login-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setAccountErr('');
+              setAccountMsg('');
+              setAccountBusy(true);
+              void (async () => {
+                try {
+                  await api('/auth/change-password', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      currentPassword: accountCurrentPass,
+                      newPassword: accountNewPass,
+                    }),
+                  });
+                  setAccountCurrentPass('');
+                  setAccountNewPass('');
+                  setAccountMsg('Password updated successfully.');
+                  showToast('Password updated successfully.');
+                  await loadBootstrap();
+                } catch (cause) {
+                  setAccountErr(cause instanceof Error ? cause.message : 'Could not update password.');
+                } finally {
+                  setAccountBusy(false);
+                }
+              })();
+            }}
+          >
+            <div className="field">
+              <label htmlFor="my-curr-pass">Current Password</label>
+              <input
+                id="my-curr-pass"
+                className="input"
+                type="password"
+                required
+                value={accountCurrentPass}
+                onChange={(e) => setAccountCurrentPass(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="my-new-pass">New Password (min 6 chars)</label>
+              <input
+                id="my-new-pass"
+                className="input"
+                type="password"
+                required
+                minLength={6}
+                value={accountNewPass}
+                onChange={(e) => setAccountNewPass(e.target.value)}
+              />
+            </div>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={accountBusy}>
+              Update Password
+            </button>
+          </form>
+          <form
+            className="login-form"
+            style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--border-grid)' }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              setAccountErr('');
+              setAccountMsg('');
+              setAccountBusy(true);
+              void (async () => {
+                try {
+                  const res = await api<{ preferredNotificationChannel: 'email' | 'whatsapp' | 'sms' | 'in_app' }>(
+                    '/auth/update-notification-channel',
+                    {
+                      method: 'POST',
+                      body: JSON.stringify({ channel: notifChannel }),
+                    },
+                  );
+                  setNotifChannel(res.preferredNotificationChannel);
+                  setAccountMsg(`Alerts will now be sent only via ${res.preferredNotificationChannel.toUpperCase()}.`);
+                  showToast(`Notification channel set to ${res.preferredNotificationChannel.toUpperCase()}.`);
+                } catch (cause) {
+                  setAccountErr(cause instanceof Error ? cause.message : 'Could not save notification preference.');
+                } finally {
+                  setAccountBusy(false);
+                }
+              })();
+            }}
+          >
+            <div className="field">
+              <label htmlFor="my-notif-channel">Preferred Alert Channel (only 1 at a time)</label>
+              <select
+                id="my-notif-channel"
+                className="input"
+                value={notifChannel}
+                onChange={(e) => setNotifChannel(e.target.value as 'email' | 'whatsapp' | 'sms' | 'in_app')}
+              >
+                <option value="email">Email only</option>
+                <option value="whatsapp" disabled>WhatsApp (Currently unavailable)</option>
+                <option value="sms" disabled>SMS (Currently unavailable)</option>
+                <option value="in_app">In-App only (no external alert)</option>
+              </select>
+            </div>
+            <button type="submit" className="btn btn-sm" disabled={accountBusy}>
+              Save Alert Preference
+            </button>
+          </form>
+        </DialogModal>
+      )}
+      {activeCustomModule ? (
+        <Suspense fallback={<EmptyState message="Loading assigned module…" />}>
+          <DynamicCustomModuleView
+            api={api}
+            moduleDef={activeCustomModule}
+            onToast={showToast}
+          />
+        </Suspense>
+      ) : activeNav === 'hod_control' && ['HOD', 'DEAN', 'PRINCIPAL', 'IT_CELL_ADMIN'].includes(bootstrap.manifest.highestRole) ? (
+        <Suspense fallback={<EmptyState message="Loading Department Management…" />}>
+          <HodControlPanel
+            api={api}
+            csrf={csrf}
+            scopeSummary={bootstrap.manifest.scopeSummary}
+            onToast={showToast}
+            onModulesChanged={() => { void loadCustomModules(); }}
+          />
+        </Suspense>
+      ) : activeNav === 'communication' ? (
         <EmbeddedCommDesk mode="faculty" />
       ) : bootstrap.manifest.navigation.length === 0 ? (
         <InlineNotice tone="warning" title="No modules assigned">
@@ -423,9 +745,9 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
         <FacultyAssignmentsDesk api={api} manifest={bootstrap.manifest} onToast={showToast} />
       ) : activeNav === 'marks' ? (
         <FacultyMarksDesk api={api} manifest={bootstrap.manifest} onToast={showToast} />
-      ) : activeNav ? (
+      ) : activeNav && activeNav !== 'hod_control' && !activeNav.startsWith('custom:') ? (
         <FacultyScopedResourceView
-          resource={activeNav}
+          resource={activeNav as 'courses' | 'students' | 'timetable' | 'announcements' | 'gatepasses' | 'reports'}
           api={api}
           manifest={bootstrap.manifest}
           searchQuery={searchQuery}

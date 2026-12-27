@@ -168,6 +168,15 @@ export interface IncomingCommPing {
 
 export type CommGroupType = 'STUDENT_CHAT' | 'FACULTY_OFFICIAL';
 
+export interface CommGroupJoinRequest {
+  userId: string;
+  loginId: string;
+  displayName: string;
+  role: string;
+  note: string;
+  requestedAt: string;
+}
+
 export interface CommGroupSummary {
   id: string;
   groupCode: string;
@@ -184,6 +193,10 @@ export interface CommGroupSummary {
   messageCount: number;
   canPost: boolean;
   isGroupAdmin: boolean;
+  isMember?: boolean;
+  joinRequestStatus?: 'NONE' | 'PENDING';
+  pendingJoinRequestCount?: number;
+  joinRequests?: CommGroupJoinRequest[];
 }
 
 export interface CommGroupMessageItem {

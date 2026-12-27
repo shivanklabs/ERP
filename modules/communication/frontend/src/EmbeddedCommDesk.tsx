@@ -139,6 +139,28 @@ export function EmbeddedCommDesk({
   const [searchFilter, setSearchFilter] = useState('');
   const [directorySearch, setDirectorySearch] = useState('');
   const [wsState, setWsState] = useState<'connecting' | 'live' | 'offline'>('connecting');
+  const [notifyPerm, setNotifyPerm] = useState<string>(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : 'unsupported',
+  );
+
+  /**
+   * Purpose: Request browser/mobile notification permission for live conversation, group, ping, and notice alerts.
+   * Inputs: None.
+   * Outputs: Promise<void>.
+   * Side Effects: Triggers native browser Notification permission prompt.
+   */
+  async function handleEnableAlerts(): Promise<void> {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    try {
+      const perm = await window.Notification.requestPermission();
+      setNotifyPerm(perm);
+      if (perm === 'granted') {
+        setNotice('Mobile & browser alerts enabled for live messages and notices.');
+      }
+    } catch {
+      // Ignore permission errors in restricted browsers.
+    }
+  }
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
@@ -206,10 +228,15 @@ export function EmbeddedCommDesk({
   );
 
   const loadGroupDetail = useCallback(async (token: string, groupId: string) => {
+    setSelectedGroupId(groupId);
+    const target = groups.find((g) => g.id === groupId);
+    if (target && target.isMember === false) {
+      setGroupDetail(null);
+      return;
+    }
     const res = await apiFetch<CommGroupDetail>(`/comm/groups/${groupId}`, token);
     setGroupDetail(res);
-    setSelectedGroupId(groupId);
-  }, []);
+  }, [groups]);
 
   const loadBroadcasts = useCallback(async (token: string) => {
     const res = await apiFetch<CommBroadcastItem[]>('/comm/broadcasts', token);
@@ -291,6 +318,16 @@ export function EmbeddedCommDesk({
                 return { ...prev, messages: [...prev.messages, data.message as CommMessageItem] };
               });
             }
+            if (
+              typeof window !== 'undefined' &&
+              'Notification' in window &&
+              window.Notification.permission === 'granted' &&
+              data.message.senderId !== meta.actor.id
+            ) {
+              new window.Notification(`${data.message.senderName} (${data.message.senderRole})`, {
+                body: data.message.body.slice(0, 120),
+              });
+            }
             void loadThreads(csrf, activeTab, statusFilter, searchFilter).catch(() => undefined);
           } else if (data.event === 'group:message') {
             if (selectedGroupIdRef.current === data.groupId) {
@@ -300,15 +337,33 @@ export function EmbeddedCommDesk({
                 return { ...prev, messages: [...prev.messages, data.message as CommGroupMessageItem] };
               });
             }
+            if (
+              typeof window !== 'undefined' &&
+              'Notification' in window &&
+              window.Notification.permission === 'granted' &&
+              data.message.senderId !== meta.actor.id
+            ) {
+              new window.Notification(`Group message — ${data.message.senderName}`, {
+                body: data.message.body.slice(0, 120),
+              });
+            }
             void loadGroups(csrf).catch(() => undefined);
           } else if (data.event === 'group:created') {
             void loadGroups(csrf).catch(() => undefined);
           } else if (data.event === 'broadcast:pending' || data.event === 'broadcast:published') {
             setNotice(`Notice update: ${data.title}`);
+            if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
+              new window.Notification(`Official Notice — ${data.category}`, { body: data.title });
+            }
             void loadBroadcasts(csrf).catch(() => undefined);
           } else if (data.event === 'thread:created' || data.event === 'thread:status') {
             void loadThreads(csrf, activeTab, statusFilter, searchFilter).catch(() => undefined);
           } else if (data.event === 'communicator:ping' && !isStudentMode) {
+            if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
+              new window.Notification(`${data.urgency === 'URGENT' ? 'URGENT CALL' : 'Quick Ping'} — ${data.fromName}`, {
+                body: `${data.location}: ${data.reason}`,
+              });
+            }
             setIncomingPing({
               pingId: data.pingId,
               fromName: data.fromName,
@@ -509,8 +564,17 @@ export function EmbeddedCommDesk({
               : 'Faculty/Staff and Student channels are strictly separated on the server.'}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
           <StatusBadge status={liveLabel} tone={liveTone} />
+          {notifyPerm === 'granted' ? (
+            <StatusBadge status="Alerts On" tone="success" />
+          ) : notifyPerm === 'denied' ? (
+            <StatusBadge status="Alerts Blocked" tone="warning" />
+          ) : notifyPerm === 'default' ? (
+            <button type="button" className="btn btn-sm" onClick={() => void handleEnableAlerts()}>
+              Enable Mobile Alerts
+            </button>
+          ) : null}
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setComposeOpen(true)} disabled={!meta}>
             {isStudentMode ? 'Compose to Authority' : 'Compose Mail'}
           </button>

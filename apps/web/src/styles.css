@@ -1381,16 +1381,19 @@ textarea.input {
   position: fixed;
   inset: 0;
   background: rgba(23, 23, 23, 0.55);
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow-y: auto;
   z-index: 30;
-  padding: 18px;
+  padding: 24px 18px;
 }
 
 .modal {
   width: min(640px, 100%);
-  max-height: calc(100vh - 36px);
+  max-height: calc(100vh - 48px);
   overflow-y: auto;
+  margin: auto;
   background: var(--bg-surface);
   border: 1px solid var(--ink-primary);
   border-radius: var(--radius-sm);

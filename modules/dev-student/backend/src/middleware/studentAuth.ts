@@ -5,6 +5,7 @@ import { StudentProfile } from '../../../database/models/StudentProfile.js';
 export type HydratedStudentProfile = {
   _id: string;
   studentId: string;
+  loginId: string;
   rollNumber: string;
   fullName: string;
   departmentId: string;
@@ -104,6 +105,7 @@ export async function requireStudentAccess(req: Request, res: Response, next: Ne
     res.locals.studentProfile = {
       _id: String(profile._id),
       studentId: profile.studentId,
+      loginId: profile.studentId,
       rollNumber: profile.rollNumber,
       fullName: profile.fullName,
       departmentId: String(profile.departmentId),

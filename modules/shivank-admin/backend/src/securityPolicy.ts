@@ -163,3 +163,42 @@ export function shouldUseNameBasedLoginId(role: string): boolean {
   return NAME_BASED_LOGIN_ROLES.has(role);
 }
 
+const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  'example.com',
+  'example.org',
+  'example.net',
+  'test.com',
+  'mailinator.com',
+  'tempmail.com',
+  'guerrillamail.com',
+  'yopmail.com',
+  '10minutemail.com',
+  'throwawaymail.com',
+]);
+
+/**
+ * Purpose: Verify an email address uses a real deliverable domain (rejecting known fake/disposable test domains).
+ * Inputs: Raw email string.
+ * Outputs: Boolean true when email has a domain not in the disposable blocklist.
+ * Side Effects: None.
+ */
+export function isDeliverableEmailDomain(email: string): boolean {
+  const atIndex = email.lastIndexOf('@');
+  if (atIndex <= 0 || atIndex === email.length - 1) return false;
+  const domain = email.slice(atIndex + 1).trim().toLowerCase();
+  if (!domain.includes('.') || domain.endsWith('.test') || domain.endsWith('.invalid')) return false;
+  return !DISPOSABLE_EMAIL_DOMAINS.has(domain);
+}
+
+/**
+ * Purpose: Normalize a phone number to raw digits and check length (10-15 digits) for WhatsApp/SMS OTP delivery.
+ * Inputs: Raw phone string.
+ * Outputs: Normalized digit string if valid, otherwise null.
+ * Side Effects: None.
+ */
+export function normalizeValidPhone(phone: string): string | null {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 10 || digits.length > 15) return null;
+  return digits;
+}
+
