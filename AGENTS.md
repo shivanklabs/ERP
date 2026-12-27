@@ -1,5 +1,15 @@
 # ERP agent working rules
 
+## MANDATORY ENTRY GATE: Rulebook Read & PR Memory Update (Every Branch, Every Agent, Every Contributor)
+
+- **Hard Gate #1 — Read the rulebook first:** Before starting ANY work on ANY branch, every AI agent and every contributor (new or existing) MUST read `AGENTS.md` in full. Do not write or edit a single line of code without reading this rulebook first.
+- **Hard Gate #2 — Update `memory/` in EVERY PR:** Every pull request that adds/changes features, fixes bugs, modifies APIs/schemas/architecture, or changes project rules MUST update:
+  - a dated checkpoint in `memory/sessions/YYYY-MM-DD-*.md`
+  - the affected `memory/modules/<module>.md`
+  - `memory/shared/*.md` whenever API contracts, DB schemas, security rules, or architecture change
+  - `memory/PROJECT_MEMORY.md` when overall project status changes
+- **No exceptions — hard stop:** If either condition is not fulfilled, the work/PR is **BLOCKED** and must NOT be merged or considered complete.
+
 ## Project memory reading
 
 - At the start of a new session, or when prior context is missing, read `memory/PROJECT_MEMORY.md` once.

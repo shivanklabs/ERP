@@ -45,7 +45,6 @@ import {
 } from './securityPolicy.js';
 
 export const adminRouter = Router();
-adminRouter.use('/data', superAdminDataRouter);
 
 /**
  * Purpose: Generate a 6-character alphanumeric password for newly created or reset user accounts.
@@ -200,6 +199,7 @@ adminRouter.use((req, res, next) => {
 });
 adminRouter.use('/website', websiteAdminRouter);
 adminRouter.use(academicAdminRouter);
+adminRouter.use('/data', superAdminDataRouter);
 
 function inRole(actor: Actor, ...roles: string[]) { return actor.assignments.some((entry) => roles.includes(entry.role)); }
 function departmentScopes(actor: Actor) { return actor.assignments.filter((entry) => ['DEAN', 'HOD'].includes(entry.role) && entry.departmentId).map((entry) => entry.departmentId!); }

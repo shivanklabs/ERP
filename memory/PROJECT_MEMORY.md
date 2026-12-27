@@ -88,3 +88,10 @@ See `docs/ARCHITECTURE_PLAN.md`, `docs/UI_DESIGN_SYSTEM.md`, and `memory/shared/
 - Enforced strictly read-only parent access to verified linked children across academics, attendance, published results (`nishta-exam` contract), authorized fee status (`yash-finance` contract), library summary (`saurabh-library` contract), and notifications, supporting multiple guardians and multiple children.
 - Wired `modules/shivank-parent` into `shared/auth/backend/sessionAuth.ts`, `apps/api/src/server.ts`, `apps/api/tsconfig.json`, `apps/web/tsconfig.json`, `apps/web/src/main.tsx`, `apps/web/src/App.tsx`, `modules/shivank-admin/frontend/src/AdminPortal.tsx`, `package.json`, and `apps/api/package.json`.
 - `npm.cmd run build` passed for both `college-erp-web` (`tsc --noEmit && vite build`) and `college-erp-api` (`tsc -p tsconfig.json`) after installing approved workspace dependencies (`package-lock.json` updated for `saurabh-library` and `shivank-parent` workspaces). `npm.cmd run test:parent` (11 checks) and `npm.cmd run test:admin` (12 checks) passed on Node v26.13.0.
+
+### 2026-12-28 — Synced Checkpoint (PRs #66–#98)
+
+- Live production deploys on Render (`college-erp-oagb.onrender.com`, Singapore, Brotli edge) with Brevo HTTPS email API.
+- Shipped: Institutional Hierarchy Graph (`shared/auth/backend/hierarchyGraph.ts`), HOD/Dean full multi-dept authority, Teacher academic notes workbench with Admin/Govt data lock, HOD Dynamic Workspace Builder Phase 1 (`CustomModuleDefinition`/`CustomModuleRecord`, 5 templates), Super Admin Unified Data Control Center (6 tabs, portal switcher hidden inside `/admin`), `AUDIT_REPORT.md` + `FIX_TRACKER.md` (12 bugs fixed in PR #97), `admin.md`, and `superAdminDataRouter` auth/CSRF mount-order fix (PR #98).
+- Updated `AGENTS.md` with mandatory **Rulebook Read & PR Memory Gate** (every branch, every agent, every PR), **Ponytail Lean Code Standard**, and **ERP Backend Engineering Rules**.
+- See `memory/sessions/2026-12-28-admin-faculty-dean-superadmin.md` and `memory/modules/shivank-admin.md` for full details.
