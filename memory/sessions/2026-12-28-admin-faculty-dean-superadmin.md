@@ -37,3 +37,10 @@
 
 ## Remaining Audit Scope
 - Modules 3–9 in `AUDIT_REPORT.md` (`shivank-faculty`, `dev-student`, `nishta-exam`, `saurabh-library`, `communication`, `shivank-parent`, `yash-finance`) are queued for deep read-only audit.
+
+- **Live UX QA Batch 2 Fixes (`dev-student`, `nishta-exam`, `shivank-parent`):**
+  - `modules/dev-student/backend/src/routes.ts`: Merged class-level `CourseOffering` (`departmentId` + `classId` + `semester`) with `StudentEnrollment` across `/dashboard`, `/profile`, and `/courses` so Student & Parent portals show `Enrolled Courses` matching `Weekly Timetable`.
+  - `modules/nishta-exam/frontend/src/components/ExamOperationsViews.tsx`: Stopped pre-selecting all college-wide students in `Register Eligible Students` (`[]` default + `Select All`/`Clear` buttons).
+  - `modules/shivank-parent/frontend/src/components/GuardianLinkManager.tsx`: Removed real-student auto-preselection (`-- Select a student --` default).
+  - `modules/shivank-parent/frontend/src/components/ParentViews.tsx`: Removed internal module names (`nishta-exam contract`, `yash-finance`).
+  - `modules/dev-student/frontend/src/` (`StudentPortal.tsx`, `AcademicViews.tsx`, `ContractViews.tsx`): Updated institution header to `DPG Degree College` and fixed misleading `Student ID / Login ID` copy.

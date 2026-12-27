@@ -1084,7 +1084,7 @@ export function StudentRecordsView({
     try {
       const list = await examRequest<CandidateStudentItem[]>('/exam/students/candidates', csrf);
       setCandidates(list);
-      setSelectedStudentIds(list.map((s) => s.studentId));
+      setSelectedStudentIds([]);
       setShowRegisterModal(true);
     } catch (err) {
       onAuthError(err);
@@ -1227,7 +1227,17 @@ export function StudentRecordsView({
             </div>
             <form onSubmit={submitRegistration}>
               <div className="field">
-                <label>Select Active Students ({selectedStudentIds.length} selected)</label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <label style={{ margin: 0 }}>Select Active Students ({selectedStudentIds.length} selected)</label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button type="button" className="btn" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => setSelectedStudentIds(candidates.map((s) => s.studentId))}>
+                      Select All
+                    </button>
+                    <button type="button" className="btn" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => setSelectedStudentIds([])}>
+                      Clear
+                    </button>
+                  </div>
+                </div>
                 <div className="exam-subject-checks" style={{ maxHeight: 260 }}>
                   {candidates.map((stu) => {
                     const checked = selectedStudentIds.includes(stu.studentId);

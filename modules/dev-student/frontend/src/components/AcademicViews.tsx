@@ -287,7 +287,7 @@ export function ProfileView({
           </div>
 
           <div className="kv-grid">
-            <div className="kv-item"><div className="kv-label">Student ID / Login ID</div><div className="kv-value">{profile.loginId || profile.studentId}</div></div>
+            <div className="kv-item"><div className="kv-label">Student ID</div><div className="kv-value">{profile.loginId || profile.studentId}</div></div>
             <div className="kv-item"><div className="kv-label">Roll Number</div><div className="kv-value">{profile.rollNumber}</div></div>
             <div className="kv-item"><div className="kv-label">Program</div><div className="kv-value">{profile.program}</div></div>
             <div className="kv-item"><div className="kv-label">Department</div><div className="kv-value">{profile.departmentName} ({profile.departmentCode})</div></div>
