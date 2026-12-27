@@ -11,6 +11,26 @@ import {
 import type { ApiRequestFn } from './FacultyViews';
 import FacultyRequestsView from '../../../shivank-admin/frontend/src/FacultyRequestsView';
 
+/**
+ * Purpose: Download an authenticated CSV endpoint cleanly in-place via Blob URL instead of opening a blank target="_blank" tab.
+ * Inputs: API URL string and fallback filename string.
+ * Outputs: Promise<void>.
+ * Side Effects: Fetches CSV with credentials, creates temporary object URL, triggers browser download, and revokes URL.
+ */
+async function downloadCsv(url: string, filename: string): Promise<void> {
+  const res = await fetch(url, { credentials: 'include' });
+  if (!res.ok) throw new Error(`Export failed (HTTP ${res.status}).`);
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
 const WorkspaceBuilderPanel = lazy(() => import('./WorkspaceBuilderPanel'));
 
 type Tab = 'departments' | 'courses' | 'timetable' | 'roster' | 'defaulters' | 'requests' | 'builder';
@@ -527,14 +547,16 @@ export default function HodControlPanel({
           title="Department Student Roster Editor"
           caption="Click Edit to update class, semester, or roll number"
           action={
-            <a
+            <button
+              type="button"
               className="btn btn-sm"
-              href={`/api/faculty/hod/export/roster.csv${selectedDeptId ? `?departmentId=${encodeURIComponent(selectedDeptId)}` : ''}`}
-              target="_blank"
-              rel="noreferrer"
+              onClick={() => {
+                const url = `/api/faculty/hod/export/roster.csv${selectedDeptId ? `?departmentId=${encodeURIComponent(selectedDeptId)}` : ''}`;
+                void downloadCsv(url, 'department-roster.csv').catch((err) => setError(err instanceof Error ? err.message : 'Export failed.'));
+              }}
             >
               Export Roster CSV
-            </a>
+            </button>
           }
         >
           <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
@@ -588,14 +610,16 @@ export default function HodControlPanel({
                 onChange={(e) => setThreshold(e.target.value)}
               />
               <button type="button" className="btn btn-sm" onClick={() => void loadTab('defaulters')}>Refresh</button>
-              <a
+              <button
+                type="button"
                 className="btn btn-sm"
-                href={`/api/faculty/hod/export/defaulters.csv?threshold=${encodeURIComponent(threshold)}${selectedDeptId ? `&departmentId=${encodeURIComponent(selectedDeptId)}` : ''}`}
-                target="_blank"
-                rel="noreferrer"
+                onClick={() => {
+                  const url = `/api/faculty/hod/export/defaulters.csv?threshold=${encodeURIComponent(threshold)}${selectedDeptId ? `&departmentId=${encodeURIComponent(selectedDeptId)}` : ''}`;
+                  void downloadCsv(url, `defaulters-below-${threshold}.csv`).catch((err) => setError(err instanceof Error ? err.message : 'Export failed.'));
+                }}
               >
                 Export CSV
-              </a>
+              </button>
               <button type="button" className="btn btn-sm btn-primary" disabled={busy || defaulters.length === 0} onClick={() => void handleWarnDefaulters()}>
                 Email All ({defaulters.length})
               </button>

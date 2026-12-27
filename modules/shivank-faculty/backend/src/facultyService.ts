@@ -14,6 +14,7 @@ import { StudentAssignment } from '../../../dev-student/database/models/StudentA
 import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
 import { TimetableSlot } from '../../../dev-student/database/models/TimetableSlot.js';
 import { CourseTeachingBinding } from '../../database/models/CourseTeachingBinding.js';
+import { FacultyAppointment } from '../../database/models/FacultyAppointment.js';
 import { FacultyStudentMarks } from '../../database/models/FacultyStudentMarks.js';
 import { FacultyTask } from '../../database/models/FacultyTask.js';
 import {
@@ -212,20 +213,39 @@ export async function resolveStrictStudentScopeFilter(
       : { _id: null };
   }
 
-  // Class Mentors and regular Faculty see ONLY students in explicitly assigned classId(s) / active teaching bindings.
+  // Class Mentors and regular Faculty see ONLY students in explicitly assigned classId(s), active teaching bindings,
+  // active HOD appointments, or CourseOfferings assigned by faculty display name.
   const assignedClasses = new Set<string>(
     manifest.classIds.map((c) => c.trim().toUpperCase()).filter(Boolean),
   );
   if (mongoose.isValidObjectId(actor.id)) {
-    const bindings = await CourseTeachingBinding.find({
-      currentFacultyUserId: new mongoose.Types.ObjectId(actor.id),
-      status: 'active',
-      deletedAt: null,
-    })
-      .select('classId')
-      .lean();
-    for (const b of bindings) {
-      if (b.classId) assignedClasses.add(b.classId.trim().toUpperCase());
+    const actorOid = new mongoose.Types.ObjectId(actor.id);
+    const [bindings, appointments, nameCourses] = await Promise.all([
+      CourseTeachingBinding.find({
+        currentFacultyUserId: actorOid,
+        status: 'active',
+        deletedAt: null,
+      })
+        .select('classId')
+        .lean(),
+      FacultyAppointment.find({
+        facultyUserId: actorOid,
+        status: 'active',
+        deletedAt: null,
+      })
+        .select('classId')
+        .lean(),
+      actor.displayName
+        ? CourseOffering.find({
+            facultyName: { $regex: `^${escapeRegex(actor.displayName.trim())}$`, $options: 'i' },
+            deletedAt: null,
+          })
+            .select('classId')
+            .lean()
+        : Promise.resolve([]),
+    ]);
+    for (const row of [...bindings, ...appointments, ...nameCourses]) {
+      if (row.classId) assignedClasses.add(row.classId.trim().toUpperCase());
     }
   }
   const classList = [...assignedClasses];

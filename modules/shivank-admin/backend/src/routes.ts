@@ -884,6 +884,14 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
       }],
     });
 
+    if (input.role === 'HOD' && department) {
+      await Department.updateOne(
+        { _id: department._id, deletedAt: null },
+        { $set: { hodUserId: account._id } },
+      );
+      invalidateHierarchyGraph();
+    }
+
     let createdProfileId: mongoose.Types.ObjectId | null = null;
     if (input.role === 'STUDENT' && department && normalizedStudentId && normalizedClassId && effectiveRoll) {
       const academicWindow = buildDefaultAcademicWindow();

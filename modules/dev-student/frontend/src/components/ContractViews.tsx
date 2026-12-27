@@ -248,12 +248,12 @@ export function ResultsView({
               Official Provisional Statement of Marks · {data.studentMeta.fullName} · Roll No: <strong>{data.studentMeta.rollNumber}</strong> · {data.studentMeta.program}
             </div>
           </div>
-          <span className="course-code-badge">Student ID / Login ID: {data.studentMeta.loginId || data.studentMeta.studentId}</span>
+          <span className="course-code-badge">Login ID: {data.studentMeta.loginId || data.studentMeta.studentId}</span>
         </section>
       )}
 
       {(showCompleteResult || showInternalMarks) && !data?.available && (
-        <div className="notice-banner warn">No examination records have been published for your Student ID / Login ID yet.</div>
+        <div className="notice-banner warn">No examination records have been published for your account yet.</div>
       )}
 
       {data?.available && showCompleteResult && (
@@ -563,7 +563,7 @@ export function FeesView({
   <div class="sheet">
     <div class="header">
       <div>
-        <h1>CampusOS Institute of Technology</h1>
+        <h1>DPG Degree College</h1>
         <div class="sub">Accounts &amp; Finance Cell — Official Fee Payment Receipt</div>
       </div>
       <span class="badge">PAID RECEIPT</span>

@@ -171,6 +171,7 @@ studentRouter.get('/dashboard', async (_req, res, next) => {
 
     const [
       enrollments,
+      classCourses,
       attendanceRecords,
       assignments,
       submissions,
@@ -181,6 +182,7 @@ studentRouter.get('/dashboard', async (_req, res, next) => {
       complaintCount,
     ] = await Promise.all([
       StudentEnrollment.find({ studentId: profile.studentId, semester: profile.semester, status: 'enrolled', deletedAt: null }).lean(),
+      CourseOffering.find({ departmentId: profile.departmentId, classId: profile.classId, semester: profile.semester, deletedAt: null }).select('_id').lean(),
       AttendanceRecord.find({ studentId: profile.studentId, semester: profile.semester, deletedAt: null }).sort({ courseCode: 1 }).lean(),
       StudentAssignment.find({ classId: profile.classId, semester: profile.semester, deletedAt: null }).sort({ dueDate: 1 }).lean(),
       AssignmentSubmission.find({ studentId: profile.studentId, deletedAt: null }).lean(),
@@ -230,7 +232,10 @@ studentRouter.get('/dashboard', async (_req, res, next) => {
           mentorName: profile.mentorName,
         },
         metrics: {
-          enrolledCourses: enrollments.length,
+          enrolledCourses: new Set([
+            ...enrollments.map((item) => String(item.courseOfferingId)),
+            ...classCourses.map((item) => String(item._id)),
+          ]).size,
           overallAttendancePercent,
           attendedClasses,
           totalClasses,
@@ -292,8 +297,18 @@ studentRouter.get('/profile', async (_req, res, next) => {
       ProfileChangeRequest.find({ studentId: profile.studentId, deletedAt: null }).sort({ createdAt: -1 }).limit(10).lean(),
     ]);
 
-    const courseIds = enrollments.map((e) => e.courseOfferingId);
-    const courses = await CourseOffering.find({ _id: { $in: courseIds }, deletedAt: null }).sort({ courseCode: 1 }).lean();
+    const courseIdSet = new Set<string>(enrollments.map((e) => String(e.courseOfferingId)));
+    const classCourseFilter = {
+      departmentId: profile.departmentId,
+      classId: profile.classId,
+      semester: profile.semester,
+      deletedAt: null,
+    };
+    const courseQuery =
+      courseIdSet.size > 0
+        ? { deletedAt: null, $or: [{ _id: { $in: [...courseIdSet] } }, classCourseFilter] }
+        : classCourseFilter;
+    const courses = await CourseOffering.find(courseQuery).sort({ courseCode: 1 }).lean();
 
     res.json({
       data: {
@@ -680,12 +695,21 @@ studentRouter.get('/courses', async (_req, res, next) => {
     }).lean();
 
     const courseIds = enrollments.map((item) => item.courseOfferingId);
+    const classCourseFilter = {
+      departmentId: profile.departmentId,
+      classId: profile.classId,
+      semester: profile.semester,
+      deletedAt: null,
+    };
+    const courseQuery =
+      courseIds.length > 0
+        ? { deletedAt: null, $or: [{ _id: { $in: courseIds } }, classCourseFilter] }
+        : classCourseFilter;
     const [offerings, assignments, submissions] = await Promise.all([
-      CourseOffering.find({ _id: { $in: courseIds }, deletedAt: null }).sort({ courseCode: 1 }).lean(),
+      CourseOffering.find(courseQuery).sort({ courseCode: 1 }).lean(),
       StudentAssignment.find({
         classId: profile.classId,
         semester: profile.semester,
-        courseOfferingId: { $in: courseIds },
         deletedAt: null,
       })
         .sort({ dueDate: 1 })

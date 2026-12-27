@@ -233,10 +233,10 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
     return (
       <SwissAuthCard portalLabel="Student Portal" mark="S">
         <h1>Student Sign In</h1>
-        <p>Sign in with your Student ID (same as your Login ID) to view attendance, courses, library, placements, and results.</p>
+        <p>Sign in with your assigned Login ID to view attendance, courses, library, placements, and results.</p>
         {authNotice && <div className="login-error" role="alert" style={{ marginBottom: 14 }}>{authNotice}</div>}
         <form className="login-form" onSubmit={handleLogin}>
-          <FormField label="Student ID / Login ID">
+          <FormField label="Login ID">
             <input
               className="input"
               id="st-loginId"

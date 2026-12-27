@@ -73,8 +73,7 @@ export function GuardianLinkManager({ csrf, query }: { csrf: string; query: stri
       setLinks(linksRes.items);
       setCandidates(candRes);
       setInquiries(inqRes.items);
-      if (!studentId && candRes.students[0]) setStudentId(candRes.students[0].studentId);
-      if (!existingStudentId && candRes.students[0]) setExistingStudentId(candRes.students[0].studentId);
+      // Do not pre-select the first student alphabetically to avoid linking the wrong ward accidentally.
       if (!existingParentId && candRes.parents[0]) setExistingParentId(candRes.parents[0].parentProfileId);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load guardian links.');
@@ -476,6 +475,7 @@ export function GuardianLinkManager({ csrf, query }: { csrf: string; query: stri
                 <div className="field">
                   <label>Target Student</label>
                   <select className="input" value={studentId} onChange={(e) => setStudentId(e.target.value)} required>
+                    <option value="">-- Select a student --</option>
                     {candidates.students.map((s) => (
                       <option key={s.studentId} value={s.studentId}>
                         {s.fullName} ({s.studentId} · {s.classId})
@@ -545,6 +545,7 @@ export function GuardianLinkManager({ csrf, query }: { csrf: string; query: stri
               <div className="field">
                 <label>Student</label>
                 <select className="input" value={existingStudentId} onChange={(e) => setExistingStudentId(e.target.value)} required>
+                  <option value="">-- Select a student --</option>
                   {candidates.students.map((s) => (
                     <option key={s.studentId} value={s.studentId}>
                       {s.fullName} ({s.studentId} · {s.classId})

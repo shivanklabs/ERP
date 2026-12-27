@@ -27,6 +27,20 @@
 - **Admin Control Plane Phase 2–3 (All 7 Modules + Runtime Policy Enforcement):** Added `AdminOverrideRequest.ts`, `controlPlaneRegistry.ts` (`getModulePolicyValue` + cache invalidation), `controlPlaneRoutes.ts`, `adminContract.ts` in all 7 modules (`saurabh-library`, `nishta-exam`, `yash-finance`, `dev-student`, `shivank-parent`, `communication`, `shivank-faculty`), registered all 7 in `apps/api/src/server.ts`, wired runtime policy enforcement in Library, Exam, Finance, Student, and Parent, added `Module Policies` & `Emergency Requests` sub-tabs in `SuperAdminDataCenter.tsx`, and added `controlPlane.test.mjs`.
 - **Real-User UX Fixes (5/5):** Replaced all `window.prompt()` calls in `SuperAdminDataCenter.tsx` with `DialogModal`, added `View Diff` modal (`before`/`after` snapshots), wired `Finance overview` sidebar tab to live invoices (`initialTab="finance"`), and added `Request Admin Override` modal inside `HodControlPanel.tsx`.
 - **Real-College Readiness Pack (`shivank-faculty`):** Added timetable clash detection (`409 Conflict` on overlapping room/class/faculty), course edit/archive (`PATCH/DELETE /courses/:courseId`), formula-safe CSV exports (`/export/roster.csv`, `/export/defaulters.csv`), bulk roster update (`POST /students/bulk-update`), wired `Archive` / `Export CSV` buttons in `HodControlPanel.tsx`, and added `hodReadiness.test.mjs`.
+- **Live E2E Real-User UX QA + P0/P1 Fixes:** Ran full live QA on Render (`Admin -> Dean -> HOD -> Teacher`) using synthetic `QADEPT` records (`live_ux_qa_report.md`). Fixed:
+  - `facultyService.ts`: `resolveStrictStudentScopeFilter()` now includes `FacultyAppointment` + `CourseOffering` (`facultyName`) classes so Teacher/HOD `Students` & `Quick Student Search` match `Attendance`/`Marks`.
+  - `apps/web/src/App.tsx`: Removed `DEAN` from `ADMIN_ROLES`, routed `DEAN`/`HOD`/`FACULTY` to `/faculty`, and synced browser URL via `history.replaceState`.
+  - `HodControlPanel.tsx` & `DynamicCustomModuleView.tsx`: Replaced `<a target="_blank">` CSV export links with in-place `fetch` + `Blob` downloads.
+  - `FacultyPortal.tsx`: Deferred `/api/faculty/bootstrap` until after `mustChangePassword` check (eliminates background `403`).
+  - `shivank-admin/backend/src/routes.ts`: Auto-linked `Department.hodUserId` + `invalidateHierarchyGraph()` when creating a `HOD` user with a department.
+  - `AdminPortal.tsx`: Replaced `window.prompt()` in `assignHod` with in-app dropdown `DialogModal`, defaulted `Switch Department` select to empty placeholder, changed dept code `pattern="[-A-Z0-9]+"`, and required department selection for `DEAN`/`HOD` account creation.
 
 ## Remaining Audit Scope
 - Modules 3–9 in `AUDIT_REPORT.md` (`shivank-faculty`, `dev-student`, `nishta-exam`, `saurabh-library`, `communication`, `shivank-parent`, `yash-finance`) are queued for deep read-only audit.
+
+- **Live UX QA Batch 2 Fixes (`dev-student`, `nishta-exam`, `shivank-parent`):**
+  - `modules/dev-student/backend/src/routes.ts`: Merged class-level `CourseOffering` (`departmentId` + `classId` + `semester`) with `StudentEnrollment` across `/dashboard`, `/profile`, and `/courses` so Student & Parent portals show `Enrolled Courses` matching `Weekly Timetable`.
+  - `modules/nishta-exam/frontend/src/components/ExamOperationsViews.tsx`: Stopped pre-selecting all college-wide students in `Register Eligible Students` (`[]` default + `Select All`/`Clear` buttons).
+  - `modules/shivank-parent/frontend/src/components/GuardianLinkManager.tsx`: Removed real-student auto-preselection (`-- Select a student --` default).
+  - `modules/shivank-parent/frontend/src/components/ParentViews.tsx`: Removed internal module names (`nishta-exam contract`, `yash-finance`).
+  - `modules/dev-student/frontend/src/` (`StudentPortal.tsx`, `AcademicViews.tsx`, `ContractViews.tsx`): Updated institution header to `DPG Degree College` and fixed misleading `Student ID / Login ID` copy.

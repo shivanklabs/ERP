@@ -22,7 +22,7 @@ const ExamPortal = lazy(portalLoaders.exam);
 const CommunicationPortal = lazy(portalLoaders.comm);
 
 type PortalMode = 'admin' | 'faculty' | 'student' | 'library' | 'parent' | 'exam' | 'finance' | 'comm';
-const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'CLASS_MENTOR']);
+const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'CLASS_MENTOR']);
 
 /**
  * Purpose: Resolve explicit portal selection from browser pathname or URL hash.
@@ -86,11 +86,15 @@ export default function App() {
           const userRoles = (payload?.data?.assignments ?? []).map((entry) => entry.role);
           setRoles(userRoles);
           if (!readExplicitPortal() && userRoles.length > 0 && !userRoles.some((role) => ADMIN_ROLES.has(role))) {
-            if (userRoles.includes('EXAM_ADMIN')) setPortal('exam');
-            else if (userRoles.includes('STUDENT')) setPortal('student');
-            else if (userRoles.includes('PARENT')) setPortal('parent');
-            else if (userRoles.includes('HOD') || userRoles.includes('FACULTY')) setPortal('faculty');
-            else setPortal('library');
+            let nextPortal: PortalMode = 'library';
+            if (userRoles.includes('EXAM_ADMIN')) nextPortal = 'exam';
+            else if (userRoles.includes('STUDENT')) nextPortal = 'student';
+            else if (userRoles.includes('PARENT')) nextPortal = 'parent';
+            else if (userRoles.includes('DEAN') || userRoles.includes('HOD') || userRoles.includes('FACULTY')) nextPortal = 'faculty';
+            setPortal(nextPortal);
+            if (window.location.pathname.startsWith('/erp')) {
+              window.history.replaceState(null, '', `/${nextPortal}`);
+            }
           }
         })
         .catch(() => undefined);

@@ -282,7 +282,7 @@ export function ChildOverviewView({
           <div className="panel-heading">
             <div>
               <div className="panel-title">Upcoming Examinations</div>
-              <div className="panel-caption">Published via nishta-exam contract</div>
+              <div className="panel-caption">Published by Examination Cell</div>
             </div>
             <button type="button" className="btn" onClick={() => onNavigate('Published Results')}>
               Results & Schedule ↗
@@ -853,7 +853,7 @@ export function ChildFeesView({ child, refresh }: { child: VerifiedChildSummary;
     <>
       <ParentHeading
         title={`${child.fullName} — Authorized Fee Status`}
-        subtitle="Read-only fee ledger, invoices, and receipts synced from yash-finance"
+        subtitle="Read-only fee ledger, invoices, and receipts synced from Finance Cell"
       />
       {error && <div className="notice-banner warn">{error}</div>}
       {!data && !error && <section className="panel"><div className="empty-state">Loading fee status…</div></section>}
