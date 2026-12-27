@@ -26,6 +26,7 @@ export type ProfileChangeRequestItem = {
 export type StudentProfileData = {
   _id: string;
   studentId: string;
+  loginId?: string;
   rollNumber: string;
   fullName: string;
   departmentId: string;
@@ -122,6 +123,7 @@ export type AttendanceResponse = {
   activeMonth: string;
   availableMonths: Array<{ month: string; label: string }>;
   semester: number;
+  semestersAvailable?: number[];
   academicYear: string;
   overallPercentage: number | null;
   totalClasses: number;
@@ -203,6 +205,7 @@ export type ResultsResponse = {
   collegeLabel: string;
   studentMeta: {
     studentId: string;
+    loginId?: string;
     rollNumber: string;
     fullName: string;
     program: string;
@@ -210,6 +213,8 @@ export type ResultsResponse = {
     currentSemester: number;
   };
   semestersAvailable: number[];
+  resultSemesters?: number[];
+  internalSemesters?: number[];
   selectedSemester: string;
   upcomingExams: Array<{
     examCode: string;

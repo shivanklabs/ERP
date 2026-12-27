@@ -131,11 +131,13 @@ export const defaultWebsiteContent = {
     ] as WebsiteBadge[],
     portalShortcuts: [
       { label: 'Student ERP', href: '/student' },
-      // Temporarily hidden from frontend:
-      // { label: 'Parent ERP', href: '/parent' },
+      { label: 'Faculty', href: '/faculty' },
+      { label: 'Parent ERP', href: '/parent' },
       { label: 'Library', href: '/library' },
       { label: 'Exam Cell', href: '/exam' },
       { label: 'Finance', href: '/finance' },
+      { label: 'Comm Desk', href: '/comm' },
+      { label: 'Admin', href: '/admin' },
     ],
   },
   hero: {
@@ -537,14 +539,20 @@ export const defaultWebsiteContent = {
         href: '/student',
         description: 'View attendance, class timetable, course offerings, exam schedules, library clearance, and fee status.',
       },
-      // Temporarily hidden from frontend:
-      // {
-      //   id: 'parent',
-      //   title: 'Parent Portal',
-      //   roleLabel: 'GUARDIANS',
-      //   href: '/parent',
-      //   description: 'Verified read-only access to ward attendance, published results, library summary, and official notices.',
-      // },
+      {
+        id: 'faculty',
+        title: 'Faculty Portal',
+        roleLabel: 'FACULTY • HOD • DEAN',
+        href: '/faculty',
+        description: 'Manage assigned courses, attendance windows, marks entry, and departmental academic workflows.',
+      },
+      {
+        id: 'parent',
+        title: 'Parent Portal',
+        roleLabel: 'GUARDIANS',
+        href: '/parent',
+        description: 'Verified read-only access to ward attendance, published results, library summary, and official notices.',
+      },
       {
         id: 'library',
         title: 'Library Portal',
@@ -565,6 +573,13 @@ export const defaultWebsiteContent = {
         roleLabel: 'ACCOUNTS • FEE DESK',
         href: '/finance',
         description: 'Review student fee ledgers, receipts, scholarship grants, and library fine settlements.',
+      },
+      {
+        id: 'comm',
+        title: 'Communication Desk',
+        roleLabel: 'ALL COLLEGE ROLES',
+        href: '/comm',
+        description: 'Department-isolated official messaging, class groups, broadcasts, and formal requests.',
       },
       {
         id: 'admin',

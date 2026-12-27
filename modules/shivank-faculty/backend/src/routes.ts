@@ -37,7 +37,12 @@ import {
   saveCourseMarksConfig,
   saveStudentMarksEntries,
 } from './facultyAcademicService.js';
-import { requireFacultyContext, FacultyServiceError } from './facultyService.js';
+import { getFacultyStudentCard, requireFacultyContext, FacultyServiceError } from './facultyService.js';
+import { createAppointment, listAppointments, revokeAppointment } from './facultyAppointmentService.js';
+import { hodManagementRouter } from './hodManagementRoutes.js';
+import { dynamicWorkspaceRouter } from './dynamicWorkspaceRoutes.js';
+import { teacherStudentDataRouter } from './teacherStudentDataRoutes.js';
+import { APPOINTMENT_TYPES } from '../../database/models/FacultyAppointment.js';
 import { actorFrom } from '../../../../shared/auth/backend/sessionAuth.js';
 import { z } from 'zod';
 import { facultyRequestHasValidCsrf } from './facultyPolicy.js';
@@ -53,6 +58,9 @@ facultyRouter.use((req, res, next) => {
   next();
 });
 facultyRouter.use(requireAnyRole(...FACULTY_PORTAL_ROLES));
+facultyRouter.use('/hod', hodManagementRouter);
+facultyRouter.use('/workspace', dynamicWorkspaceRouter);
+facultyRouter.use('/teacher-data', teacherStudentDataRouter);
 
 facultyRouter.get('/bootstrap', bootstrapHandler);
 facultyRouter.get('/dashboard', dashboardHandler);
@@ -111,6 +119,18 @@ facultyRouter.get('/attendance/monitor', async (req, res, next) => {
 facultyRouter.get('/courses', coursesHandler);
 facultyRouter.get('/timetable', timetableHandler);
 facultyRouter.get('/students', studentsHandler);
+facultyRouter.get('/students/:studentId/card', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    const studentId = z.string().trim().min(1).max(80).parse(req.params.studentId);
+    const data = await getFacultyStudentCard(actor, manifest, studentId);
+    res.json({ data });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
 facultyRouter.get('/attendance', attendanceHandler);
 facultyRouter.post('/attendance/mark', markAttendanceHandler);
 facultyRouter.get('/assignments', listAssignmentsHandler);
@@ -271,6 +291,64 @@ facultyRouter.put('/marks/entries', async (req, res, next) => {
       }).strict()).min(1).max(250),
     }).strict().parse(req.body ?? {});
     const data = await saveStudentMarksEntries(actor, manifest, input);
+    res.json({ data });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+// Unified HOD Faculty Appointments & Custom Duties (Subject Teacher, Class Coordinator, Functional Coordinator, Custom Module)
+facultyRouter.get('/appointments', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    const query = z.object({
+      facultyUserId: z.string().regex(/^[a-f\d]{24}$/i).optional(),
+      classId: z.string().trim().max(80).optional(),
+      status: z.enum(['active', 'revoked', 'all']).optional(),
+    }).parse(req.query);
+    const items = await listAppointments(actor, manifest, query);
+    res.json({ data: { items } });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+facultyRouter.post('/appointments', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    const input = z.object({
+      facultyUserId: z.string().regex(/^[a-f\d]{24}$/i, 'Invalid faculty user ID.'),
+      appointmentType: z.enum(APPOINTMENT_TYPES),
+      title: z.string().trim().min(2, 'Enter a position/duty title.').max(120),
+      customModuleKey: z.string().trim().max(48).optional().default(''),
+      classId: z.string().trim().max(80).optional().default(''),
+      section: z.string().trim().max(16).optional().default(''),
+      semester: z.coerce.number().int().min(1).max(12).optional().nullable(),
+      courseOfferingId: z.string().regex(/^[a-f\d]{24}$/i).optional().nullable(),
+      courseCode: z.string().trim().max(40).optional().default(''),
+      subjectLabel: z.string().trim().max(120).optional().default(''),
+      academicYear: z.string().trim().max(32).optional().default('2026-27'),
+      notes: z.string().trim().max(400).optional().default(''),
+      notifyByEmail: z.boolean().optional().default(true),
+    }).strict().parse(req.body ?? {});
+    const data = await createAppointment(actor, manifest, input);
+    res.status(201).json({ data });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+facultyRouter.patch('/appointments/:id/revoke', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    const id = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid appointment ID.').parse(req.params.id);
+    const data = await revokeAppointment(actor, manifest, id);
     res.json({ data });
   } catch (error) {
     if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
