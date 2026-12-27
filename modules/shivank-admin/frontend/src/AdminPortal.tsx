@@ -975,7 +975,7 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
         department: item,
         members: data.members,
         candidates: data.candidates,
-        selectedLoginId: data.candidates[0]?.loginId ?? '',
+        selectedLoginId: '',
         busy: false,
         error: '',
       });
@@ -1067,18 +1067,66 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
     }
   }
 
+  const [hodAssignModal, setHodAssignModal] = useState<{
+    department: Department;
+    candidates: Array<{ _id: string; loginId: string; displayName: string; email: string }>;
+    selectedLoginId: string;
+    busy: boolean;
+    error: string;
+  } | null>(null);
+
+  /**
+   * Purpose: Open an in-app HOD selection modal (replacing window.prompt) with active Faculty/HOD candidates.
+   * Inputs: Target Department record.
+   * Outputs: Promise<void>.
+   * Side Effects: Fetches department members and eligible candidates from GET /admin/departments/:id/faculty.
+   */
   async function assignHod(item: Department) {
-    const loginId = window.prompt(`Enter the Login ID of an active Faculty or HOD to assign to ${item.name}.`);
-    if (!loginId?.trim()) return;
+    setError('');
     try {
-      await request(`/admin/departments/${item._id}/hod`, csrf, {
-        method: 'PATCH',
-        body: JSON.stringify({ loginId: loginId.trim() }),
+      const data = await request<{
+        members: Array<{ _id: string; loginId: string; displayName: string; email: string; status: string }>;
+        candidates: Array<{ _id: string; loginId: string; displayName: string; email: string }>;
+      }>(`/admin/departments/${item._id}/faculty`, csrf);
+      const seen = new Set<string>();
+      const allEligible = [...data.members, ...data.candidates].filter((u) => {
+        if (seen.has(u.loginId)) return false;
+        seen.add(u.loginId);
+        return true;
       });
+      setHodAssignModal({
+        department: item,
+        candidates: allEligible,
+        selectedLoginId: '',
+        busy: false,
+        error: '',
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to load eligible HOD candidates.');
+    }
+  }
+
+  /**
+   * Purpose: Submit the selected Faculty/HOD candidate as the department's HOD.
+   * Inputs: None (reads hodAssignModal state).
+   * Outputs: Promise<void>.
+   * Side Effects: Calls PATCH /admin/departments/:id/hod and reloads departments.
+   */
+  async function submitAssignHod() {
+    if (!hodAssignModal || !hodAssignModal.selectedLoginId) return;
+    setHodAssignModal((prev) => (prev ? { ...prev, busy: true, error: '' } : prev));
+    try {
+      await request(`/admin/departments/${hodAssignModal.department._id}/hod`, csrf, {
+        method: 'PATCH',
+        body: JSON.stringify({ loginId: hodAssignModal.selectedLoginId }),
+      });
+      setHodAssignModal(null);
       await load();
       onChanged('Department HOD assigned.');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not assign HOD.');
+      setHodAssignModal((prev) =>
+        prev ? { ...prev, busy: false, error: cause instanceof Error ? cause.message : 'Could not assign HOD.' } : prev,
+      );
     }
   }
 
@@ -1287,6 +1335,42 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
         </DialogModal>
       )}
 
+      {hodAssignModal && (
+        <DialogModal
+          title={`Assign HOD — ${hodAssignModal.department.name}`}
+          onClose={() => { if (!hodAssignModal.busy) setHodAssignModal(null); }}
+        >
+          <div style={{ display: 'grid', gap: 14 }}>
+            {hodAssignModal.error && <InlineNotice tone="error">{hodAssignModal.error}</InlineNotice>}
+            <FormField label="Select active Faculty or HOD">
+              <select
+                className="input"
+                value={hodAssignModal.selectedLoginId}
+                onChange={(e) => setHodAssignModal((prev) => (prev ? { ...prev, selectedLoginId: e.target.value } : prev))}
+                disabled={hodAssignModal.busy}
+              >
+                <option value="">-- Select Faculty / HOD --</option>
+                {hodAssignModal.candidates.map((c) => (
+                  <option key={c.loginId} value={c.loginId}>
+                    {c.displayName} ({c.loginId})
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <div className="modal-actions">
+              <button type="button" className="btn" disabled={hodAssignModal.busy} onClick={() => setHodAssignModal(null)}>Cancel</button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!hodAssignModal.selectedLoginId || hodAssignModal.busy}
+                onClick={() => void submitAssignHod()}
+              >
+                {hodAssignModal.busy ? 'Assigning…' : 'Assign HOD'}
+              </button>
+            </div>
+          </div>
+        </DialogModal>
+      )}
       {facultyModal && (
         <DialogModal
           title={`${facultyModal.department.name} (${facultyModal.department.code}) — Faculty`}
@@ -1306,11 +1390,14 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
                     {facultyModal.candidates.length === 0 ? (
                       <option value="">All active faculty already in this department</option>
                     ) : (
-                      facultyModal.candidates.map((c) => (
-                        <option key={c._id} value={c.loginId}>
-                          {c.displayName} ({c.loginId}) — {c.currentDepartmentCode ? `In ${c.currentDepartmentCode} · Switch` : 'Unassigned'}
-                        </option>
-                      ))
+                      <>
+                        <option value="">-- Select faculty --</option>
+                        {facultyModal.candidates.map((c) => (
+                          <option key={c._id} value={c.loginId}>
+                            {c.displayName} ({c.loginId}) — {c.currentDepartmentCode ? `In ${c.currentDepartmentCode} · Switch` : 'Unassigned'}
+                          </option>
+                        ))}
+                      </>
                     )}
                   </select>
                 </FormField>
@@ -1386,7 +1473,7 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
                 <input className="input" value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} />
               </FormField>
               <FormField label="Department code">
-                <input className="input" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} required maxLength={12} pattern="[A-Z0-9-]+" />
+                <input className="input" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} required maxLength={12} pattern="[-A-Z0-9]+" placeholder="e.g. CS2026" />
               </FormField>
               <FormField label="Description" fullWidth>
                 <textarea className="input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={400} />
@@ -2194,8 +2281,8 @@ function Users({
                 )}
               </FormField>
               <FormField label="Department">
-                <select className="input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} required={effectiveRole === 'STUDENT'}>
-                  <option value="">{effectiveRole === 'STUDENT' ? 'Select department' : 'College-wide / not set'}</option>
+                <select className="input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} required={effectiveRole === 'STUDENT' || effectiveRole === 'DEAN' || effectiveRole === 'HOD'}>
+                  <option value="">{effectiveRole === 'STUDENT' || effectiveRole === 'DEAN' || effectiveRole === 'HOD' ? 'Select department' : 'College-wide / not set'}</option>
                   {departments.map((dept) => (
                     <option key={dept._id} value={dept._id}>{dept.name}</option>
                   ))}

@@ -225,14 +225,28 @@ export default function DynamicCustomModuleView({
         actions={
           <div style={{ display: 'flex', gap: 8 }}>
             {canExport && (
-              <a
+              <button
+                type="button"
                 className="btn btn-sm"
-                href={`/api/faculty/workspace/modules/${moduleDef.id}/export`}
-                target="_blank"
-                rel="noreferrer"
+                onClick={() => {
+                  void fetch(`/api/faculty/workspace/modules/${moduleDef.id}/export`, { credentials: 'include' })
+                    .then(async (res) => {
+                      if (!res.ok) throw new Error(`Export failed (HTTP ${res.status}).`);
+                      const blob = await res.blob();
+                      const objectUrl = URL.createObjectURL(blob);
+                      const link = document.createElement('a');
+                      link.href = objectUrl;
+                      link.download = `${moduleDef.moduleKey.toLowerCase()}.csv`;
+                      document.body.appendChild(link);
+                      link.click();
+                      link.remove();
+                      URL.revokeObjectURL(objectUrl);
+                    })
+                    .catch((err) => setError(err instanceof Error ? err.message : 'Export failed.'));
+                }}
               >
                 Export CSV
-              </a>
+              </button>
             )}
             {canCreate && (
               <button type="button" className="btn btn-sm btn-primary" onClick={openAdd}>

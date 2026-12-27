@@ -161,10 +161,9 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
    */
   const loadBootstrap = useCallback(async () => {
     try {
-      const [csrfRes, meRes, bootRes] = await Promise.all([
+      const [csrfRes, meRes] = await Promise.all([
         fetch('/api/auth/csrf', { credentials: 'include' }),
         fetch('/api/auth/me', { credentials: 'include' }),
-        fetch('/api/faculty/bootstrap', { credentials: 'include' }),
       ]);
       const csrfBody = (await csrfRes.json().catch(() => ({}))) as ApiEnvelope<{ token?: string }>;
       if (csrfRes.ok && csrfBody.data?.token) {
@@ -185,6 +184,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
       }
       setMustChangePassword(false);
 
+      const bootRes = await fetch('/api/faculty/bootstrap', { credentials: 'include' });
       const bootBody = (await bootRes.json().catch(() => ({}))) as ApiEnvelope<BootstrapData>;
       if (!bootRes.ok) {
         setAuthError(formatApiError(bootBody, bootRes.status));
