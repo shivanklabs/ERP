@@ -328,6 +328,21 @@ export default function HodControlPanel({
     }
   }
 
+  async function handleArchiveCourse(c: CourseRow) {
+    if (!window.confirm(`Archive course ${c.courseCode} — ${c.title}?`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/faculty/hod/courses/${c.id}`, { method: 'DELETE' });
+      onToast(`Archived ${c.courseCode}.`);
+      await loadTab('courses');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to archive course.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const tabs: Array<{ id: Tab; label: string }> = [
     ...(depts.length > 1 ? [{ id: 'departments' as Tab, label: `Departments (${depts.length})` }] : []),
     { id: 'courses', label: 'Courses' },
@@ -434,7 +449,7 @@ export default function HodControlPanel({
           ) : (
             <div className="table-wrap">
               <table className="data-table">
-                <thead><tr><th>Code</th><th>Title</th><th>Class</th><th>Sem</th><th>Credits</th><th>Faculty</th></tr></thead>
+                <thead><tr><th>Code</th><th>Title</th><th>Class</th><th>Sem</th><th>Credits</th><th>Faculty</th><th>Action</th></tr></thead>
                 <tbody>
                   {courses.map((c) => (
                     <tr key={c.id}>
@@ -444,6 +459,11 @@ export default function HodControlPanel({
                       <td>{c.semester}</td>
                       <td>{c.credits}</td>
                       <td>{c.facultyName}</td>
+                      <td>
+                        <button type="button" className="table-action" style={{ color: '#B83232' }} disabled={busy} onClick={() => void handleArchiveCourse(c)}>
+                          Archive
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -503,7 +523,20 @@ export default function HodControlPanel({
       )}
 
       {tab === 'roster' && (
-        <SectionBlock title="Department Student Roster Editor" caption="Click Edit to update class, semester, or roll number">
+        <SectionBlock
+          title="Department Student Roster Editor"
+          caption="Click Edit to update class, semester, or roll number"
+          action={
+            <a
+              className="btn btn-sm"
+              href={`/api/faculty/hod/export/roster.csv${selectedDeptId ? `?departmentId=${encodeURIComponent(selectedDeptId)}` : ''}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Export Roster CSV
+            </a>
+          }
+        >
           <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
             <input
               className="input"
@@ -555,6 +588,14 @@ export default function HodControlPanel({
                 onChange={(e) => setThreshold(e.target.value)}
               />
               <button type="button" className="btn btn-sm" onClick={() => void loadTab('defaulters')}>Refresh</button>
+              <a
+                className="btn btn-sm"
+                href={`/api/faculty/hod/export/defaulters.csv?threshold=${encodeURIComponent(threshold)}${selectedDeptId ? `&departmentId=${encodeURIComponent(selectedDeptId)}` : ''}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Export CSV
+              </a>
               <button type="button" className="btn btn-sm btn-primary" disabled={busy || defaulters.length === 0} onClick={() => void handleWarnDefaulters()}>
                 Email All ({defaulters.length})
               </button>

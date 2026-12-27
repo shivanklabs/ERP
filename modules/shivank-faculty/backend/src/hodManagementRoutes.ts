@@ -12,9 +12,40 @@ import { CourseOffering } from '../../../dev-student/database/models/CourseOffer
 import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
 import { TimetableSlot, WEEK_DAYS } from '../../../dev-student/database/models/TimetableSlot.js';
 import { isCollegeWideActor } from './facultyPolicy.js';
+import { csvEscapeCell } from './dynamicWorkspaceRoutes.js';
 import { FacultyServiceError, requireFacultyContext } from './facultyService.js';
 
 export const hodManagementRouter = Router();
+
+/**
+ * Purpose: Convert HH:MM clock string into minutes since midnight for reliable overlap checks.
+ * Inputs: Time string (e.g. '09:30').
+ * Outputs: Integer minutes or NaN if invalid.
+ * Side Effects: None.
+ */
+function toMinutes(time: string): number {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
+  if (!m) return NaN;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return NaN;
+  return h * 60 + min;
+}
+
+/**
+ * Purpose: Detect whether two timetable time ranges overlap on the same day.
+ * Inputs: start/end HH:MM strings for slot A and slot B.
+ * Outputs: Boolean true when intervals strictly overlap.
+ * Side Effects: None.
+ */
+export function slotsOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string): boolean {
+  const as = toMinutes(aStart);
+  const ae = toMinutes(aEnd);
+  const bs = toMinutes(bStart);
+  const be = toMinutes(bEnd);
+  if ([as, ae, bs, be].some((n) => Number.isNaN(n))) return false;
+  return as < be && bs < ae;
+}
 
 /**
  * Purpose: Assert the actor holds HOD, DEAN, PRINCIPAL, or IT_CELL_ADMIN authority.
@@ -147,6 +178,107 @@ hodManagementRouter.post('/courses', async (req, res, next) => {
 });
 
 /**
+ * Purpose: Update an existing CourseOffering inside the HOD's or Dean's assigned department.
+ * Inputs: Path param courseId and patch body.
+ * Outputs: JSON { data: { id, courseCode, title } }.
+ * Side Effects: Updates CourseOffering, invalidates hierarchyGraph, writes AuditLog.
+ */
+hodManagementRouter.patch('/courses/:courseId', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    assertHodAuthority(actor, manifest);
+
+    if (!mongoose.isValidObjectId(req.params.courseId)) {
+      res.status(400).json({ error: 'Invalid course ID.' });
+      return;
+    }
+    const input = z.object({
+      title: z.string().trim().min(2).max(160).optional(),
+      credits: z.coerce.number().int().min(1).max(10).optional(),
+      classId: z.string().trim().min(2).max(80).optional(),
+      semester: z.coerce.number().int().min(1).max(12).optional(),
+      facultyName: z.string().trim().min(2).max(120).optional(),
+    }).strict().parse(req.body ?? {});
+
+    const query: Record<string, unknown> = { _id: req.params.courseId, deletedAt: null };
+    if (!isCollegeWideActor(actor)) {
+      const deptIds = deptObjectIds(manifest);
+      if (!deptIds.length) { res.status(403).json({ error: 'No department scope assigned.' }); return; }
+      query.departmentId = { $in: deptIds };
+    }
+    const course = await CourseOffering.findOne(query);
+    if (!course) { res.status(404).json({ error: 'Course not found in your department.' }); return; }
+
+    if (input.title !== undefined) course.title = input.title;
+    if (input.credits !== undefined) course.credits = input.credits;
+    if (input.classId !== undefined) course.classId = input.classId.toUpperCase();
+    if (input.semester !== undefined) course.semester = input.semester;
+    if (input.facultyName !== undefined) course.facultyName = input.facultyName;
+    await course.save();
+
+    invalidateHierarchyGraph();
+    await AuditLog.create({
+      action: 'HOD_COURSE_UPDATED',
+      actorId: actor.id,
+      actorLabel: actor.loginId,
+      targetId: String(course._id),
+      targetLabel: course.courseCode,
+      summary: `Updated course ${course.courseCode} — ${course.title} (${course.classId}, Sem ${course.semester}).`,
+    });
+    res.json({ data: { id: String(course._id), courseCode: course.courseCode, title: course.title } });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+/**
+ * Purpose: Soft-archive a CourseOffering inside the HOD's or Dean's assigned department.
+ * Inputs: Path param courseId.
+ * Outputs: JSON { data: { archived: true } }.
+ * Side Effects: Sets deletedAt on CourseOffering, invalidates hierarchyGraph, writes AuditLog.
+ */
+hodManagementRouter.delete('/courses/:courseId', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    assertHodAuthority(actor, manifest);
+
+    if (!mongoose.isValidObjectId(req.params.courseId)) {
+      res.status(400).json({ error: 'Invalid course ID.' });
+      return;
+    }
+    const query: Record<string, unknown> = { _id: req.params.courseId, deletedAt: null };
+    if (!isCollegeWideActor(actor)) {
+      const deptIds = deptObjectIds(manifest);
+      if (!deptIds.length) { res.status(403).json({ error: 'No department scope assigned.' }); return; }
+      query.departmentId = { $in: deptIds };
+    }
+    const updated = await CourseOffering.findOneAndUpdate(
+      query,
+      { $set: { deletedAt: new Date() } },
+      { new: true, runValidators: true },
+    ).lean();
+    if (!updated) { res.status(404).json({ error: 'Course not found in your department.' }); return; }
+
+    invalidateHierarchyGraph();
+    await AuditLog.create({
+      action: 'HOD_COURSE_ARCHIVED',
+      actorId: actor.id,
+      actorLabel: actor.loginId,
+      targetId: String(updated._id),
+      targetLabel: updated.courseCode,
+      summary: `Archived course ${updated.courseCode} — ${updated.title}.`,
+    });
+    res.json({ data: { archived: true } });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+/**
  * Purpose: Create a timetable lecture slot inside the HOD's department.
  * Inputs: JSON body { classId, semester, dayOfWeek, startTime, endTime, courseCode, courseTitle, facultyName, room, slotType }.
  * Outputs: 201 JSON with created slot ID.
@@ -180,6 +312,36 @@ hodManagementRouter.post('/timetable', async (req, res, next) => {
     const resolvedDeptId = input.departmentId ?? (matchedCourse?.departmentId ? String(matchedCourse.departmentId) : manifest.departmentIds[0]);
     if (!isCollegeWideActor(actor) && (!resolvedDeptId || !manifest.departmentIds.includes(resolvedDeptId))) {
       res.status(403).json({ error: 'You can only add timetable slots for your assigned department(s).' });
+      return;
+    }
+
+    const startMin = toMinutes(input.startTime);
+    const endMin = toMinutes(input.endTime);
+    if (Number.isNaN(startMin) || Number.isNaN(endMin) || startMin >= endMin) {
+      res.status(400).json({ error: 'Use valid 24-hour HH:MM times where startTime is before endTime.' });
+      return;
+    }
+
+    // Timetable clash detection: block overlapping room, class, or faculty on the same day.
+    const sameDaySlots = await TimetableSlot.find({
+      dayOfWeek: input.dayOfWeek,
+      deletedAt: null,
+      $or: [
+        { classId: input.classId.toUpperCase() },
+        { room: input.room },
+        { facultyName: input.facultyName },
+      ],
+    }).select('classId room facultyName startTime endTime courseCode').lean();
+    const clash = sameDaySlots.find((s) => slotsOverlap(input.startTime, input.endTime, s.startTime, s.endTime));
+    if (clash) {
+      const reason = clash.classId === input.classId.toUpperCase()
+        ? `Class ${clash.classId} already has ${clash.courseCode}`
+        : clash.room === input.room
+          ? `Room ${clash.room} is already booked (${clash.courseCode})`
+          : `Faculty ${clash.facultyName} is already teaching ${clash.courseCode}`;
+      res.status(409).json({
+        error: `Timetable clash on ${input.dayOfWeek} (${clash.startTime}-${clash.endTime}): ${reason}.`,
+      });
       return;
     }
 
@@ -463,6 +625,177 @@ hodManagementRouter.post('/attendance/defaulters/warn', async (req, res, next) =
     });
 
     res.json({ data: { targeted: users.length, sent } });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+/**
+ * Purpose: Export scoped department student roster as a formula-injection-safe CSV register.
+ * Inputs: Optional query param departmentId.
+ * Outputs: text/csv attachment stream.
+ * Side Effects: Read-only query on StudentProfile.
+ */
+hodManagementRouter.get('/export/roster.csv', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    assertHodAuthority(actor, manifest);
+
+    const filterDeptId = typeof req.query.departmentId === 'string' && mongoose.isValidObjectId(req.query.departmentId)
+      ? req.query.departmentId
+      : null;
+    if (filterDeptId && !isCollegeWideActor(actor) && !manifest.departmentIds.includes(filterDeptId)) {
+      res.status(403).json({ error: 'Department is outside your assigned scope.' });
+      return;
+    }
+    const query: Record<string, unknown> = { deletedAt: null };
+    if (filterDeptId) query.departmentId = new Types.ObjectId(filterDeptId);
+    else if (!isCollegeWideActor(actor)) query.departmentId = { $in: deptObjectIds(manifest) };
+
+    const students = await StudentProfile.find(query)
+      .select('studentId rollNumber fullName departmentCode classId semester program academicYear status')
+      .sort({ classId: 1, rollNumber: 1 })
+      .limit(2000)
+      .lean();
+    const headers = ['Student ID', 'Roll Number', 'Full Name', 'Department', 'Class', 'Semester', 'Program', 'Academic Year', 'Status'];
+    const lines = [headers.map(csvEscapeCell).join(',')];
+    for (const s of students) {
+      lines.push([s.studentId, s.rollNumber, s.fullName, s.departmentCode, s.classId, s.semester, s.program, s.academicYear, s.status].map(csvEscapeCell).join(','));
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="department-roster.csv"');
+    res.send(lines.join('\n'));
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+/**
+ * Purpose: Export low-attendance defaulters register as a printable/formula-safe CSV for HOD/Principal sign-off.
+ * Inputs: Optional query params threshold (10..100, default 75) and departmentId.
+ * Outputs: text/csv attachment stream.
+ * Side Effects: Read-only queries on StudentProfile and AttendanceRecord.
+ */
+hodManagementRouter.get('/export/defaulters.csv', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    assertHodAuthority(actor, manifest);
+
+    const threshold = Math.min(100, Math.max(10, Number(req.query.threshold ?? 75) || 75));
+    const filterDeptId = typeof req.query.departmentId === 'string' && mongoose.isValidObjectId(req.query.departmentId)
+      ? req.query.departmentId
+      : null;
+    if (filterDeptId && !isCollegeWideActor(actor) && !manifest.departmentIds.includes(filterDeptId)) {
+      res.status(403).json({ error: 'Department is outside your assigned scope.' });
+      return;
+    }
+    const studentQuery: Record<string, unknown> = { status: 'active', deletedAt: null };
+    if (filterDeptId) studentQuery.departmentId = new Types.ObjectId(filterDeptId);
+    else if (!isCollegeWideActor(actor)) studentQuery.departmentId = { $in: deptObjectIds(manifest) };
+
+    const students = await StudentProfile.find(studentQuery)
+      .select('studentId rollNumber fullName classId semester collegeEmail')
+      .lean();
+    const records = students.length
+      ? await AttendanceRecord.find({ studentId: { $in: students.map((s) => s.studentId) }, deletedAt: null })
+          .select('studentId attendedClasses totalClasses')
+          .lean()
+      : [];
+    const totals = new Map<string, { attended: number; total: number }>();
+    for (const r of records) {
+      const cur = totals.get(r.studentId) ?? { attended: 0, total: 0 };
+      cur.attended += r.attendedClasses;
+      cur.total += r.totalClasses;
+      totals.set(r.studentId, cur);
+    }
+    const headers = ['Roll Number', 'Student ID', 'Full Name', 'Class', 'Semester', 'Attended', 'Total', 'Attendance %', 'Email'];
+    const lines = [headers.map(csvEscapeCell).join(',')];
+    for (const s of students) {
+      const t = totals.get(s.studentId) ?? { attended: 0, total: 0 };
+      if (t.total === 0) continue;
+      const pct = Math.round((t.attended / t.total) * 1000) / 10;
+      if (pct < threshold) {
+        lines.push([s.rollNumber, s.studentId, s.fullName, s.classId, s.semester, t.attended, t.total, `${pct}%`, s.collegeEmail ?? ''].map(csvEscapeCell).join(','));
+      }
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="defaulters-below-${threshold}.csv"`);
+    res.send(lines.join('\n'));
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+/**
+ * Purpose: Bulk-update up to 200 students' class, semester, roll number, or status within the HOD/Dean's scope.
+ * Inputs: JSON body { rows: Array<{ studentId, classId?, semester?, rollNumber?, status? }> }.
+ * Outputs: JSON { data: { updated, skipped } }.
+ * Side Effects: Bulk-updates StudentProfile documents, invalidates hierarchyGraph, writes AuditLog.
+ */
+hodManagementRouter.post('/students/bulk-update', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    assertHodAuthority(actor, manifest);
+
+    const input = z.object({
+      rows: z.array(z.object({
+        studentId: z.string().trim().min(1).max(80),
+        classId: z.string().trim().min(1).max(80).optional(),
+        semester: z.coerce.number().int().min(1).max(12).optional(),
+        rollNumber: z.string().trim().min(1).max(40).optional(),
+        status: z.enum(['active', 'inactive', 'graduated']).optional(),
+      }).strict()).min(1).max(200),
+    }).strict().parse(req.body ?? {});
+
+    const baseScope: Record<string, unknown> = { deletedAt: null };
+    if (!isCollegeWideActor(actor)) {
+      const ids = deptObjectIds(manifest);
+      if (!ids.length) { res.status(403).json({ error: 'No department scope assigned.' }); return; }
+      baseScope.departmentId = { $in: ids };
+    }
+
+    let updated = 0;
+    let skipped = 0;
+    const ops = input.rows
+      .map((row) => {
+        const setFields: Record<string, unknown> = {};
+        if (row.classId) setFields.classId = row.classId.toUpperCase();
+        if (row.semester !== undefined) setFields.semester = row.semester;
+        if (row.rollNumber) setFields.rollNumber = row.rollNumber.toUpperCase();
+        if (row.status) setFields.status = row.status;
+        if (Object.keys(setFields).length === 0) { skipped += 1; return null; }
+        return {
+          updateOne: {
+            filter: { ...baseScope, studentId: row.studentId.toUpperCase() },
+            update: { $set: setFields },
+          },
+        };
+      })
+      .filter((op): op is NonNullable<typeof op> => op !== null);
+
+    if (ops.length > 0) {
+      const bulkRes = await StudentProfile.bulkWrite(ops, { ordered: false });
+      updated = bulkRes.modifiedCount;
+      skipped += ops.length - bulkRes.matchedCount;
+    }
+
+    invalidateHierarchyGraph();
+    await AuditLog.create({
+      action: 'HOD_ROSTER_BULK_UPDATED',
+      actorId: actor.id,
+      actorLabel: actor.loginId,
+      targetId: manifest.departmentIds[0] ?? actor.id,
+      targetLabel: `${updated} updated`,
+      summary: `Bulk-updated ${updated} student roster row(s) (${skipped} skipped).`,
+    });
+
+    res.json({ data: { updated, skipped } });
   } catch (error) {
     if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
     next(error);
