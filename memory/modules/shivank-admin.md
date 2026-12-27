@@ -57,3 +57,5 @@
 ## Live UX QA Fixes (2026-12-28)
 - `POST /api/admin/users` auto-links `Department.hodUserId` and calls `invalidateHierarchyGraph()` when creating a `HOD` user with a department.
 - `AdminPortal.tsx`: Replaced `window.prompt()` in `assignHod` with an in-app dropdown `DialogModal` (`GET /admin/departments/:id/faculty`), set `Switch Department` select default to empty placeholder (`-- Select faculty --`), updated department code `pattern="[-A-Z0-9]+"` (fixes RegExp `/v` console error), and made department required for `DEAN`/`HOD` account creation.
+- Added `GET /api/admin/departments/:id/overview` (`routes.ts`, single `Promise.all` with `scopedDepartmentFilter`, `.select()`, `.lean()`) plus `studentCount`/`courseCount` aggregates on `GET /api/admin/departments`.
+- Added **Department Data (`View Data`)** 4-tab modal (`Students` with Name/ID/Roll/Class filter, `Faculty`, `Courses`, `Timetable`) in `AdminPortal.tsx` `Departments` table.

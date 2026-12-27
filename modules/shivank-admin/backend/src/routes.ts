@@ -19,6 +19,7 @@ import { CourseOffering } from '../../../dev-student/database/models/CourseOffer
 import { GatepassRequest } from '../../../dev-student/database/models/GatepassRequest.js';
 import { StudentAnnouncement } from '../../../dev-student/database/models/StudentAnnouncement.js';
 import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
+import { TimetableSlot } from '../../../dev-student/database/models/TimetableSlot.js';
 import { Examination } from '../../../nishta-exam/database/models/Examination.js';
 import { Invoice as FinanceInvoice } from '../../../yash-finance/database/models.js';
 import { BookRequest } from '../../../saurabh-library/database/models/BookRequest.js';
@@ -370,6 +371,12 @@ adminRouter.get('/departments', requireAnyRole(...adminRoles), async (req, res, 
     const hodIds = records.map((record) => record.hodUserId).filter(Boolean);
     const hoods = hodIds.length ? await User.find({ _id: { $in: hodIds }, status: 'active', deletedAt: null }).select('displayName').lean() : [];
     const facultyCounts = ids.length ? await User.aggregate([{ $match: { status: 'active', deletedAt: null } }, { $unwind: '$assignments' }, { $match: { 'assignments.role': 'FACULTY', 'assignments.departmentId': { $in: ids } } }, { $group: { _id: '$assignments.departmentId', count: { $sum: 1 } } }]) : [];
+    const [studentCounts, courseCounts] = ids.length
+      ? await Promise.all([
+          StudentProfile.aggregate([{ $match: { departmentId: { $in: ids }, deletedAt: null } }, { $group: { _id: '$departmentId', count: { $sum: 1 } } }]),
+          CourseOffering.aggregate([{ $match: { departmentId: { $in: ids }, deletedAt: null } }, { $group: { _id: '$departmentId', count: { $sum: 1 } } }]),
+        ])
+      : [[], []];
     const deanUsers = ids.length
       ? await User.find({
           status: 'active',
@@ -392,6 +399,8 @@ adminRouter.get('/departments', requireAnyRole(...adminRoles), async (req, res, 
             hodName: hoods.find((hod) => String(hod._id) === String(record.hodUserId))?.displayName,
             deanNames,
             facultyCount: facultyCounts.find((item) => String(item._id) === rid)?.count ?? 0,
+            studentCount: studentCounts.find((item) => String(item._id) === rid)?.count ?? 0,
+            courseCount: courseCounts.find((item) => String(item._id) === rid)?.count ?? 0,
           };
         }),
       },
@@ -628,6 +637,97 @@ adminRouter.patch('/departments/:id/hod', requireAnyRole('IT_CELL_ADMIN', 'PRINC
  * Outputs: JSON { data: { members, candidates } }.
  * Side Effects: Read-only MongoDB queries on Department and User.
  */
+/**
+ * Purpose: Return a single department's complete scoped overview (faculty, students, courses, and timetable slots) for Admin drill-down.
+ * Inputs: Authenticated admin session and department ObjectId param (:id).
+ * Outputs: JSON { data: { department, faculty, students, courses, timetable } }.
+ * Side Effects: Read-only MongoDB queries with strict field projections and scopedDepartmentFilter.
+ */
+adminRouter.get('/departments/:id/overview', requireAnyRole(...adminRoles), async (req, res, next) => {
+  try {
+    if (!idSchema.safeParse(req.params.id).success) {
+      res.status(400).json({ error: 'Invalid department ID.' });
+      return;
+    }
+    const department = await Department.findOne(scopedDepartmentFilter(actorFrom(res), req.params.id))
+      .select('_id code name description status')
+      .lean();
+    if (!department) {
+      res.status(404).json({ error: 'Department not found.' });
+      return;
+    }
+    const deptId = new mongoose.Types.ObjectId(String(department._id));
+    const [facultyUsers, students, courses, timetable] = await Promise.all([
+      User.find({
+        status: 'active',
+        deletedAt: null,
+        assignments: { $elemMatch: { role: { $in: ['DEAN', 'HOD', 'FACULTY'] }, departmentId: deptId } },
+      })
+        .select('_id loginId displayName email status assignments')
+        .sort({ displayName: 1 })
+        .limit(200)
+        .lean(),
+      StudentProfile.find({ departmentId: deptId, deletedAt: null })
+        .select('studentId rollNumber fullName classId semester status')
+        .sort({ classId: 1, rollNumber: 1 })
+        .limit(300)
+        .lean(),
+      CourseOffering.find({ departmentId: deptId, deletedAt: null })
+        .select('courseCode title classId semester credits facultyName')
+        .sort({ semester: 1, courseCode: 1 })
+        .limit(200)
+        .lean(),
+      TimetableSlot.find({ departmentId: deptId, deletedAt: null })
+        .select('dayOfWeek startTime endTime courseCode courseTitle classId room facultyName')
+        .sort({ dayOfWeek: 1, startTime: 1 })
+        .limit(200)
+        .lean(),
+    ]);
+
+    res.json({
+      data: {
+        department: { _id: String(department._id), code: department.code, name: department.name, status: department.status },
+        faculty: facultyUsers.map((u) => {
+          const deptRoles = (u.assignments ?? [])
+            .filter((a) => ['DEAN', 'HOD', 'FACULTY'].includes(a.role) && String(a.departmentId ?? '') === String(deptId))
+            .map((a) => a.role);
+          return { _id: String(u._id), loginId: u.loginId, displayName: u.displayName, email: u.email, status: u.status, roles: deptRoles };
+        }),
+        students: students.map((s) => ({
+          studentId: s.studentId,
+          rollNumber: s.rollNumber,
+          fullName: s.fullName,
+          classId: s.classId,
+          semester: s.semester,
+          status: s.status,
+        })),
+        courses: courses.map((c) => ({
+          _id: String(c._id),
+          courseCode: c.courseCode,
+          title: c.title,
+          classId: c.classId,
+          semester: c.semester,
+          credits: c.credits,
+          facultyName: c.facultyName,
+        })),
+        timetable: timetable.map((t) => ({
+          _id: String(t._id),
+          dayOfWeek: t.dayOfWeek,
+          startTime: t.startTime,
+          endTime: t.endTime,
+          courseCode: t.courseCode,
+          courseTitle: t.courseTitle,
+          classId: t.classId,
+          room: t.room,
+          facultyName: t.facultyName,
+        })),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 adminRouter.get('/departments/:id/faculty', requireAnyRole(...adminRoles), async (req, res, next) => {
   try {
     if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid department ID.' }); return; }

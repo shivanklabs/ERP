@@ -44,3 +44,4 @@
   - `modules/shivank-parent/frontend/src/components/GuardianLinkManager.tsx`: Removed real-student auto-preselection (`-- Select a student --` default).
   - `modules/shivank-parent/frontend/src/components/ParentViews.tsx`: Removed internal module names (`nishta-exam contract`, `yash-finance`).
   - `modules/dev-student/frontend/src/` (`StudentPortal.tsx`, `AcademicViews.tsx`, `ContractViews.tsx`): Updated institution header to `DPG Degree College` and fixed misleading `Student ID / Login ID` copy.
+- **Admin Department 360° Drill-Down (`shivank-admin`):** Added `GET /api/admin/departments/:id/overview` and `View Data` 4-tab modal (`Students`, `Faculty`, `Courses`, `Timetable`) in `Departments` (`AdminPortal.tsx`).

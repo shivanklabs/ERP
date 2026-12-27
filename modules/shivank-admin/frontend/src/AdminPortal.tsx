@@ -1074,6 +1074,61 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
     busy: boolean;
     error: string;
   } | null>(null);
+  const [deptOverviewModal, setDeptOverviewModal] = useState<{
+    department: Department;
+    tab: 'faculty' | 'students' | 'courses' | 'timetable';
+    studentSearch: string;
+    loading: boolean;
+    error: string;
+    faculty: Array<{ _id: string; loginId: string; displayName: string; email: string; status: string; roles: string[] }>;
+    students: Array<{ studentId: string; rollNumber: string; fullName: string; classId: string; semester: number; status: string }>;
+    courses: Array<{ _id: string; courseCode: string; title: string; classId: string; semester: number; credits: number; facultyName: string }>;
+    timetable: Array<{ _id: string; dayOfWeek: string; startTime: string; endTime: string; courseCode: string; courseTitle: string; classId: string; room: string; facultyName: string }>;
+  } | null>(null);
+
+  /**
+   * Purpose: Open a department-wise 360° drill-down modal displaying all faculty, students, courses, and timetable slots for the selected department.
+   * Inputs: Target Department record.
+   * Outputs: Promise<void>.
+   * Side Effects: Fetches GET /api/admin/departments/:id/overview and updates deptOverviewModal state.
+   */
+  async function openDepartmentOverview(item: Department) {
+    setDeptOverviewModal({
+      department: item,
+      tab: 'students',
+      studentSearch: '',
+      loading: true,
+      error: '',
+      faculty: [],
+      students: [],
+      courses: [],
+      timetable: [],
+    });
+    try {
+      const data = await request<{
+        faculty: Array<{ _id: string; loginId: string; displayName: string; email: string; status: string; roles: string[] }>;
+        students: Array<{ studentId: string; rollNumber: string; fullName: string; classId: string; semester: number; status: string }>;
+        courses: Array<{ _id: string; courseCode: string; title: string; classId: string; semester: number; credits: number; facultyName: string }>;
+        timetable: Array<{ _id: string; dayOfWeek: string; startTime: string; endTime: string; courseCode: string; courseTitle: string; classId: string; room: string; facultyName: string }>;
+      }>(`/admin/departments/${item._id}/overview`, csrf);
+      setDeptOverviewModal((prev) =>
+        prev
+          ? {
+              ...prev,
+              loading: false,
+              faculty: Array.isArray(data.faculty) ? data.faculty : [],
+              students: Array.isArray(data.students) ? data.students : [],
+              courses: Array.isArray(data.courses) ? data.courses : [],
+              timetable: Array.isArray(data.timetable) ? data.timetable : [],
+            }
+          : prev,
+      );
+    } catch (cause) {
+      setDeptOverviewModal((prev) =>
+        prev ? { ...prev, loading: false, error: cause instanceof Error ? cause.message : 'Unable to load department data.' } : prev,
+      );
+    }
+  }
 
   /**
    * Purpose: Open an in-app HOD selection modal (replacing window.prompt) with active Faculty/HOD candidates.
@@ -1244,7 +1299,8 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
                   </td>
                   <td><StatusBadge status={item.status} /></td>
                   <td>
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void openDepartmentOverview(item)}>View Data</button>
                       <button type="button" className="btn btn-sm" onClick={() => open(item)}>Edit</button>
                       <button
                         type="button"
@@ -1335,6 +1391,139 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
         </DialogModal>
       )}
 
+      {deptOverviewModal && (() => {
+        const sq = deptOverviewModal.studentSearch.trim().toLowerCase();
+        const filteredStudents = sq
+          ? deptOverviewModal.students.filter((s) => `${s.fullName} ${s.studentId} ${s.rollNumber} ${s.classId}`.toLowerCase().includes(sq))
+          : deptOverviewModal.students;
+        return (
+          <DialogModal
+            title={`${deptOverviewModal.department.name} (${deptOverviewModal.department.code}) — Department Data`}
+            onClose={() => setDeptOverviewModal(null)}
+          >
+            <div style={{ display: 'grid', gap: 12 }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {([
+                  ['students', `Students (${deptOverviewModal.students.length})`],
+                  ['faculty', `Faculty (${deptOverviewModal.faculty.length})`],
+                  ['courses', `Courses (${deptOverviewModal.courses.length})`],
+                  ['timetable', `Timetable (${deptOverviewModal.timetable.length})`],
+                ] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`btn btn-sm${deptOverviewModal.tab === key ? ' btn-primary' : ''}`}
+                    onClick={() => setDeptOverviewModal((prev) => (prev ? { ...prev, tab: key } : prev))}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {deptOverviewModal.error && <InlineNotice tone="error">{deptOverviewModal.error}</InlineNotice>}
+              {deptOverviewModal.loading ? (
+                <div className="empty-state">Loading department data…</div>
+              ) : deptOverviewModal.tab === 'students' ? (
+                <div style={{ display: 'grid', gap: 8 }}>
+                  <input
+                    className="input"
+                    value={deptOverviewModal.studentSearch}
+                    onChange={(e) => setDeptOverviewModal((prev) => (prev ? { ...prev, studentSearch: e.target.value } : prev))}
+                    placeholder="Filter by name, Student ID, roll number, or class…"
+                  />
+                  <div className="table-wrap" style={{ maxHeight: 340, overflowY: 'auto' }}>
+                    <table className="data-table">
+                      <thead><tr><th>Roll</th><th>Student ID</th><th>Name</th><th>Class</th><th>Sem</th><th>Status</th></tr></thead>
+                      <tbody>
+                        {filteredStudents.length === 0 ? (
+                          <tr><td colSpan={6} style={{ textAlign: 'center', padding: 16 }}>No students in this department.</td></tr>
+                        ) : (
+                          filteredStudents.map((s) => (
+                            <tr key={s.studentId}>
+                              <td className="tabular-nums">{s.rollNumber}</td>
+                              <td className="tabular-nums">{s.studentId}</td>
+                              <td><strong>{s.fullName}</strong></td>
+                              <td>{s.classId}</td>
+                              <td>{s.semester}</td>
+                              <td><StatusBadge status={s.status} /></td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : deptOverviewModal.tab === 'faculty' ? (
+                <div className="table-wrap" style={{ maxHeight: 340, overflowY: 'auto' }}>
+                  <table className="data-table">
+                    <thead><tr><th>Name</th><th>Login ID</th><th>Role(s)</th><th>Status</th></tr></thead>
+                    <tbody>
+                      {deptOverviewModal.faculty.length === 0 ? (
+                        <tr><td colSpan={4} style={{ textAlign: 'center', padding: 16 }}>No faculty assigned to this department.</td></tr>
+                      ) : (
+                        deptOverviewModal.faculty.map((f) => (
+                          <tr key={f._id}>
+                            <td><strong>{f.displayName}</strong><div className="secondary-text" style={{ fontSize: 11 }}>{f.email}</div></td>
+                            <td className="tabular-nums">{f.loginId}</td>
+                            <td>{f.roles.join(', ')}</td>
+                            <td><StatusBadge status={f.status} /></td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              ) : deptOverviewModal.tab === 'courses' ? (
+                <div className="table-wrap" style={{ maxHeight: 340, overflowY: 'auto' }}>
+                  <table className="data-table">
+                    <thead><tr><th>Code</th><th>Title</th><th>Class</th><th>Sem</th><th>Credits</th><th>Faculty</th></tr></thead>
+                    <tbody>
+                      {deptOverviewModal.courses.length === 0 ? (
+                        <tr><td colSpan={6} style={{ textAlign: 'center', padding: 16 }}>No courses in this department.</td></tr>
+                      ) : (
+                        deptOverviewModal.courses.map((c) => (
+                          <tr key={c._id}>
+                            <td className="tabular-nums"><strong>{c.courseCode}</strong></td>
+                            <td>{c.title}</td>
+                            <td>{c.classId}</td>
+                            <td>{c.semester}</td>
+                            <td className="tabular-nums">{c.credits}</td>
+                            <td>{c.facultyName || '—'}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="table-wrap" style={{ maxHeight: 340, overflowY: 'auto' }}>
+                  <table className="data-table">
+                    <thead><tr><th>Day</th><th>Time</th><th>Course</th><th>Class</th><th>Room</th><th>Faculty</th></tr></thead>
+                    <tbody>
+                      {deptOverviewModal.timetable.length === 0 ? (
+                        <tr><td colSpan={6} style={{ textAlign: 'center', padding: 16 }}>No timetable slots in this department.</td></tr>
+                      ) : (
+                        deptOverviewModal.timetable.map((t) => (
+                          <tr key={t._id}>
+                            <td>{t.dayOfWeek}</td>
+                            <td className="tabular-nums">{t.startTime}–{t.endTime}</td>
+                            <td><strong>{t.courseCode}</strong> {t.courseTitle}</td>
+                            <td>{t.classId}</td>
+                            <td>{t.room}</td>
+                            <td>{t.facultyName || '—'}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="modal-actions">
+                <button type="button" className="btn" onClick={() => setDeptOverviewModal(null)}>Close</button>
+              </div>
+            </div>
+          </DialogModal>
+        );
+      })()}
       {hodAssignModal && (
         <DialogModal
           title={`Assign HOD — ${hodAssignModal.department.name}`}
