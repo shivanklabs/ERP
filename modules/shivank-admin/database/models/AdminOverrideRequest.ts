@@ -31,6 +31,7 @@ const adminOverrideRequestSchema = new Schema(
 );
 
 adminOverrideRequestSchema.index({ status: 1, createdAt: -1 });
+adminOverrideRequestSchema.index({ moduleId: 1, status: 1 });
 
 export type AdminOverrideRequestRecord = InferSchemaType<typeof adminOverrideRequestSchema>;
 export const AdminOverrideRequest = model('AdminOverrideRequest', adminOverrideRequestSchema);

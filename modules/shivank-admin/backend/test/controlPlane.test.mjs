@@ -91,3 +91,20 @@ test('all 7 ERP module contracts are registered in server.ts and runtime policy 
   assert.doesNotThrow(() => invalidateControlPlanePolicyCache('library'));
   assert.doesNotThrow(() => invalidateControlPlanePolicyCache());
 });
+
+test('SuperAdminDataCenter skips redundant registry refetch on tab switch and server sets immutable assets cache', () => {
+  const registrySrc = readFileSync(resolve(repoRoot, 'modules/shivank-admin/backend/src/controlPlaneRegistry.ts'), 'utf8');
+  assert.ok(registrySrc.includes('POLICY_CACHE_MS = 30_000'), 'Policy cache should use 30s TTL');
+  assert.ok(registrySrc.includes('policyCache.set('), 'Policy cache should store fetched values');
+
+  const routesSrc = readFileSync(resolve(repoRoot, 'modules/shivank-admin/backend/src/controlPlaneRoutes.ts'), 'utf8');
+  assert.ok(routesSrc.includes('invalidateControlPlanePolicyCache(contract.moduleId)'), 'PUT policy must invalidate cache');
+  assert.ok(routesSrc.includes('.select(') && routesSrc.includes('.lean()'), 'GET routes must use select + lean projections');
+
+  const dcSrc = readFileSync(resolve(repoRoot, 'modules/shivank-admin/frontend/src/SuperAdminDataCenter.tsx'), 'utf8');
+  assert.ok(dcSrc.includes('if (!event && modules.length > 0'), 'Tab switch should reuse cached registry modules');
+  assert.ok(dcSrc.includes('setModules([])'), 'Policy save must invalidate local cache before reloading');
+
+  const serverSrc = readFileSync(resolve(repoRoot, 'apps/api/src/server.ts'), 'utf8');
+  assert.ok(serverSrc.includes("immutable: true"), '/assets must keep immutable cache header');
+});

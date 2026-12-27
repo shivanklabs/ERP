@@ -223,7 +223,11 @@ controlPlaneRouter.get('/override-requests', requireAnyRole('IT_CELL_ADMIN'), as
       ? req.query.status
       : null;
     const filter = statusFilter ? { status: statusFilter } : {};
-    const items = await AdminOverrideRequest.find(filter).sort({ createdAt: -1 }).limit(100).lean();
+    const items = await AdminOverrideRequest.find(filter)
+      .select('_id moduleId actionKey targetId reason status requestedByName requestedByLoginId executedByLoginId executedAt expectedUpdatedAt beforeSnapshot afterSnapshot createdAt')
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
     res.json({
       data: {
         items: items.map((r) => ({

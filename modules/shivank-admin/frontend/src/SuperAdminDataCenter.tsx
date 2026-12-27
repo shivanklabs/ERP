@@ -245,6 +245,7 @@ export default function SuperAdminDataCenter({
         const res = await dataFetch<{ items?: LibraryIssueRow[] }>(`/library${qs}`, csrf);
         setLibraryRows(Array.isArray(res?.items) ? res.items : []);
       } else if (active === 'policies') {
+        if (!event && modules.length > 0 && overrideTab === 'policies') return;
         const res = await adminFetch<{ modules?: RegisteredModule[] }>('/control-plane/registry', csrf);
         const list = Array.isArray(res?.modules) ? res.modules : [];
         setModules(list);
@@ -280,6 +281,7 @@ export default function SuperAdminDataCenter({
         }),
       });
       onChanged(`${mod.label} policies saved & audited.`);
+      setModules([]);
       await runSearch(undefined, 'policies');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Failed to save module policies.');
