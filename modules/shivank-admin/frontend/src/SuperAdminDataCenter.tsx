@@ -495,7 +495,7 @@ export default function SuperAdminDataCenter({
 
       <SectionBlock
         title={tabs.find((t) => t.id === tab)?.label ?? 'Search'}
-        caption="IT_CELL_ADMIN only · Zero portal reload · Soft-override & full AuditLog"
+        caption="Manage cross-portal records, module policies, and emergency requests with full audit history."
       >
         <form onSubmit={(e) => { void runSearch(e); }} style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
           <input

@@ -96,31 +96,31 @@ type Section =
   | 'Audit logs';
 type ApiEnvelope<T> = { data: T; error?: string; message?: string };
 
-const menu: { section: Section; icon: SwissIconName; group: 'overview' | 'management' | 'operations' | 'system' }[] = [
+const menu: { section: Section; icon: SwissIconName; group: 'overview' | 'management' | 'operations' | 'system'; advanced?: boolean; hidden?: boolean }[] = [
   { section: 'Dashboard', icon: 'home', group: 'overview' },
+  { section: 'Departments', icon: 'department', group: 'overview' },
   { section: 'Data Control', icon: 'settings', group: 'overview' },
+  { section: 'Faculty requests', icon: 'check', group: 'overview' },
   { section: 'Users & Roles', icon: 'users', group: 'management' },
   { section: 'Students', icon: 'student', group: 'management' },
   { section: 'Faculty', icon: 'faculty', group: 'management' },
-  { section: 'Faculty requests', icon: 'check', group: 'management' },
-  { section: 'Departments', icon: 'department', group: 'management' },
-  { section: 'Finance overview', icon: 'finance', group: 'management' },
   { section: 'Academics', icon: 'academics', group: 'management' },
-  { section: 'Timetable', icon: 'calendar', group: 'operations' },
-  { section: 'Attendance', icon: 'clock', group: 'operations' },
-  { section: 'Examinations', icon: 'exam', group: 'operations' },
+  { section: 'Timetable', icon: 'calendar', group: 'management' },
+  { section: 'Attendance', icon: 'clock', group: 'management' },
+  { section: 'Examinations', icon: 'exam', group: 'management' },
+  { section: 'Finance overview', icon: 'finance', group: 'management', hidden: true },
   { section: 'Gate passes', icon: 'gatepass', group: 'operations' },
   { section: 'Notifications', icon: 'bell', group: 'operations' },
   { section: 'Communication', icon: 'users', group: 'operations' },
-  { section: 'Reports', icon: 'report', group: 'operations' },
-  { section: 'System health', icon: 'alert', group: 'system' },
-  { section: 'Active sessions', icon: 'power', group: 'system' },
-  { section: 'Error logs', icon: 'info', group: 'system' },
-  { section: 'Escalations', icon: 'clock', group: 'system' },
-  { section: 'Recovery vault', icon: 'refresh', group: 'system' },
-  { section: 'Website content', icon: 'settings', group: 'system' },
-  { section: 'System settings', icon: 'settings', group: 'system' },
+  { section: 'Website content', icon: 'settings', group: 'operations' },
+  { section: 'Reports', icon: 'report', group: 'system' },
   { section: 'Audit logs', icon: 'audit', group: 'system' },
+  { section: 'System settings', icon: 'settings', group: 'system' },
+  { section: 'System health', icon: 'alert', group: 'system', advanced: true },
+  { section: 'Active sessions', icon: 'power', group: 'system', advanced: true },
+  { section: 'Error logs', icon: 'info', group: 'system', advanced: true },
+  { section: 'Escalations', icon: 'clock', group: 'system', advanced: true },
+  { section: 'Recovery vault', icon: 'refresh', group: 'system', advanced: true },
 ];
 
 /**
@@ -197,6 +197,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
     }
   });
   const [section, setSection] = useState<Section>('Dashboard');
+  const [showAdvancedSystem, setShowAdvancedSystem] = useState(false);
   const [loadingSession, setLoadingSession] = useState(() => {
     try {
       return !window.sessionStorage.getItem('campusos:admin-user-hint');
@@ -417,11 +418,13 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
   const canUseAdminPortal = assignments.some((entry) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD'].includes(entry.role));
   const isClassMentor = assignments.some((entry) => entry.role === 'CLASS_MENTOR');
   const isItCellAdmin = assignments.some((entry) => entry.role === 'IT_CELL_ADMIN');
-  const visibleMenu = menu.filter((item) =>
-    canUseAdminPortal
+  const visibleMenu = menu.filter((item) => {
+    if (item.hidden) return false;
+    if (item.advanced && !showAdvancedSystem && section !== item.section) return false;
+    return canUseAdminPortal
       ? !['Data Control', 'System settings', 'System health', 'Active sessions', 'Error logs', 'Escalations', 'Recovery vault', 'Website content'].includes(item.section) || isItCellAdmin
-      : isClassMentor && ['Users & Roles', 'Students', 'Timetable', 'Attendance', 'Gate passes', 'Notifications'].includes(item.section),
-  );
+      : isClassMentor && ['Users & Roles', 'Students', 'Timetable', 'Attendance', 'Gate passes', 'Notifications'].includes(item.section);
+  });
 
   if (!canUseAdminPortal && !isClassMentor) {
     return (
@@ -435,24 +438,33 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
 
   const navGroups: NavGroupSpec[] = [
     {
-      label: 'Overview',
+      label: 'Daily Work',
       items: visibleMenu.filter((i) => i.group === 'overview').map((i) => ({ id: i.section, label: i.section, icon: i.icon })),
     },
     {
-      label: 'Management',
+      label: 'People & Academics',
       items: visibleMenu.filter((i) => i.group === 'management').map((i) => ({ id: i.section, label: i.section, icon: i.icon })),
     },
     {
-      label: 'Operations',
+      label: 'Campus',
       items: visibleMenu.filter((i) => i.group === 'operations').map((i) => ({ id: i.section, label: i.section, icon: i.icon })),
     },
     {
       label: 'System',
-      items: visibleMenu.filter((i) => i.group === 'system').map((i) => ({ id: i.section, label: i.section, icon: i.icon })),
+      items: [
+        ...visibleMenu.filter((i) => i.group === 'system').map((i) => ({ id: i.section, label: i.section, icon: i.icon })),
+        ...(isItCellAdmin
+          ? [{ id: '__toggle_system__', label: showAdvancedSystem ? 'Hide advanced tools' : 'More system tools…', icon: 'settings' as SwissIconName }]
+          : []),
+      ],
     },
-  ];
+  ].filter((g) => g.items.length > 0);
 
   function changeSection(next: Section) {
+    if ((next as string) === '__toggle_system__') {
+      setShowAdvancedSystem((prev) => !prev);
+      return;
+    }
     setSection(next);
     setQuery('');
     setSearchSuggestions([]);

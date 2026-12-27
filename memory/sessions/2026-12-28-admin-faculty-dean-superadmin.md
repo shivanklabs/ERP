@@ -45,3 +45,4 @@
   - `modules/shivank-parent/frontend/src/components/ParentViews.tsx`: Removed internal module names (`nishta-exam contract`, `yash-finance`).
   - `modules/dev-student/frontend/src/` (`StudentPortal.tsx`, `AcademicViews.tsx`, `ContractViews.tsx`): Updated institution header to `DPG Degree College` and fixed misleading `Student ID / Login ID` copy.
 - **Admin Department 360° Drill-Down (`shivank-admin`):** Added `GET /api/admin/departments/:id/overview` and `View Data` 4-tab modal (`Students`, `Faculty`, `Courses`, `Timetable`) in `Departments` (`AdminPortal.tsx`).
+- **Admin Sidebar Simplification (`shivank-admin`):** Reorganized 24 flat items into 4 clear groups (`Daily Work`, `People & Academics`, `Campus`, `System`), hid duplicate `Finance overview` nav link, collapsed 5 rare system tools under `More system tools…`, and cleaned `SuperAdminDataCenter.tsx` caption.
