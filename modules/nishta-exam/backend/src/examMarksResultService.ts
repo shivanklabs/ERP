@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { ExamFacultyAssignment } from '../../database/models/ExamFacultyAssignment.js';
 import { Examination } from '../../database/models/Examination.js';
+import { getModulePolicyValue } from '../../../shivank-admin/backend/src/controlPlaneRegistry.js';
 import { ExamMark } from '../../database/models/ExamMark.js';
 import { ExamNotification } from '../../database/models/ExamNotification.js';
 import { ExamRegistration } from '../../database/models/ExamRegistration.js';
@@ -412,6 +413,10 @@ export async function computeResultsForExam(
 export async function publishResults(actor: Actor, examinationId: string) {
   if (!isExamAdmin(actor)) {
     throw new ExamError(403, 'Only Examination Admin can publish results.');
+  }
+  const allowPublish = await getModulePolicyValue('exam', 'allowResultPublish', true);
+  if (!allowPublish && !actor.assignments.some((a) => a.role === 'IT_CELL_ADMIN')) {
+    throw new ExamError(403, 'Result publication is temporarily disabled by IT Cell Admin policy.');
   }
   const exam = await Examination.findOne({ _id: examinationId, deletedAt: null });
   if (!exam) throw new ExamError(404, 'Examination not found.');

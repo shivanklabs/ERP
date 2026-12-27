@@ -6,6 +6,7 @@ import { AssignmentSubmission } from '../../database/models/AssignmentSubmission
 import { AttendanceRecord } from '../../database/models/AttendanceRecord.js';
 import { CourseOffering } from '../../database/models/CourseOffering.js';
 import { ExamServiceRequest } from '../../database/models/ExamServiceRequest.js';
+import { getModulePolicyValue } from '../../../shivank-admin/backend/src/controlPlaneRegistry.js';
 import { GatepassRequest } from '../../database/models/GatepassRequest.js';
 import { PlacementApplication } from '../../database/models/PlacementApplication.js';
 import { PlacementDrive } from '../../database/models/PlacementDrive.js';
@@ -418,6 +419,11 @@ studentRouter.get('/gatepasses', async (_req, res, next) => {
 
 studentRouter.post('/gatepasses', async (req, res, next) => {
   try {
+    const allowGatepass = await getModulePolicyValue('student', 'allowGatepassRequests', true);
+    if (!allowGatepass) {
+      res.status(403).json({ error: 'Gatepass submissions are temporarily disabled by IT Cell Admin policy.' });
+      return;
+    }
     const profile = studentProfileFrom(res);
     const input = gatepassCreateSchema.parse(req.body);
     const outDate = new Date(input.outDate);
