@@ -70,6 +70,18 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
     };
   }, []);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setActiveNotice(null);
+      setActiveFacility(null);
+      setInquiryOpen(false);
+      setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   /**
    * Purpose: Compute inline flex order and visibility styles for a CMS-controlled website section.
    * Inputs: Section identifier matching WebsiteContent layout entries.
@@ -122,6 +134,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
     const target = document.getElementById(href.slice(1));
     if (target) {
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      window.history.replaceState(null, '', href);
     }
   }
 
@@ -737,7 +750,20 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
             </div>
 
             <div className="cw-erp-grid">
-              {ERP_PORTALS.map((entry) => (
+              {[
+                ...ERP_PORTALS,
+                ...(!ERP_PORTALS.some((entry) => entry.href === '/parent')
+                  ? [
+                      {
+                        id: 'parent-portal',
+                        roleLabel: 'Guardians',
+                        title: 'Parent Portal',
+                        description: 'View linked ward attendance, timetable, fee ledger, library summary, and notices.',
+                        href: '/parent',
+                      },
+                    ]
+                  : []),
+              ].map((entry) => (
                 <article key={entry.id} className="cw-erp-card">
                   <div className="cw-erp-role">{entry.roleLabel}</div>
                   <h3 className="cw-erp-title">{entry.title}</h3>

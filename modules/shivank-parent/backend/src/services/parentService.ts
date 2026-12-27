@@ -553,12 +553,21 @@ export async function getChildAcademics(context: AuthorizedChildContext) {
   }).lean();
 
   const courseIds = enrollments.map((item) => item.courseOfferingId);
+  const classCourseFilter = {
+    departmentId: student.departmentId,
+    classId: student.classId,
+    semester: student.semester,
+    deletedAt: null,
+  };
+  const courseQuery =
+    courseIds.length > 0
+      ? { deletedAt: null, $or: [{ _id: { $in: courseIds } }, classCourseFilter] }
+      : classCourseFilter;
   const [offerings, assignments, submissions, timetableSlots] = await Promise.all([
-    CourseOffering.find({ _id: { $in: courseIds }, deletedAt: null }).sort({ courseCode: 1 }).lean(),
+    CourseOffering.find(courseQuery).sort({ courseCode: 1 }).lean(),
     StudentAssignment.find({
       classId: student.classId,
       semester: student.semester,
-      courseOfferingId: { $in: courseIds },
       deletedAt: null,
     }).sort({ dueDate: 1 }).lean(),
     AssignmentSubmission.find({ studentId: student.studentId, deletedAt: null }).lean(),

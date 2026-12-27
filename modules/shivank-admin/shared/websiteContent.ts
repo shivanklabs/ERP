@@ -228,7 +228,7 @@ export const defaultWebsiteContent = {
       },
       {
         id: 'mdu-reappear-notice',
-        title: 'MDU Reappear / Reapper last date notice',
+        title: 'MDU Reappear last date notice',
         category: 'Notice',
         session: 'Examination',
         summary: 'Important deadline notice for MDU Rohtak examination reappear form submission and verification.',
