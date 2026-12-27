@@ -14,6 +14,7 @@ import {
 import { User, type UserRole } from '../../database/models/User.js';
 import { buildNameLoginIdSlug, isDeliverableEmailDomain, normalizeValidPhone } from './securityPolicy.js';
 import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
+import { invalidateHierarchyGraph } from '../../../../shared/auth/backend/hierarchyGraph.js';
 
 const createRequestSchema = z.object({
   displayName: z.string().trim().min(2, 'Full name is required.').max(120),
@@ -54,6 +55,9 @@ const createRequestSchema = z.object({
 const reviewSchema = z.object({
   decision: z.enum(['approve', 'reject']),
   reviewRemarks: z.string().trim().max(300).optional().default(''),
+  assignmentMode: z.enum(['later', 'requested', 'override']).optional().default('later'),
+  assignedClassId: z.string().trim().max(40).optional().default(''),
+  assignedSubjects: z.string().trim().max(240).optional().default(''),
 }).strict();
 
 const objectIdSchema = z.string().regex(/^[a-f\d]{24}$/i);
@@ -307,9 +311,30 @@ facultyAccountRequestAdminRouter.patch(
         return;
       }
 
-      const loginId = await allocateFacultyLoginId(requestDoc.requestedRole as UserRole, requestDoc.displayName);
+      // Normalize legacy CLASS_MENTOR requests into the single unified FACULTY role;
+      // class/subject charge is strictly controlled by HOD assignment mode.
+      const effectiveRole: UserRole =
+        requestDoc.requestedRole === 'STAFF' ? 'STAFF' : 'FACULTY';
+      const loginId = await allocateFacultyLoginId(effectiveRole, requestDoc.displayName);
       const initialPassword = generateSixCharPassword();
       const passwordHash = await bcrypt.hash(initialPassword, 12);
+
+      const resolvedClassId =
+        input.assignmentMode === 'override'
+          ? input.assignedClassId.trim().toUpperCase()
+          : input.assignmentMode === 'requested'
+            ? (requestDoc.assignedClassSection ?? '').trim().toUpperCase()
+            : '';
+      const resolvedSubjects =
+        input.assignmentMode === 'override'
+          ? input.assignedSubjects.trim()
+          : input.assignmentMode === 'requested'
+            ? (requestDoc.subjectsTaught ?? '').trim()
+            : (requestDoc.subjectsTaught ?? '').trim();
+      const mergedSpecialization = [requestDoc.specialization?.trim(), resolvedSubjects]
+        .filter((part, idx, arr) => Boolean(part) && arr.indexOf(part) === idx)
+        .join(' · ')
+        .slice(0, 200);
 
       const createdUser = await User.create({
         loginId,
@@ -322,7 +347,7 @@ facultyAccountRequestAdminRouter.patch(
           employeeCode: requestDoc.employeeCode,
           designation: requestDoc.designation,
           qualification: requestDoc.qualification,
-          specialization: requestDoc.specialization,
+          specialization: mergedSpecialization,
           experienceYears: requestDoc.experienceYears,
           joiningDate: requestDoc.joiningDate,
           phone: requestDoc.phone,
@@ -330,8 +355,9 @@ facultyAccountRequestAdminRouter.patch(
           currentAddress: requestDoc.currentAddress,
         },
         assignments: [{
-          role: requestDoc.requestedRole,
+          role: effectiveRole,
           departmentId: requestDoc.departmentId,
+          ...(resolvedClassId ? { classId: resolvedClassId } : {}),
           permissions: [],
         }],
       });
@@ -344,6 +370,7 @@ facultyAccountRequestAdminRouter.patch(
       requestDoc.createdUserId = createdUser._id;
       requestDoc.createdLoginId = loginId;
       await requestDoc.save();
+      invalidateHierarchyGraph();
 
       await AuditLog.create({
         action: 'FACULTY_REQUEST_APPROVED',
@@ -351,21 +378,29 @@ facultyAccountRequestAdminRouter.patch(
         actorLabel: actor.loginId,
         targetId: String(createdUser._id),
         targetLabel: loginId,
-        summary: `Approved faculty request for ${requestDoc.displayName} (${requestDoc.departmentCode}) and created ${loginId}.`,
+        summary: `Approved faculty request for ${requestDoc.displayName} (${requestDoc.departmentCode}) and created ${loginId} [${input.assignmentMode}${resolvedClassId ? `: ${resolvedClassId}` : ''}].`,
         metadata: {
           requestId: String(requestDoc._id),
           requestedRole: requestDoc.requestedRole,
+          effectiveRole,
+          assignmentMode: input.assignmentMode,
+          assignedClassId: resolvedClassId || null,
+          assignedSubjects: resolvedSubjects || null,
           departmentCode: requestDoc.departmentCode,
         },
       });
 
       const loginUrl = `${resolveErpPublicUrl()}/faculty`;
+      const assignmentLine = resolvedClassId
+        ? `Assigned Class: ${resolvedClassId}${resolvedSubjects ? ` (${resolvedSubjects})` : ''}`
+        : 'Class & Subject Assignment: Pending HOD assignment (you can sign in now and join the department group).';
       const message = [
         `Hello ${requestDoc.displayName},`,
         `Your CampusOS ERP Faculty account has been approved.`,
         `Login URL: ${loginUrl}`,
         `Login ID: ${loginId}`,
         `Temporary Password: ${initialPassword}`,
+        assignmentLine,
         `Please sign in and update your temporary password on first login. You can also update your Login ID inside My Account.`,
       ].join('\n');
 

@@ -40,5 +40,7 @@ const userSchema = new Schema({
 }, { timestamps: true, versionKey: false });
 
 userSchema.index({ 'assignments.role': 1, status: 1, deletedAt: 1 });
+userSchema.index({ 'assignments.departmentId': 1, 'assignments.role': 1, status: 1, deletedAt: 1 });
+userSchema.index({ email: 1, deletedAt: 1 });
 export type UserRecord = InferSchemaType<typeof userSchema>;
 export const User = model('User', userSchema);

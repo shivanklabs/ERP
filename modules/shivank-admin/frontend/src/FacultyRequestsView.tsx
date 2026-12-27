@@ -76,6 +76,9 @@ export default function FacultyRequestsView({
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<FacultyRequestItem | null>(null);
   const [reviewRemarks, setReviewRemarks] = useState('');
+  const [assignmentMode, setAssignmentMode] = useState<'later' | 'requested' | 'override'>('later');
+  const [overrideClassId, setOverrideClassId] = useState('');
+  const [overrideSubjects, setOverrideSubjects] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [approvedInfo, setApprovedInfo] = useState<ApprovedAccountResult | null>(null);
 
@@ -119,7 +122,21 @@ export default function FacultyRequestsView({
           ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
         },
         credentials: 'include',
-        body: JSON.stringify({ decision, reviewRemarks }),
+        body: JSON.stringify({
+          decision,
+          reviewRemarks,
+          ...(decision === 'approve'
+            ? {
+                assignmentMode,
+                ...(assignmentMode === 'override'
+                  ? {
+                      assignedClassId: overrideClassId.trim().toUpperCase(),
+                      assignedSubjects: overrideSubjects.trim(),
+                    }
+                  : {}),
+              }
+            : {}),
+        }),
       });
       const body = (await res.json().catch(() => ({}))) as {
         data?: { createdAccount?: ApprovedAccountResult; message?: string };
@@ -138,6 +155,9 @@ export default function FacultyRequestsView({
       }
       setSelected(null);
       setReviewRemarks('');
+      setAssignmentMode('later');
+      setOverrideClassId('');
+      setOverrideSubjects('');
       await loadItems();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not submit review.');
@@ -349,16 +369,59 @@ export default function FacultyRequestsView({
               <div style={{ gridColumn: '1 / -1' }}><strong>Created Login ID:</strong> <code>{selected.createdLoginId}</code></div>
             )}
             {selected.status === 'pending' && (
-              <div className="field" style={{ gridColumn: '1 / -1', marginTop: 6 }}>
-                <label htmlFor="faculty-review-remarks">Review Remarks (optional)</label>
-                <input
-                  id="faculty-review-remarks"
-                  className="input"
-                  value={reviewRemarks}
-                  onChange={(e) => setReviewRemarks(e.target.value)}
-                  placeholder="Optional note for audit record"
-                />
-              </div>
+              <>
+                <div className="field" style={{ gridColumn: '1 / -1', marginTop: 6 }}>
+                  <label htmlFor="faculty-assignment-mode">Class &amp; Subject Assignment (HOD Decision)</label>
+                  <select
+                    id="faculty-assignment-mode"
+                    className="input"
+                    value={assignmentMode}
+                    onChange={(e) => setAssignmentMode(e.target.value as 'later' | 'requested' | 'override')}
+                  >
+                    <option value="later">Approve &amp; Assign Later (Recommended — 0 random students/groups)</option>
+                    {selected.assignedClassSection && (
+                      <option value="requested">
+                        Approve &amp; Assign Requested Class ({selected.assignedClassSection})
+                      </option>
+                    )}
+                    <option value="override">Approve &amp; Assign Custom Class / Subject (Override)</option>
+                  </select>
+                </div>
+                {assignmentMode === 'override' && (
+                  <>
+                    <div className="field">
+                      <label htmlFor="faculty-override-class">Assigned Class ID *</label>
+                      <input
+                        id="faculty-override-class"
+                        className="input"
+                        value={overrideClassId}
+                        onChange={(e) => setOverrideClassId(e.target.value)}
+                        placeholder="e.g., BCA01"
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="faculty-override-subjects">Assigned Subject(s)</label>
+                      <input
+                        id="faculty-override-subjects"
+                        className="input"
+                        value={overrideSubjects}
+                        onChange={(e) => setOverrideSubjects(e.target.value)}
+                        placeholder="e.g., Maths, Discrete Structures"
+                      />
+                    </div>
+                  </>
+                )}
+                <div className="field" style={{ gridColumn: '1 / -1', marginTop: 6 }}>
+                  <label htmlFor="faculty-review-remarks">Review Remarks (optional)</label>
+                  <input
+                    id="faculty-review-remarks"
+                    className="input"
+                    value={reviewRemarks}
+                    onChange={(e) => setReviewRemarks(e.target.value)}
+                    placeholder="Optional note for audit record"
+                  />
+                </div>
+              </>
             )}
           </div>
         </DialogModal>

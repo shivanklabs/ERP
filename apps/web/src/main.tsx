@@ -110,15 +110,21 @@ function isExamOnly(actor: PortalActor): boolean {
 }
 
 /**
- * Purpose: Determine whether an authenticated actor should route automatically to the Faculty Portal.
+ * Purpose: Determine whether an authenticated actor should route automatically to the Faculty / HOD Department Desk portal.
  * Inputs: Hydrated PortalActor from /api/auth/me.
- * Outputs: Boolean true when user holds FACULTY without administrative, mentor, student, parent, or EXAM_ADMIN roles.
+ * Outputs: Boolean true when user holds FACULTY or HOD without IT_CELL_ADMIN, PRINCIPAL, DEAN, student, parent, or EXAM_ADMIN roles.
  * Side Effects: None.
  */
 function isFacultyOnly(actor: PortalActor): boolean {
   const roles = actor.assignments.map((entry) => entry.role);
-  const hasAdminOrMentor = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(role));
-  return !hasAdminOrMentor && !roles.includes('STUDENT') && !roles.includes('PARENT') && !roles.includes('EXAM_ADMIN') && roles.includes('FACULTY');
+  const hasSuperAdmin = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL'].includes(role));
+  return (
+    !hasSuperAdmin &&
+    !roles.includes('STUDENT') &&
+    !roles.includes('PARENT') &&
+    !roles.includes('EXAM_ADMIN') &&
+    (roles.includes('FACULTY') || roles.includes('HOD') || roles.includes('DEAN'))
+  );
 }
 
 /**

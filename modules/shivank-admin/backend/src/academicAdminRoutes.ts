@@ -846,7 +846,7 @@ academicAdminRouter.get('/attendance', requireAnyRole(...adminRoles, 'CLASS_MENT
       })
       .filter((row) => {
         if (!q) return true;
-        const regex = new RegExp(q, 'i');
+        const regex = new RegExp(escapeRegex(q), 'i');
         return (
           regex.test(row.studentId) ||
           regex.test(row.studentName) ||

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   DialogModal,
@@ -67,6 +67,10 @@ const GROUP_LABELS: Record<'overview' | 'work' | 'academics' | 'operations', str
   operations: 'Operations',
 };
 
+const HodControlPanel = lazy(() => import('./HodControlPanel'));
+const DynamicCustomModuleView = lazy(() => import('./DynamicCustomModuleView'));
+import type { AssignedCustomModule } from './DynamicCustomModuleView';
+
 /**
  * Purpose: Render the backend-driven, role-adaptive Faculty Portal shell (HOD, Dean, Principal, Class Mentor, Faculty, Staff, and IT Cell Admin inspection).
  * Inputs: Optional portalSwitcher items from root App.
@@ -94,7 +98,8 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
   const [authError, setAuthError] = useState('');
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
-  const [activeNav, setActiveNav] = useState<FacultyResource | 'communication'>('dashboard');
+  const [activeNav, setActiveNav] = useState<string>('dashboard');
+  const [customModules, setCustomModules] = useState<AssignedCustomModule[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestionItem[]>([]);
 
@@ -308,7 +313,25 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     setAuthError('');
     setCsrf('');
     window.dispatchEvent(new Event('campusos:auth-changed'));
+    window.location.assign('/erp');
   }
+
+  const loadCustomModules = useCallback(async () => {
+    try {
+      const res = await fetch('/api/faculty/workspace/assigned', { credentials: 'include' });
+      if (!res.ok) return;
+      const body = (await res.json().catch(() => ({}))) as ApiEnvelope<{ items?: AssignedCustomModule[] }>;
+      if (Array.isArray(body.data?.items)) {
+        setCustomModules(body.data.items);
+      }
+    } catch {
+      // Non-fatal: dynamic modules refresh on next reload.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (bootstrap) void loadCustomModules();
+  }, [bootstrap, loadCustomModules]);
 
   const navGroups: NavGroupSpec[] = useMemo(() => {
     if (!bootstrap) return [];
@@ -329,12 +352,29 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
                 : undefined,
         })),
     }));
+    if (customModules.length > 0) {
+      groups.push({
+        label: 'Assigned Modules',
+        items: customModules.map((m) => ({
+          id: `custom:${m.id}` as FacultyResource,
+          label: m.title,
+          icon: RESOURCE_ICONS.tasks,
+          badge: undefined,
+        })),
+      });
+    }
+    if (['HOD', 'DEAN', 'PRINCIPAL', 'IT_CELL_ADMIN'].includes(bootstrap.manifest.highestRole)) {
+      groups.push({
+        label: 'Department Control',
+        items: [{ id: 'hod_control' as FacultyResource, label: 'Dept Management', icon: 'settings', badge: undefined }],
+      });
+    }
     groups.push({
       label: 'Communication',
       items: [{ id: 'communication' as FacultyResource, label: 'Communication Desk', icon: 'bell', badge: undefined }],
     });
     return groups;
-  }, [bootstrap]);
+  }, [bootstrap, customModules]);
 
   if (!authChecked) {
     return (
@@ -460,16 +500,30 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     );
   }
 
-  const currentNav = activeNav === 'communication' ? undefined : bootstrap.manifest.navigation.find((item) => item.id === activeNav);
+  const activeCustomModule = activeNav.startsWith('custom:')
+    ? customModules.find((m) => `custom:${m.id}` === activeNav) ?? null
+    : null;
+  const currentNav =
+    activeNav === 'communication' || activeNav === 'hod_control' || activeCustomModule
+      ? undefined
+      : bootstrap.manifest.navigation.find((item) => item.id === activeNav);
 
   return (
     <PortalShell
       portalLabel="Faculty Portal"
       breadcrumbRoot={bootstrap.manifest.personaLabel}
-      breadcrumbCurrent={activeNav === 'communication' ? 'Communication Desk' : (currentNav?.label ?? 'Overview')}
+      breadcrumbCurrent={
+        activeNav === 'communication'
+          ? 'Communication Desk'
+          : activeNav === 'hod_control'
+            ? 'Dept Management'
+            : activeCustomModule
+              ? activeCustomModule.title
+              : (currentNav?.label ?? 'Overview')
+      }
       navGroups={navGroups}
       activeNavId={activeNav}
-      onSelectNav={(id) => { setActiveNav(id as FacultyResource | 'communication'); setSearchQuery(''); }}
+      onSelectNav={(id) => { setActiveNav(id); setSearchQuery(''); }}
       footerTitle={bootstrap.manifest.highestRole.replaceAll('_', ' ')}
       footerCaption={`Rank ${bootstrap.manifest.hierarchyRank} · ${bootstrap.manifest.scopeSummary}`}
       searchQuery={searchQuery}
@@ -644,8 +698,8 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
                 onChange={(e) => setNotifChannel(e.target.value as 'email' | 'whatsapp' | 'sms' | 'in_app')}
               >
                 <option value="email">Email only</option>
-                <option value="whatsapp">WhatsApp only</option>
-                <option value="sms">SMS only</option>
+                <option value="whatsapp" disabled>WhatsApp (Currently unavailable)</option>
+                <option value="sms" disabled>SMS (Currently unavailable)</option>
                 <option value="in_app">In-App only (no external alert)</option>
               </select>
             </div>
@@ -655,7 +709,25 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
           </form>
         </DialogModal>
       )}
-      {activeNav === 'communication' ? (
+      {activeCustomModule ? (
+        <Suspense fallback={<EmptyState message="Loading assigned module…" />}>
+          <DynamicCustomModuleView
+            api={api}
+            moduleDef={activeCustomModule}
+            onToast={showToast}
+          />
+        </Suspense>
+      ) : activeNav === 'hod_control' && ['HOD', 'DEAN', 'PRINCIPAL', 'IT_CELL_ADMIN'].includes(bootstrap.manifest.highestRole) ? (
+        <Suspense fallback={<EmptyState message="Loading Department Management…" />}>
+          <HodControlPanel
+            api={api}
+            csrf={csrf}
+            scopeSummary={bootstrap.manifest.scopeSummary}
+            onToast={showToast}
+            onModulesChanged={() => { void loadCustomModules(); }}
+          />
+        </Suspense>
+      ) : activeNav === 'communication' ? (
         <EmbeddedCommDesk mode="faculty" />
       ) : bootstrap.manifest.navigation.length === 0 ? (
         <InlineNotice tone="warning" title="No modules assigned">
@@ -673,9 +745,9 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
         <FacultyAssignmentsDesk api={api} manifest={bootstrap.manifest} onToast={showToast} />
       ) : activeNav === 'marks' ? (
         <FacultyMarksDesk api={api} manifest={bootstrap.manifest} onToast={showToast} />
-      ) : activeNav ? (
+      ) : activeNav && activeNav !== 'hod_control' && !activeNav.startsWith('custom:') ? (
         <FacultyScopedResourceView
-          resource={activeNav}
+          resource={activeNav as 'courses' | 'students' | 'timetable' | 'announcements' | 'gatepasses' | 'reports'}
           api={api}
           manifest={bootstrap.manifest}
           searchQuery={searchQuery}

@@ -46,3 +46,43 @@
   - Keep post-login route guards aligned with each role's owning portal.
 - **No silent white screens:** Keep `PortalErrorBoundary` and stale-chunk auto-reload active, and always surface exact user-safe API error messages with HTTP status and `[Ref: requestId]` (never raw stack traces).
 - **Merge checklist:** Before approving or merging any PR, confirm: clean diff with no unintended files/duplication, zero conflict markers, passing build + tests, no hardcoded secrets/credentials, and no duplicate branches left behind.
+
+## Lean Code & Ponytail Standard (Mandatory)
+
+- **Always use `ponytail` mode (`full` default)** on every coding, bugfix, refactoring, and review task unless explicitly told otherwise.
+- **Smallest complete change:** Write the minimum code that fully solves the task. Reuse existing helpers, shared UI primitives, and installed dependencies — never add abstractions, wrappers, options, or "for later" code nobody asked for.
+- **Deletion beats addition:** Remove dead code, unused imports, redundant helpers, and unnecessary lines while keeping every trust-boundary check, Zod validation, CSRF guard, auth scope check, error handler, and AuditLog intact.
+- **Debug before merging:** Never ship or merge without running `npm run build` and the relevant module tests (`test:admin`, `test:parent`, `test:faculty`, `test:exam`, `test:comm`, `test:finance`).
+
+## ERP Backend Engineering Rules (Node.js + Express + MongoDB)
+
+### 1. Mandatory Research Phase (NEVER Skip)
+Before writing or editing ANY code:
+- Inspect `package.json` to confirm module system (CommonJS `require` vs ESM `import`), installed packages, and scripts.
+- Read ALL relevant existing files first: Mongoose models, controllers, routes, auth/RBAC middlewares, and central error handlers.
+- Never guess field names, enum values, `ref` names, middleware signatures, or `req.user` properties. Verify them directly from the codebase.
+
+### 2. Plan-First Gate
+For any new feature or multi-file change:
+1. First present a brief plan:
+   - Existing files read and key patterns found
+   - Files to create/modify
+   - API endpoints, request/response contract, and role permissions
+   - Edge cases handled
+2. Wait for user confirmation before writing code (unless the user explicitly says "implement directly").
+
+### 3. Strict Node.js, Express & MongoDB Guardrails
+- **Module Consistency:** Match the project's existing import/export style and folder structure strictly.
+- **Input & ID Validation:** Validate all `req.body`, `req.params`, and `req.query` inputs. Always check `mongoose.Types.ObjectId.isValid(id)` before querying by ID.
+- **No Mass Assignment:** Never pass raw `req.body` directly into `Model.create()` or `findByIdAndUpdate()`. Explicitly whitelist allowed fields.
+- **Safe Updates:** Always use `{ new: true, runValidators: true }` on Mongoose updates.
+- **Auth & RBAC:** Never create an ERP route without verifying authentication and role-based access middleware matching existing routes.
+- **Error Handling & Responses:** Wrap async handlers properly (or use the project's existing async wrapper) and strictly match the project's standard JSON response format. Never swallow errors silently.
+- **Multi-Step Writes:** If an operation updates multiple collections (e.g., fee + ledger, attendance + summary), check if transactions or rollback handling is needed.
+
+### 4. Zero-Bug Self-Verification (After Editing)
+Before marking any task complete:
+- Trace the full request lifecycle: Route -> Middleware -> Validation -> Controller -> Model -> Response.
+- Verify every import path and exported function name exists.
+- Run syntax/lint checks (`node --check <modified-file>` or existing npm lint/test scripts) and fix all errors.
+- Do not leave `TODO`s, mock data, or half-wired routes.

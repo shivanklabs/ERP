@@ -22,7 +22,7 @@ const ExamPortal = lazy(portalLoaders.exam);
 const CommunicationPortal = lazy(portalLoaders.comm);
 
 type PortalMode = 'admin' | 'faculty' | 'student' | 'library' | 'parent' | 'exam' | 'finance' | 'comm';
-const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR']);
+const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'CLASS_MENTOR']);
 
 /**
  * Purpose: Resolve explicit portal selection from browser pathname or URL hash.
@@ -89,7 +89,7 @@ export default function App() {
             if (userRoles.includes('EXAM_ADMIN')) setPortal('exam');
             else if (userRoles.includes('STUDENT')) setPortal('student');
             else if (userRoles.includes('PARENT')) setPortal('parent');
-            else if (userRoles.includes('FACULTY')) setPortal('faculty');
+            else if (userRoles.includes('HOD') || userRoles.includes('FACULTY')) setPortal('faculty');
             else setPortal('library');
           }
         })
@@ -102,6 +102,21 @@ export default function App() {
       window.removeEventListener('campusos:auth-changed', syncRoles);
     };
   }, []);
+
+  // Keep browser document.title synced with the active portal when switching.
+  useEffect(() => {
+    const titles: Record<PortalMode, string> = {
+      admin: 'CampusOS | Admin Portal',
+      faculty: 'CampusOS | Faculty Portal',
+      student: 'CampusOS | Student Portal',
+      library: 'CampusOS | Library Portal',
+      exam: 'CampusOS | Exam Cell Portal',
+      finance: 'CampusOS | Finance Portal',
+      parent: 'CampusOS | Parent Portal',
+      comm: 'CampusOS | Communication Desk',
+    };
+    document.title = titles[portal] ?? 'CampusOS | College ERP';
+  }, [portal]);
 
   // Warm sibling portal chunks once after idle for IT_CELL_ADMIN so switching portals feels instantaneous.
   useEffect(() => {

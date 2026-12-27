@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
+import { getHierarchySnapshot, getSubordinateUserIds } from '../../../../shared/auth/backend/hierarchyGraph.js';
+import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 import { AdminSetting } from '../../../shivank-admin/database/models/AdminSetting.js';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { Department } from '../../../shivank-admin/database/models/Department.js';
@@ -190,7 +192,7 @@ function buildStudentScopeFilter(actor: Actor, manifest: WorkspaceManifest): Rec
  * Outputs: MongoDB query filter object for StudentProfile.
  * Side Effects: Reads CourseTeachingBinding when actor is a regular FACULTY member.
  */
-async function resolveStrictStudentScopeFilter(
+export async function resolveStrictStudentScopeFilter(
   actor: Actor,
   manifest: WorkspaceManifest,
 ): Promise<Record<string, unknown>> {
@@ -281,7 +283,7 @@ async function countPendingGatepassesInScope(actor: Actor, manifest: WorkspaceMa
   if (isCollegeWideActor(actor)) {
     return GatepassRequest.countDocuments({ status: 'pending', deletedAt: null });
   }
-  const studentFilter = buildStudentScopeFilter(actor, manifest);
+  const studentFilter = await resolveStrictStudentScopeFilter(actor, manifest);
   const studentIds = await StudentProfile.distinct('studentId', studentFilter);
   if (!studentIds.length) return 0;
   return GatepassRequest.countDocuments({
@@ -299,7 +301,7 @@ async function countPendingGatepassesInScope(actor: Actor, manifest: WorkspaceMa
  */
 export async function getFacultyDashboard(actor: Actor, manifest: WorkspaceManifest) {
   const courseFilter = buildCourseScopeFilter(actor, manifest);
-  const studentFilter = buildStudentScopeFilter(actor, manifest);
+  const studentFilter = await resolveStrictStudentScopeFilter(actor, manifest);
   const todayDay = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][new Date().getDay()];
 
   const [
@@ -373,17 +375,8 @@ export async function getFacultyDashboard(actor: Actor, manifest: WorkspaceManif
  * Side Effects: Queries User collection.
  */
 async function countScopedDirectoryUsers(actor: Actor, manifest: WorkspaceManifest): Promise<number> {
-  const filter: Record<string, unknown> = {
-    status: 'active',
-    deletedAt: null,
-    'assignments.role': { $in: FACULTY_PORTAL_ROLES },
-  };
-  if (!isCollegeWideActor(actor)) {
-    const deptIds = toObjectIds(manifest.departmentIds);
-    if (!deptIds.length) return 0;
-    filter['assignments.departmentId'] = { $in: deptIds };
-  }
-  return User.countDocuments(filter);
+  const snapshot = await getHierarchySnapshot();
+  return getSubordinateUserIds(snapshot, actor.id, manifest.hierarchyRank).size;
 }
 
 /**
@@ -796,16 +789,15 @@ export async function listFacultyDirectory(actor: Actor, manifest: WorkspaceMani
     throw new FacultyServiceError(403, 'Directory access is disabled for your role.');
   }
 
+  const snapshot = await getHierarchySnapshot();
+  const subordinateIds = Array.from(getSubordinateUserIds(snapshot, actor.id, manifest.hierarchyRank));
+  if (!subordinateIds.length) return [];
+
   const filter: Record<string, unknown> = {
+    _id: { $in: toObjectIds(subordinateIds) },
     status: 'active',
     deletedAt: null,
-    'assignments.role': { $in: FACULTY_PORTAL_ROLES },
   };
-  if (!isCollegeWideActor(actor)) {
-    const deptIds = toObjectIds(manifest.departmentIds);
-    if (!deptIds.length) return [];
-    filter['assignments.departmentId'] = { $in: deptIds };
-  }
   const escaped = escapeRegex(q.trim());
   if (escaped) {
     filter.$or = [
@@ -821,29 +813,31 @@ export async function listFacultyDirectory(actor: Actor, manifest: WorkspaceMani
   ]);
   const deptMap = new Map(departments.map((d) => [String(d._id), d]));
 
-  return users.map((u) => {
-    const role = resolveHighestFacultyRole(
-      u.assignments.map((a) => ({
-        role: a.role,
-        departmentId: a.departmentId ? String(a.departmentId) : undefined,
-        classId: a.classId ?? undefined,
-        permissions: a.permissions,
-      })),
-    ) ?? 'STAFF';
-    const primaryDept = u.assignments.find((a) => a.departmentId)?.departmentId;
-    const dept = primaryDept ? deptMap.get(String(primaryDept)) : undefined;
-    return {
-      id: String(u._id),
-      loginId: u.loginId,
-      displayName: u.displayName,
-      email: u.email ?? '',
-      role,
-      rank: ROLE_HIERARCHY_RANK[role],
-      departmentCode: dept?.code ?? '',
-      departmentName: dept?.name ?? '',
-      classIds: extractClassIds(u.assignments.map((a) => ({ role: a.role, classId: a.classId ?? undefined }))),
-    };
-  });
+  return users
+    .map((u) => {
+      const role = resolveHighestFacultyRole(
+        u.assignments.map((a) => ({
+          role: a.role,
+          departmentId: a.departmentId ? String(a.departmentId) : undefined,
+          classId: a.classId ?? undefined,
+          permissions: a.permissions,
+        })),
+      ) ?? 'STAFF';
+      const primaryDept = u.assignments.find((a) => a.departmentId)?.departmentId;
+      const dept = primaryDept ? deptMap.get(String(primaryDept)) : undefined;
+      return {
+        id: String(u._id),
+        loginId: u.loginId,
+        displayName: u.displayName,
+        email: u.email ?? '',
+        role,
+        rank: ROLE_HIERARCHY_RANK[role],
+        departmentCode: dept?.code ?? '',
+        departmentName: dept?.name ?? '',
+        classIds: extractClassIds(u.assignments.map((a) => ({ role: a.role, classId: a.classId ?? undefined }))),
+      };
+    })
+    .filter((entry) => entry.rank < manifest.hierarchyRank);
 }
 
 /**
@@ -1357,6 +1351,46 @@ export async function createFacultyAnnouncement(
   });
 
   await writeFacultyAudit(actor, 'FACULTY_ANNOUNCEMENT_PUBLISHED', `Published notice "${created.title}".`, String(created._id), created.title);
+
+  // Email published announcement to active scoped students & faculty (non-blocking, capped safely).
+  if (process.env.BREVO_API_KEY?.trim() || process.env.EMAIL_WEBHOOK_URL?.trim()) {
+    const userQuery: Record<string, unknown> = { status: 'active', deletedAt: null, email: { $ne: '' } };
+    if (input.audienceScope === 'department' && targetDeptId && mongoose.isValidObjectId(targetDeptId)) {
+      userQuery['assignments.departmentId'] = new mongoose.Types.ObjectId(targetDeptId);
+      userQuery['assignments.role'] = { $in: ['STUDENT', 'FACULTY', 'CLASS_MENTOR', 'HOD'] };
+    } else if (input.audienceScope === 'class' && input.classId) {
+      userQuery['assignments.classId'] = input.classId.toUpperCase();
+      userQuery['assignments.role'] = { $in: ['STUDENT', 'CLASS_MENTOR', 'FACULTY'] };
+    } else {
+      userQuery['assignments.role'] = { $in: ['STUDENT', 'FACULTY', 'CLASS_MENTOR', 'HOD'] };
+    }
+    const portalUrl = `${resolveErpPublicUrl()}/erp`;
+    void User.find(userQuery)
+      .select('displayName email')
+      .limit(250)
+      .lean()
+      .then((recipients) =>
+        Promise.allSettled(
+          recipients
+            .filter((r) => typeof r.email === 'string' && r.email.includes('@'))
+            .map((r) =>
+              dispatchAccountNotification({
+                recipientName: r.displayName || 'CampusOS User',
+                email: r.email as string,
+                subject: `[${input.category.toUpperCase()}] ${input.title}`,
+                message: [
+                  `Hello ${r.displayName || 'User'},`,
+                  input.message,
+                  `Open ${portalUrl} for full details.`,
+                ].join('\n\n'),
+                preferredChannel: 'email',
+              }),
+            ),
+        ),
+      )
+      .catch(() => undefined);
+  }
+
   return { id: String(created._id), title: created.title };
 }
 
@@ -1370,7 +1404,8 @@ export async function listFacultyGatepasses(actor: Actor, manifest: WorkspaceMan
   if (!manifest.capabilities.gatepasses.read) {
     throw new FacultyServiceError(403, 'Gate pass access is disabled for your role.');
   }
-  const students = await StudentProfile.find(buildStudentScopeFilter(actor, manifest))
+  const strictStudentFilter = await resolveStrictStudentScopeFilter(actor, manifest);
+  const students = await StudentProfile.find(strictStudentFilter)
     .select('studentId fullName classId rollNumber')
     .lean();
   const studentMap = new Map(students.map((s) => [s.studentId, s]));
@@ -1419,7 +1454,8 @@ export async function decideFacultyGatepass(
   if (!reqDoc) throw new FacultyServiceError(404, 'Gate pass request not found.');
 
   if (!isCollegeWideActor(actor)) {
-    const inScope = await StudentProfile.exists({ studentId: reqDoc.studentId, ...buildStudentScopeFilter(actor, manifest) });
+    const strictStudentFilter = await resolveStrictStudentScopeFilter(actor, manifest);
+    const inScope = await StudentProfile.exists({ studentId: reqDoc.studentId, ...strictStudentFilter });
     if (!inScope) throw new FacultyServiceError(403, 'This student is outside your authorized department or class scope.');
   }
 
@@ -1451,12 +1487,13 @@ export async function getFacultyReportSummary(actor: Actor, manifest: WorkspaceM
     taskFilter.departmentId = { $in: toObjectIds(manifest.departmentIds) };
   }
 
+  const strictStudentFilter = await resolveStrictStudentScopeFilter(actor, manifest);
   const [taskCounts, studentsCount, coursesCount, pendingGatepasses] = await Promise.all([
     FacultyTask.aggregate<{ _id: string; count: number }>([
       { $match: taskFilter },
       { $group: { _id: '$status', count: { $sum: 1 } } },
     ]),
-    StudentProfile.countDocuments(buildStudentScopeFilter(actor, manifest)),
+    StudentProfile.countDocuments(strictStudentFilter),
     CourseOffering.countDocuments(buildCourseScopeFilter(actor, manifest)),
     countPendingGatepassesInScope(actor, manifest),
   ]);

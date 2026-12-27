@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type { NextFunction, Request, Response } from 'express';
 import { User } from '../../../modules/shivank-admin/database/models/User.js';
 export { createCsrfToken, csrfMatches } from './csrf.js';
@@ -54,7 +55,9 @@ export async function requireAuthenticated(req: Request, res: Response, next: Ne
 }
 
 export async function deleteUserSessions(userId: string, exceptSessionId?: string) {
-  const filter: Record<string, unknown> = { session: { $regex: `"userId":"${userId}"` } };
+  if (!mongoose.isValidObjectId(userId)) return;
+  const escapedId = userId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const filter: Record<string, unknown> = { session: { $regex: `"userId"\\s*:\\s*"${escapedId}"` } };
   if (exceptSessionId) filter._id = { $ne: exceptSessionId };
   await User.db.collection('sessions').deleteMany(filter);
 }

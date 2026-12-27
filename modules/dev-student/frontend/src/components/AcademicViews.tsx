@@ -484,8 +484,8 @@ export function ProfileView({
                 onChange={(e) => setAlertChannel(e.target.value as 'email' | 'whatsapp' | 'sms' | 'in_app')}
               >
                 <option value="email">Email</option>
-                <option value="whatsapp">WhatsApp</option>
-                <option value="sms">SMS</option>
+                <option value="whatsapp" disabled>WhatsApp (Currently unavailable)</option>
+                <option value="sms" disabled>SMS (Currently unavailable)</option>
                 <option value="in_app">In-App Only</option>
               </select>
             </div>
