@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { getModulePolicyValue } from '../../../shivank-admin/backend/src/controlPlaneRegistry.js';
 import { requireAuthenticated } from '../../../../shared/auth/backend/sessionAuth.js';
 import {
   handleAcknowledgeNotification,
@@ -65,4 +66,11 @@ parentRouter.get('/children/:studentId/library', requireAuthorizedChild('library
 parentRouter.get('/notifications', handleListNotifications);
 parentRouter.post('/notifications/:notificationId/acknowledge', handleAcknowledgeNotification);
 parentRouter.get('/inquiries', handleListParentInquiries);
-parentRouter.post('/inquiries', handleCreateParentInquiry);
+parentRouter.post('/inquiries', async (req, res, next) => {
+  const allowInquiries = await getModulePolicyValue('parent', 'allowGuardianInquiries', true);
+  if (!allowInquiries) {
+    res.status(403).json({ error: 'Guardian inquiries are temporarily disabled by IT Cell Admin policy.' });
+    return;
+  }
+  next();
+}, handleCreateParentInquiry);

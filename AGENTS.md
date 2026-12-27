@@ -64,6 +64,13 @@
 - **Deletion beats addition:** Remove dead code, unused imports, redundant helpers, and unnecessary lines while keeping every trust-boundary check, Zod validation, CSRF guard, auth scope check, error handler, and AuditLog intact.
 - **Debug before merging:** Never ship or merge without running `npm run build` and the relevant module tests (`test:admin`, `test:parent`, `test:faculty`, `test:exam`, `test:comm`, `test:finance`).
 
+## Admin Control Plane Contract (Mandatory for All Modules)
+
+- No module owner may directly edit `modules/shivank-admin` to expose module rules or emergency override actions.
+- Every module must export a typed `adminContract.ts` from its own backend folder defining its configurable `policies` (JSON-schema-like metadata) and safe `overrides` (backed by module service methods, never raw DB updates).
+- All Admin-invoked mutations must enforce optimistic concurrency (`409 Conflict` on stale updates), require a non-empty `reason`, and write a `before`/`after` JSON diff to `AuditLog`.
+- `IT_CELL_ADMIN` retains full cross-portal control via the Control Plane without duplicating daily clerical UIs inside Admin.
+
 ## ERP Backend Engineering Rules (Node.js + Express + MongoDB)
 
 ### 1. Mandatory Research Phase (NEVER Skip)

@@ -7,6 +7,7 @@ import { BookRequest } from '../../database/models/BookRequest.js';
 import { ClassCourseMapping } from '../../database/models/ClassCourseMapping.js';
 import { LibraryAlert, type AlertChannel } from '../../database/models/LibraryAlert.js';
 import { LibraryBook } from '../../database/models/LibraryBook.js';
+import { getModulePolicyValue } from '../../../shivank-admin/backend/src/controlPlaneRegistry.js';
 import { LibraryPolicy } from '../../database/models/LibraryPolicy.js';
 import { OnlineResource } from '../../database/models/OnlineResource.js';
 import { ResourceBookmark } from '../../database/models/ResourceBookmark.js';
@@ -41,15 +42,21 @@ export type ResolvedDepartmentPolicy = {
  * Side Effects: Queries LibraryPolicy collection.
  */
 export async function getDepartmentPolicyConfig(departmentId: string): Promise<ResolvedDepartmentPolicy> {
-  const saved = await LibraryPolicy.findOne({ departmentId }).lean();
+  const [saved, cpFineRate, cpGraceDays, cpLoanDays, cpMaxIssues] = await Promise.all([
+    LibraryPolicy.findOne({ departmentId }).lean(),
+    getModulePolicyValue('library', 'fineRatePerDay', FINE_RATE_PER_DAY),
+    getModulePolicyValue('library', 'graceDays', 0),
+    getModulePolicyValue('library', 'defaultLoanDays', DEFAULT_LOAN_DAYS),
+    getModulePolicyValue('library', 'studentMaxIssues', MAX_ACTIVE_ISSUES_PER_BORROWER),
+  ]);
   return {
     departmentId,
-    studentMaxIssues: saved?.studentMaxIssues ?? MAX_ACTIVE_ISSUES_PER_BORROWER,
+    studentMaxIssues: saved?.studentMaxIssues ?? cpMaxIssues,
     facultyMaxIssues: saved?.facultyMaxIssues ?? 8,
     staffMaxIssues: saved?.staffMaxIssues ?? MAX_ACTIVE_ISSUES_PER_BORROWER,
-    defaultLoanDays: saved?.defaultLoanDays ?? DEFAULT_LOAN_DAYS,
-    fineRatePerDay: saved?.fineRatePerDay ?? FINE_RATE_PER_DAY,
-    graceDays: saved?.graceDays ?? 0,
+    defaultLoanDays: saved?.defaultLoanDays ?? cpLoanDays,
+    fineRatePerDay: saved?.fineRatePerDay ?? cpFineRate,
+    graceDays: saved?.graceDays ?? cpGraceDays,
     holidayDates: saved?.holidayDates ?? [],
   };
 }

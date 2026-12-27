@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { actorFrom, csrfMatches, requireAnyRole, requireAuthenticated } from '../../../shared/auth/backend/sessionAuth.js';
+import { getModulePolicyValue } from '../../shivank-admin/backend/src/controlPlaneRegistry.js';
 import { AuditLog } from '../../shivank-admin/database/models/AuditLog.js';
 import { User } from '../../shivank-admin/database/models/User.js';
 import { getFinanceContractForStudent } from '../../saurabh-library/backend/src/contracts.js';
@@ -39,6 +40,19 @@ async function audit(res: Response, action: string, targetId: string) {
   await AuditLog.create({ actorId: actor.id, actorLabel: actor.loginId,
     action: 'FINANCE_' + action, targetId, summary: 'Finance • ' + action.replaceAll('_', ' ') });
 }
+
+financeRouter.use(async (req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase()) || req.path === '/access') {
+    next();
+    return;
+  }
+  const readOnly = await getModulePolicyValue('finance', 'readOnlyMode', false);
+  if (readOnly && !res.locals.admin) {
+    res.status(503).json({ error: 'Finance portal is temporarily in read-only mode by IT Cell Admin policy.' });
+    return;
+  }
+  next();
+});
 
 registerPosting(financeRouter, audit);
 registerBooks(financeRouter, audit);

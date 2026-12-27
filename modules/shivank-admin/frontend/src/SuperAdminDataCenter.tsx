@@ -7,7 +7,63 @@ import {
   StatusBadge,
 } from '../../../../shared/components/src';
 
-type Tab = 'student' | 'faculty' | 'exams' | 'finance' | 'library' | 'groups';
+type Tab = 'student' | 'faculty' | 'exams' | 'finance' | 'library' | 'groups' | 'policies' | 'requests';
+
+interface PolicyFieldSpec {
+  key: string;
+  label: string;
+  type: 'number' | 'boolean' | 'string';
+  defaultValue: number | boolean | string;
+  description?: string;
+  min?: number;
+  max?: number;
+  maxLength?: number;
+}
+
+interface RegisteredModule {
+  moduleId: string;
+  label: string;
+  description: string;
+  policies: PolicyFieldSpec[];
+  values: Record<string, number | boolean | string>;
+  updatedAt: string | null;
+  overrides: Array<{ key: string; label: string; description: string; danger: boolean }>;
+}
+
+interface OverrideRequestRow {
+  id: string;
+  moduleId: string;
+  actionKey: string;
+  targetId: string;
+  reason: string;
+  status: 'pending' | 'executed' | 'rejected';
+  requestedByName: string;
+  requestedByLoginId: string;
+  executedByLoginId: string;
+  executedAt: string | null;
+  createdAt: string;
+}
+
+/**
+ * Purpose: Execute an authenticated CSRF-protected request against /api/admin/*.
+ * Inputs: full suffix under /api/admin, CSRF token, optional RequestInit.
+ * Outputs: Resolved response data payload of type T.
+ * Side Effects: Performs network request with session cookies.
+ */
+async function adminFetch<T>(path: string, csrf: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method ?? 'GET').toUpperCase();
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrf) headers.set('X-CSRF-Token', csrf);
+  const res = await fetch(`/api/admin${path}`, { ...init, method, headers, credentials: 'include' });
+  const body = (await res.json().catch(() => ({}))) as { data?: T; error?: string; requestId?: string };
+  if (!res.ok) {
+    const msg = body.error || `Request failed (HTTP ${res.status})`;
+    const suffix = res.status === 409 ? ' — Reload this tab and retry.' : '';
+    throw new Error((body.requestId ? `${msg} [Ref: ${body.requestId}]` : msg) + suffix);
+  }
+  return body.data as T;
+}
 
 interface ExamResultRow {
   id: string;
@@ -161,6 +217,9 @@ export default function SuperAdminDataCenter({
   const [groupRows, setGroupRows] = useState<CommGroupRow[]>([]);
   const [examRows, setExamRows] = useState<ExamResultRow[]>([]);
   const [libraryRows, setLibraryRows] = useState<LibraryIssueRow[]>([]);
+  const [modules, setModules] = useState<RegisteredModule[]>([]);
+  const [policyDrafts, setPolicyDrafts] = useState<Record<string, Record<string, number | boolean | string>>>({});
+  const [overrideRows, setOverrideRows] = useState<OverrideRequestRow[]>([]);
   const [addMemberLogin, setAddMemberLogin] = useState<Record<string, string>>({});
 
   async function runSearch(event?: FormEvent, overrideTab?: Tab) {
@@ -185,12 +244,66 @@ export default function SuperAdminDataCenter({
       } else if (active === 'library') {
         const res = await dataFetch<{ items?: LibraryIssueRow[] }>(`/library${qs}`, csrf);
         setLibraryRows(Array.isArray(res?.items) ? res.items : []);
+      } else if (active === 'policies') {
+        const res = await adminFetch<{ modules?: RegisteredModule[] }>('/control-plane/registry', csrf);
+        const list = Array.isArray(res?.modules) ? res.modules : [];
+        setModules(list);
+        const drafts: Record<string, Record<string, number | boolean | string>> = {};
+        for (const m of list) drafts[m.moduleId] = { ...m.values };
+        setPolicyDrafts(drafts);
+      } else if (active === 'requests') {
+        const res = await adminFetch<{ items?: OverrideRequestRow[] }>('/override-requests', csrf);
+        setOverrideRows(Array.isArray(res?.items) ? res.items : []);
       } else {
         const res = await dataFetch<{ items?: CommGroupRow[] }>(`/comm/groups${qs}`, csrf);
         setGroupRows(Array.isArray(res?.items) ? res.items : []);
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to fetch records.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveModulePolicy(mod: RegisteredModule) {
+    const reason = window.prompt(`Reason for updating ${mod.label} policies (required for audit log):`);
+    if (!reason?.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      await adminFetch(`/control-plane/policies/${encodeURIComponent(mod.moduleId)}`, csrf, {
+        method: 'PUT',
+        body: JSON.stringify({
+          values: policyDrafts[mod.moduleId] ?? mod.values,
+          reason: reason.trim(),
+          expectedUpdatedAt: mod.updatedAt,
+        }),
+      });
+      onChanged(`${mod.label} policies saved & audited.`);
+      await runSearch(undefined, 'policies');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Failed to save module policies.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleExecuteOverride(row: OverrideRequestRow, decision: 'execute' | 'reject') {
+    const confirmWord = decision === 'execute' ? window.prompt(`Type "${row.actionKey}" to confirm execution on ${row.targetId}:`) : row.actionKey;
+    if (confirmWord !== row.actionKey) return;
+    const reason = window.prompt(`Reason to ${decision} request ${row.moduleId}.${row.actionKey} (required for audit log):`);
+    if (!reason?.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      await adminFetch(`/override-requests/${row.id}/execute`, csrf, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision, reason: reason.trim() }),
+      });
+      onChanged(`Override request ${decision === 'execute' ? 'executed' : 'rejected'} & audited.`);
+      await runSearch(undefined, 'requests');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Failed to process override request.');
     } finally {
       setBusy(false);
     }
@@ -304,6 +417,8 @@ export default function SuperAdminDataCenter({
     { id: 'finance', label: 'Finance Invoices' },
     { id: 'library', label: 'Library' },
     { id: 'groups', label: 'Comm Groups' },
+    { id: 'policies', label: 'Module Policies' },
+    { id: 'requests', label: 'Emergency Requests' },
   ];
 
   return (
@@ -553,6 +668,104 @@ export default function SuperAdminDataCenter({
                           <button type="button" className="table-action" style={{ color: '#B83232' }} onClick={() => void handleVoidInvoice(inv.invoiceNo)}>
                             Void
                           </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
+
+        {tab === 'policies' && (
+          modules.length === 0 ? (
+            <EmptyState message="Click Search to load registered Control Plane module policies." />
+          ) : (
+            <div style={{ display: 'grid', gap: 14 }}>
+              {modules.map((mod) => (
+                <div key={mod.moduleId} style={{ border: '1px solid var(--border-grid)', padding: 12, display: 'grid', gap: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <div>
+                      <strong>{mod.label}</strong> <span className="muted">({mod.moduleId})</span>
+                      {mod.description && <div className="muted" style={{ fontSize: 12 }}>{mod.description}</div>}
+                    </div>
+                    <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void handleSaveModulePolicy(mod)}>
+                      Save Policies
+                    </button>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+                    {mod.policies.map((f) => {
+                      const val = policyDrafts[mod.moduleId]?.[f.key] ?? f.defaultValue;
+                      return (
+                        <label key={f.key} style={{ display: 'grid', gap: 4, fontSize: 12 }}>
+                          <strong>{f.label}</strong>
+                          {f.type === 'boolean' ? (
+                            <input
+                              type="checkbox"
+                              checked={Boolean(val)}
+                              onChange={(e) =>
+                                setPolicyDrafts((prev) => ({
+                                  ...prev,
+                                  [mod.moduleId]: { ...(prev[mod.moduleId] ?? mod.values), [f.key]: e.target.checked },
+                                }))
+                              }
+                            />
+                          ) : (
+                            <input
+                              className="input"
+                              type={f.type === 'number' ? 'number' : 'text'}
+                              min={f.min}
+                              max={f.max}
+                              maxLength={f.maxLength}
+                              value={String(val)}
+                              onChange={(e) =>
+                                setPolicyDrafts((prev) => ({
+                                  ...prev,
+                                  [mod.moduleId]: {
+                                    ...(prev[mod.moduleId] ?? mod.values),
+                                    [f.key]: f.type === 'number' ? Number(e.target.value) : e.target.value,
+                                  },
+                                }))
+                              }
+                            />
+                          )}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )
+        )}
+
+        {tab === 'requests' && (
+          overrideRows.length === 0 ? (
+            <EmptyState message="No emergency override requests found." />
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead><tr><th>Module / Action</th><th>Target</th><th>Reason</th><th>Requested By</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                  {overrideRows.map((r) => (
+                    <tr key={r.id}>
+                      <td><strong>{r.moduleId}.{r.actionKey}</strong></td>
+                      <td className="tabular-nums">{r.targetId}</td>
+                      <td>{r.reason}</td>
+                      <td>{r.requestedByName} ({r.requestedByLoginId})</td>
+                      <td><StatusBadge tone={r.status === 'executed' ? 'ok' : r.status === 'rejected' ? 'bad' : 'warn'}>{r.status}</StatusBadge></td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        {r.status === 'pending' && (
+                          <>
+                            <button type="button" className="table-action" disabled={busy} onClick={() => void handleExecuteOverride(r, 'execute')}>
+                              Execute
+                            </button>
+                            {' '}
+                            <button type="button" className="table-action" style={{ color: '#B83232' }} disabled={busy} onClick={() => void handleExecuteOverride(r, 'reject')}>
+                              Reject
+                            </button>
+                          </>
                         )}
                       </td>
                     </tr>
