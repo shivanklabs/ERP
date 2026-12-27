@@ -6,7 +6,9 @@ import { AuditLog } from '../../shivank-admin/database/models/AuditLog.js';
 import { User } from '../../shivank-admin/database/models/User.js';
 import { getFinanceContractForStudent } from '../../saurabh-library/backend/src/contracts.js';
 import { Invoice, Structure, FineReview, FinanceAccess } from '../database/models.js';
-import { line } from './ledger.js';
+import { registerPosting } from './posting.js';
+import { registerBooks } from './books.js';
+import { line, paidExpression } from './ledger.js';
 
 export const financeRouter = Router();
 financeRouter.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
@@ -38,6 +40,9 @@ async function audit(res: Response, action: string, targetId: string) {
     action: 'FINANCE_' + action, targetId, summary: 'Finance • ' + action.replaceAll('_', ' ') });
 }
 
+registerPosting(financeRouter, audit);
+registerBooks(financeRouter, audit);
+
 financeRouter.get('/workspace', async (_req, res) => {
   const actor = actorFrom(res);
   const structures = await Structure.find().sort({ dueDate: -1 }).select('code title semester grossPaise dueDate');
@@ -68,6 +73,35 @@ financeRouter.post('/invoices', async (req, res) => {
   res.status(201).json({ data: line(row) });
 });
 
+financeRouter.post('/batch', async (req, res) => {
+  const input = z.object({ code, students: z.array(studentId).min(1).max(100), issue: z.boolean() }).strict().parse(req.body);
+  const ids = [...new Set(input.students)];
+  const fee = await Structure.findOne({ code: input.code });
+  if (!fee) { res.status(404).json({ error: 'Unknown fee structure.' }); return; }
+  const students = await User.find({ ...studentFilter, studentId: { $in: ids } }).select('studentId displayName').lean();
+  const names = new Map(students.map(u => [u.studentId, u.displayName]));
+  const billed = new Set(await Invoice.distinct('studentId', { studentId: { $in: ids }, code: fee.code, voidedAt: null }));
+  const rows = ids.map(id => ({ id, name: names.get(id) ?? '',
+    status: !names.has(id) ? 'Unknown or inactive' : billed.has(id) ? 'Already billed' : 'Ready' }));
+  await audit(res, input.issue ? 'ISSUE_BATCH' : 'PREVIEW_BATCH', fee.code);
+  if (input.issue) for (const row of rows) {
+    if (row.status !== 'Ready') continue;
+    const invoiceNo = 'FIN-' + randomUUID().toUpperCase();
+    try {
+      await Invoice.create({ invoiceNo, studentId: row.id, code: fee.code, title: fee.title,
+        grossPaise: fee.grossPaise, semester: fee.semester, dueDate: fee.dueDate, scholarshipPaise: 0,
+        createdBy: actorFrom(res).id });
+    } catch (e) {
+      if ((e as { code?: number }).code !== 11000) throw e;
+      row.status = 'Already billed';
+      continue;
+    }
+    await audit(res, 'ISSUE_INVOICE', invoiceNo);
+    row.status = 'Issued';
+  }
+  res.json({ data: rows });
+});
+
 financeRouter.post('/void', async (req, res) => {
   const { invoiceNo, reason } = z.object({ invoiceNo: label, reason: label }).strict().parse(req.body);
   const row = await Invoice.findOneAndUpdate({ invoiceNo, voidedAt: null, receipts: { $size: 0 } },
@@ -89,7 +123,7 @@ financeRouter.get('/ledger', async (req, res) => {
     voidedAt: status === 'void' ? { $ne: null } : null,
     ...(status === 'scholarship' && { scholarshipPaise: { $gt: 0 } }),
   };
-  const paid = { $sum: '$receipts.amountPaise' };
+  const paid = paidExpression;
   const billed = { $subtract: ['$grossPaise', '$scholarshipPaise'] };
   const condition = {
     due: { $and: [{ $eq: [paid, 0] }, { $gt: [billed, 0] }] },
@@ -137,27 +171,33 @@ financeRouter.post('/reviews', async (req, res) => {
     res.status(409).json({ error: 'Fine changed. Reload the library statement.' }); return;
   }
   await FineReview.findOneAndUpdate({ studentId: input.studentId, issueCode: input.issueCode },
-    { $set: { ...input, reviewedBy: actorFrom(res).id } }, { upsert: true });
+    { $set: { ...input, reviewedBy: actorFrom(res).id } }, { upsert: true, runValidators: true });
   await audit(res, 'FINE_' + input.decision.toUpperCase(), input.issueCode);
   res.json({ data: input.decision });
 });
 
 financeRouter.get('/access', requireAnyRole('IT_CELL_ADMIN'), async (_req, res) => {
-  const users = await FinanceAccess.find({ enabled: true }).select('loginId');
-  res.json({ data: users });
+  const grants = await FinanceAccess.find({ enabled: true }).select('userId loginId').lean();
+  const users = await User.find({ _id: { $in: grants.map(g => g.userId) } }).select('loginId').lean();
+  const current = new Map(users.map(u => [String(u._id), u.loginId]));
+  res.json({ data: grants.map(g => ({ userId: g.userId, loginId: current.get(g.userId) ?? g.loginId })) });
 });
 
 financeRouter.post('/access', requireAnyRole('IT_CELL_ADMIN'), async (req, res) => {
-  const { loginId, enabled } = z.object({
+  const { loginId, enabled, userId } = z.object({
+    userId: z.string().regex(/^[a-f0-9]{24}$/i).optional(),
     loginId: z.string().trim().toUpperCase().min(1).max(40), enabled: z.boolean(),
   }).strict().parse(req.body);
   const updatedBy = actorFrom(res).id;
   if (enabled) {
     const user = await User.findOne({ ...studentFilter, 'assignments.role': 'STAFF', loginId });
     if (!user) { res.status(404).json({ error: 'Active staff account required.' }); return; }
-    await FinanceAccess.updateOne({ userId: String(user._id) }, { $set: { enabled, updatedBy, loginId } }, { upsert: true });
+    await FinanceAccess.updateOne({ userId: String(user._id) }, { $set: { enabled, updatedBy, loginId } }, { upsert: true, runValidators: true });
   } else {
-    await FinanceAccess.updateMany({ loginId }, { $set: { enabled, updatedBy } });
+    const id = userId ?? (await User.findOne({ loginId }).select('_id').lean())?._id;
+    const revoked = id && await FinanceAccess.updateOne({ userId: String(id), enabled: true },
+      { $set: { enabled: false, updatedBy } }, { runValidators: true });
+    if (!revoked || !revoked.modifiedCount) { res.status(404).json({ error: 'Active grant not found.' }); return; }
   }
   await audit(res, enabled ? 'GRANT_ACCESS' : 'REVOKE_ACCESS', loginId);
   res.json({ data: loginId });
