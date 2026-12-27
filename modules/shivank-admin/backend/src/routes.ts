@@ -31,6 +31,7 @@ import { computeAgeHours } from './incidentHelpers.js';
 import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 import { invalidateHierarchyGraph } from '../../../../shared/auth/backend/hierarchyGraph.js';
 import { superAdminDataRouter } from './superAdminDataRoutes.js';
+import { controlPlaneRouter } from './controlPlaneRoutes.js';
 import {
   adminRequestHasValidCsrf,
   buildDefaultAcademicWindow,
@@ -200,6 +201,7 @@ adminRouter.use((req, res, next) => {
 adminRouter.use('/website', websiteAdminRouter);
 adminRouter.use(academicAdminRouter);
 adminRouter.use('/data', superAdminDataRouter);
+adminRouter.use(controlPlaneRouter);
 
 function inRole(actor: Actor, ...roles: string[]) { return actor.assignments.some((entry) => roles.includes(entry.role)); }
 function departmentScopes(actor: Actor) { return actor.assignments.filter((entry) => ['DEAN', 'HOD'].includes(entry.role) && entry.departmentId).map((entry) => entry.departmentId!); }

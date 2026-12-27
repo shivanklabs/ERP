@@ -24,6 +24,13 @@ import { defaultWebsiteContent } from '../../../modules/shivank-admin/shared/web
 import { studentRouter } from '../../../modules/dev-student/backend/src/routes.js';
 import { libraryRouter } from '../../../modules/saurabh-library/backend/src/routes.js';
 import { registerGuardianLinkVerifier, registerSaurabhLibraryContracts } from '../../../modules/saurabh-library/backend/src/contracts.js';
+import { registerLibraryAdminContract } from '../../../modules/saurabh-library/backend/src/adminContract.js';
+import { registerExamAdminContract } from '../../../modules/nishta-exam/backend/src/adminContract.js';
+import { registerFinanceAdminContract } from '../../../modules/yash-finance/backend/adminContract.js';
+import { registerStudentAdminContract } from '../../../modules/dev-student/backend/src/adminContract.js';
+import { registerParentAdminContract } from '../../../modules/shivank-parent/backend/src/adminContract.js';
+import { registerCommunicationAdminContract } from '../../../modules/communication/backend/src/adminContract.js';
+import { registerFacultyAdminContract } from '../../../modules/shivank-faculty/backend/src/adminContract.js';
 import { parentRouter } from '../../../modules/shivank-parent/backend/src/routes.js';
 import { facultyRouter } from '../../../modules/shivank-faculty/backend/src/routes.js';
 import { isVerifiedLibraryGuardian } from '../../../modules/shivank-parent/backend/src/services/parentService.js';
@@ -174,6 +181,13 @@ app.use(session({
 }));
 
 registerSaurabhLibraryContracts();
+registerLibraryAdminContract();
+registerExamAdminContract();
+registerFinanceAdminContract();
+registerStudentAdminContract();
+registerParentAdminContract();
+registerCommunicationAdminContract();
+registerFacultyAdminContract();
 initFinance();
 registerGuardianLinkVerifier({ isVerifiedGuardian: isVerifiedLibraryGuardian });
 initExamContractProvider();

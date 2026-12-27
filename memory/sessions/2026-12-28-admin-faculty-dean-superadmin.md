@@ -22,7 +22,9 @@
   - Fixed `Q.map is not a function` crash by unwrapping `{ items }` on `/faculty/students` + `Array.isArray` guards (PR #90).
   - Added mandatory **Ponytail Lean Code Standard** (PR #94) and **ERP Backend Engineering Rules** (PR #96) to `AGENTS.md`.
   - Completed deep audit of Modules 1–2 (`AUDIT_REPORT.md`, `FIX_TRACKER.md`) and fixed all 12 verified bugs (`P0-01`, `P1-01..04`, `P2-01..04`, `P2-06..08`) in PR #97.
-  - Added mandatory **Entry Gate: Rulebook Read & PR Memory Update** to `AGENTS.md` and saved exhaustive `admin.md` dossier (PR #98).
+  - Added mandatory **Entry Gate: Rulebook Read & PR Memory Update** to `AGENTS.md` and saved exhaustive `admin.md` dossier (PR #98 / PR #113).
+- Added **`## Admin Control Plane Contract (Mandatory for All Modules)`** to `AGENTS.md` and regression test `modules/shivank-admin/backend/test/adminRouterOrder.test.mjs` verifying `/data` is mounted after `requireAuthenticated` and CSRF middleware and restricted to `IT_CELL_ADMIN`.
+- **Admin Control Plane Phase 2–3 (All 7 Modules + Runtime Policy Enforcement):** Added `AdminOverrideRequest.ts`, `controlPlaneRegistry.ts` (`getModulePolicyValue` + cache invalidation), `controlPlaneRoutes.ts`, `adminContract.ts` in all 7 modules (`saurabh-library`, `nishta-exam`, `yash-finance`, `dev-student`, `shivank-parent`, `communication`, `shivank-faculty`), registered all 7 in `apps/api/src/server.ts`, wired runtime policy enforcement in Library, Exam, Finance, Student, and Parent, added `Module Policies` & `Emergency Requests` sub-tabs in `SuperAdminDataCenter.tsx`, and added `controlPlane.test.mjs`.
 
 ## Remaining Audit Scope
 - Modules 3–9 in `AUDIT_REPORT.md` (`shivank-faculty`, `dev-student`, `nishta-exam`, `saurabh-library`, `communication`, `shivank-parent`, `yash-finance`) are queued for deep read-only audit.

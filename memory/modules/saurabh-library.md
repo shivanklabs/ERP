@@ -34,3 +34,8 @@
 - MongoDB runtime and live browser E2E checks remain pending local MongoDB configuration (`MONGODB_URI`).
 - External SMS/WhatsApp dispatch remains `provider_not_configured` until `LIBRARY_SMS_WEBHOOK_URL` / `LIBRARY_WHATSAPP_WEBHOOK_URL` are configured in `.env`.
 - `yash-finance` and `shivank-parent` remain planning-only; Finance sync and Parent child-link verification stay fail-closed until those modules connect.
+
+## 2026-12-28 Update — Admin Control Plane Pilot (`adminContract.ts`)
+- Added `modules/saurabh-library/backend/src/adminContract.ts` exporting `libraryAdminContract` and `registerLibraryAdminContract()` (wired into `apps/api/src/server.ts`).
+- Exposes policies: `fineRatePerDay` (0–100), `graceDays` (0–7), `defaultLoanDays` (1–30), `studentMaxIssues` (1–15).
+- Exposes service-backed overrides (no raw DB updates): `forceReturn` (`returnIssuedBook`) and `waiveFine` (`updateIssueFineStatus`) with `expectedUpdatedAt` `409 Conflict` check, mandatory `reason`, and `{ before, after }` AuditLog snapshots.
