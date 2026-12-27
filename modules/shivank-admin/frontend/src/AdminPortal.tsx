@@ -502,6 +502,11 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
           <SuperAdminDataCenter csrf={csrf} onChanged={afterChange} />
         </Suspense>
       )}
+      {section === 'Finance overview' && isItCellAdmin && (
+        <Suspense fallback={<EmptyState message="Loading Finance Invoices…" />}>
+          <SuperAdminDataCenter csrf={csrf} initialTab="finance" onChanged={afterChange} />
+        </Suspense>
+      )}
       {section === 'Active sessions' && isItCellAdmin && (
         <ActiveSessionsView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
       )}
@@ -543,6 +548,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
         section !== 'Audit logs' &&
         section !== 'System health' &&
         (section !== 'Data Control' || !isItCellAdmin) &&
+        (section !== 'Finance overview' || !isItCellAdmin) &&
         section !== 'Active sessions' &&
         section !== 'Error logs' &&
         section !== 'Escalations' &&
