@@ -542,7 +542,7 @@ export function PortalControlsPanel({
     <SectionBlock
       title="Global portal controls"
       caption="Persist maintenance mode and portal module flags (audited in AdminSetting)"
-      actions={
+      action={
         <button type="button" className="btn btn-primary" onClick={() => void save()} disabled={!controls || saving}>
           {saving ? 'Saving…' : 'Save controls'}
         </button>

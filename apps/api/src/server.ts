@@ -16,6 +16,7 @@ import helmet from 'helmet';
 import mongoose from 'mongoose';
 import { authRouter } from './routes/auth.js';
 import { createWebsitePublicRouter } from '../../../modules/shivank-admin/backend/src/websitePublicRoutes.js';
+import { createFacultyAccountRequestPublicRouter } from '../../../modules/shivank-admin/backend/src/facultyAccountRequestRoutes.js';
 import { adminRouter } from '../../../modules/shivank-admin/backend/src/routes.js';
 import { User } from '../../../modules/shivank-admin/database/models/User.js';
 import { WebsiteContentModel } from '../../../modules/shivank-admin/database/models/WebsiteContent.js';
@@ -28,7 +29,6 @@ import { facultyRouter } from '../../../modules/shivank-faculty/backend/src/rout
 import { isVerifiedLibraryGuardian } from '../../../modules/shivank-parent/backend/src/services/parentService.js';
 import { AdminSetting } from '../../../modules/shivank-admin/database/models/AdminSetting.js';
 import { SystemErrorEvent } from '../../../modules/shivank-admin/database/models/SystemErrorEvent.js';
-import { User } from '../../../modules/shivank-admin/database/models/User.js';
 import {
   detectModuleFromPath,
   sanitizeRequestPath,
@@ -149,7 +149,21 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-File-Name'],
 }));
 app.use(express.json({ limit: '32kb' }));
-const sessionStore = MongoStore.create({ mongoUrl: mongoUri, collectionName: 'sessions', ttl: 60 * 60 * 8, autoRemove: 'native' });
+const parsedPoolSize = Number(process.env.MONGODB_MAX_POOL_SIZE ?? 20);
+const maxPoolSize = Number.isFinite(parsedPoolSize) && parsedPoolSize >= 5 ? Math.floor(parsedPoolSize) : 20;
+await mongoose.connect(mongoUri, {
+  maxPoolSize,
+  minPoolSize: Math.min(2, maxPoolSize),
+  serverSelectionTimeoutMS: 5000,
+  socketTimeoutMS: 45000,
+});
+const sessionStore = MongoStore.create({
+  client: mongoose.connection.getClient() as unknown as Parameters<typeof MongoStore.create>[0]['client'],
+  collectionName: 'sessions',
+  ttl: 60 * 60 * 8,
+  touchAfter: 3600,
+  autoRemove: 'native',
+});
 app.use(session({
   name: 'college_erp.sid',
   secret: sessionSecret,
@@ -226,7 +240,7 @@ function portalAvailabilityGuard(moduleKey: PortalToggleKey): express.RequestHan
         return;
       }
       let isItCellAdmin = false;
-      if (req.session.userId) {
+      if (req.session.userId && mongoose.isValidObjectId(req.session.userId)) {
         const account = await User.findOne({ _id: req.session.userId, status: 'active', deletedAt: null })
           .select('assignments.role')
           .lean();
@@ -239,6 +253,11 @@ function portalAvailabilityGuard(moduleKey: PortalToggleKey): express.RequestHan
       }
       next();
     } catch {
+      const controls = cachedControls?.value ?? DEFAULT_CONTROLS;
+      if (controls.maintenanceMode) {
+        res.status(503).json({ error: controls.maintenanceMessage || 'System is temporarily under maintenance.' });
+        return;
+      }
       next();
     }
   };
@@ -260,6 +279,7 @@ app.use((_req, res, next) => {
 app.get('/api/health', (_req, res) => res.json({ data: { status: 'ok' } }));
 app.use('/api/auth', authRouter);
 app.use('/api/public', createWebsitePublicRouter(publicInquiryLimiter));
+app.use('/api/public', createFacultyAccountRequestPublicRouter(publicInquiryLimiter));
 app.use('/api/admin', adminRouter);
 const commWriteLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -280,6 +300,8 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Route not found.' 
 
 const webDistDir = isProduction || process.env.SERVE_WEB === 'true' ? resolveWebDistDir() : null;
 if (webDistDir) {
+  app.use('/assets', express.static(path.join(webDistDir, 'assets'), { index: false, maxAge: '1y', immutable: true }));
+  app.use('/images', express.static(path.join(webDistDir, 'images'), { index: false, maxAge: '30d' }));
   app.use(express.static(webDistDir, { index: false, maxAge: '1h' }));
   app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -298,6 +320,10 @@ app.use((error: unknown, req: express.Request, res: express.Response, _next: exp
     statusCode = 400;
     errorType = 'MongooseValidationError';
     publicMessage = 'The submitted data is invalid.';
+  } else if (error instanceof mongoose.Error.CastError) {
+    statusCode = 400;
+    errorType = 'MongooseCastError';
+    publicMessage = 'Invalid resource identifier.';
   } else if (error && typeof error === 'object' && 'name' in error && error.name === 'ZodError') {
     statusCode = 400;
     errorType = 'ZodValidationError';
@@ -329,7 +355,6 @@ app.use((error: unknown, req: express.Request, res: express.Response, _next: exp
   res.status(statusCode).json({ error: publicMessage, requestId });
 });
 
-await mongoose.connect(mongoUri);
 await ensureInitialProductionState();
 const httpServer = createServer(app);
 attachCommunicationWs({

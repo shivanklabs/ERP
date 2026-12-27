@@ -34,6 +34,20 @@ function downloadHtmlFile(filename: string, html: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+type ResultViewMode = 'all' | 'complete' | 'internal' | 'forms';
+
+function readInitialResultView(): ResultViewMode {
+  const raw = new URLSearchParams(window.location.search).get('view');
+  if (raw === 'complete' || raw === 'internal' || raw === 'forms' || raw === 'all') return raw;
+  return 'all';
+}
+
+function readInitialResultSemester(): string {
+  const raw = new URLSearchParams(window.location.search).get('semester')?.trim();
+  if (raw && raw !== 'all' && /^\d+$/.test(raw)) return raw;
+  return 'all';
+}
+
 export function ResultsView({
   csrf,
   query,
@@ -45,7 +59,8 @@ export function ResultsView({
   onSuccess: (msg: string) => void;
   onAuthError: (err: unknown) => void;
 }) {
-  const [semesterFilter, setSemesterFilter] = useState('all');
+  const [viewMode, setViewMode] = useState<ResultViewMode>(() => readInitialResultView());
+  const [semesterFilter, setSemesterFilter] = useState<string>(() => readInitialResultSemester());
   const [data, setData] = useState<ResultsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -56,6 +71,29 @@ export function ResultsView({
   const [subjectsText, setSubjectsText] = useState('');
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const syncResultsQuery = useCallback((nextView: ResultViewMode, nextSemester: string) => {
+    const params = new URLSearchParams(window.location.search);
+    if (nextView === 'all') params.delete('view');
+    else params.set('view', nextView);
+    if (nextSemester === 'all') params.delete('semester');
+    else params.set('semester', nextSemester);
+    const qs = params.toString();
+    const target = `${window.location.pathname}${qs ? `?${qs}` : ''}`;
+    if (`${window.location.pathname}${window.location.search}` !== target) {
+      window.history.replaceState({}, '', target);
+    }
+  }, []);
+
+  const handleViewModeChange = useCallback((nextView: ResultViewMode) => {
+    setViewMode(nextView);
+    syncResultsQuery(nextView, semesterFilter);
+  }, [semesterFilter, syncResultsQuery]);
+
+  const handleSemesterChange = useCallback((nextSemester: string) => {
+    setSemesterFilter(nextSemester);
+    syncResultsQuery(viewMode, nextSemester);
+  }, [syncResultsQuery, viewMode]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -119,8 +157,23 @@ export function ResultsView({
   })).filter((sem) => !q || sem.subjects.length > 0);
 
   const filteredInternal = (data?.internalMarks ?? []).filter(
-    (m) => !q || m.courseCode.toLowerCase().includes(q) || m.courseTitle.toLowerCase().includes(q),
+    (m) => !q || m.courseCode.toLowerCase().includes(q) || m.courseTitle.toLowerCase().includes(q) || `sem ${m.semester}`.includes(q),
   );
+
+  const internalBySemester = Array.from(
+    filteredInternal.reduce((map, item) => {
+      const list = map.get(item.semester) ?? [];
+      list.push(item);
+      map.set(item.semester, list);
+      return map;
+    }, new Map<number, typeof filteredInternal>()),
+  ).sort((a, b) => b[0] - a[0]);
+
+  const resultSemSet = new Set(data?.resultSemesters ?? (data?.publishedResults ?? []).map((r) => r.semester));
+  const internalSemSet = new Set(data?.internalSemesters ?? (data?.internalMarks ?? []).map((m) => m.semester));
+  const formSemesters = Array.from(
+    new Set([1, 2, 3, 4, 5, 6, 7, 8, ...(data?.semestersAvailable ?? []), data?.studentMeta.currentSemester ?? 1]),
+  ).sort((a, b) => a - b);
 
   const filteredRequests = (data?.examRequests ?? []).filter(
     (r) =>
@@ -130,27 +183,57 @@ export function ResultsView({
       r.subjects.join(',').toLowerCase().includes(q),
   );
 
+  const showCompleteResult = viewMode === 'all' || viewMode === 'complete';
+  const showInternalMarks = viewMode === 'all' || viewMode === 'internal';
+  const showExamForms = viewMode === 'all' || viewMode === 'forms';
+
   return (
     <div className="view-grid">
       <div className="page-heading">
         <div>
-          <div className="eyebrow">EXAMINATION PORTAL CONTRACT (READ-ONLY RESULTS)</div>
-          <h1 className="page-title">Exam Results, Internal Marks &amp; Forms</h1>
-          <p className="page-subtitle">{data?.note}</p>
+          <div className="eyebrow">OFFICE OF EXAMINATIONS</div>
+          <h1 className="page-title">Exam Results &amp; Services</h1>
+          <p className="page-subtitle">View published marksheets, semester-wise internal assessments, and examination service requests.</p>
         </div>
 
-        <div className="heading-actions" style={{ alignItems: 'center' }}>
-          <label htmlFor="sem-filter" style={{ fontSize: 11, color: '#65758a', fontWeight: 600 }}>Filter Semester:</label>
+        <div className="heading-actions" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <label htmlFor="result-view-filter" style={{ fontSize: 11, color: '#65758a', fontWeight: 600 }}>View:</label>
+          <select
+            id="result-view-filter"
+            className="select-input input"
+            value={viewMode}
+            onChange={(e) => handleViewModeChange(e.target.value as ResultViewMode)}
+          >
+            <option value="all">All Examination Records</option>
+            <option value="complete">Semester Marksheets</option>
+            <option value="internal">Internal Assessment</option>
+            <option value="forms">Exam Service Requests</option>
+          </select>
+
+          <label htmlFor="sem-filter" style={{ fontSize: 11, color: '#65758a', fontWeight: 600 }}>Semester:</label>
           <select
             id="sem-filter"
             className="select-input input"
             value={semesterFilter}
-            onChange={(e) => setSemesterFilter(e.target.value)}
+            onChange={(e) => handleSemesterChange(e.target.value)}
           >
             <option value="all">All Semesters</option>
-            {(data?.semestersAvailable ?? []).map((sem) => (
-              <option key={sem} value={String(sem)}>Semester {sem}</option>
-            ))}
+            {(data?.semestersAvailable ?? []).map((sem) => {
+              const hasResult = resultSemSet.has(sem);
+              const hasInternal = internalSemSet.has(sem);
+              const tag = hasResult && hasInternal
+                ? 'Marksheet + Internal'
+                : hasResult
+                  ? 'Marksheet Published'
+                  : hasInternal
+                    ? 'Internal Only'
+                    : '';
+              return (
+                <option key={sem} value={String(sem)}>
+                  Semester {sem}{tag ? ` (${tag})` : ''}
+                </option>
+              );
+            })}
           </select>
         </div>
       </div>
@@ -165,22 +248,41 @@ export function ResultsView({
               Official Provisional Statement of Marks · {data.studentMeta.fullName} · Roll No: <strong>{data.studentMeta.rollNumber}</strong> · {data.studentMeta.program}
             </div>
           </div>
-          <span className="course-code-badge">Student ID: {data.studentMeta.studentId}</span>
+          <span className="course-code-badge">Student ID / Login ID: {data.studentMeta.loginId || data.studentMeta.studentId}</span>
         </section>
       )}
 
-      {!data?.available ? (
-        <div className="notice-banner warn">No examination records have been published for your student ID yet.</div>
-      ) : (
-        <>
+      {(showCompleteResult || showInternalMarks) && !data?.available && (
+        <div className="notice-banner warn">No examination records have been published for your Student ID / Login ID yet.</div>
+      )}
+
+      {data?.available && showCompleteResult && (
+        <div className="view-grid">
           {filteredResults.length === 0 ? (
-            <div className="panel empty-state">No exam result subjects match your search.</div>
+            <section className="panel table-panel">
+              <div className="panel-heading">
+                <div>
+                  <div className="panel-title">Semester Marksheets</div>
+                  <div className="panel-caption">
+                    {semesterFilter === 'all' ? 'Published end-semester grade reports' : `Semester ${semesterFilter} marksheet status`}
+                  </div>
+                </div>
+                {semesterFilter !== 'all' && (
+                  <button className="btn btn-sm" type="button" onClick={() => handleSemesterChange('all')}>Show All Semesters</button>
+                )}
+              </div>
+              <div className="empty-state">
+                {semesterFilter === 'all'
+                  ? 'No published marksheets match your search.'
+                  : `Semester ${semesterFilter} marksheet is not published yet. Switch View to "Internal Assessment" to check internal marks.`}
+              </div>
+            </section>
           ) : (
             filteredResults.map((sem) => (
               <section key={sem.semester} className="panel table-panel">
                 <div className="panel-heading">
                   <div>
-                    <div className="panel-title">Semester {sem.semester} Statement of Marks ({sem.academicYear})</div>
+                    <div className="panel-title">Semester {sem.semester} Marksheet ({sem.academicYear})</div>
                     <div className="panel-caption">{data.collegeLabel} · Published {formatShortDate(sem.publishedAt)}</div>
                   </div>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -222,68 +324,101 @@ export function ResultsView({
               </section>
             ))
           )}
-
-          <section className="panel table-panel">
-            <div className="panel-heading">
-              <div>
-                <div className="panel-title">Internal Assessment Marks Details (Current Term)</div>
-                <div className="panel-caption">Breakdown of unit tests, assignments, and attendance component marks</div>
-              </div>
-            </div>
-            {filteredInternal.length === 0 ? (
-              <div className="empty-state">No internal marks match your filter.</div>
-            ) : (
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Course</th>
-                      <th>Test 1</th>
-                      <th>Test 2</th>
-                      <th>Assignment</th>
-                      <th>Attendance</th>
-                      <th>Total Internal</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredInternal.map((m) => (
-                      <tr key={m.courseCode}>
-                        <td><div className="primary-text">{m.courseCode} — {m.courseTitle}</div></td>
-                        <td>{m.test1Marks} / 15</td>
-                        <td>{m.test2Marks} / 15</td>
-                        <td>{m.assignmentMarks} / 10</td>
-                        <td>{m.attendanceMarks} / 10</td>
-                        <td><strong>{m.totalInternal} / {m.maxInternal}</strong></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        </>
+        </div>
       )}
 
+      {data?.available && showInternalMarks && (
+        <div className="view-grid">
+          {internalBySemester.length === 0 ? (
+            <section className="panel table-panel">
+              <div className="panel-heading">
+                <div>
+                  <div className="panel-title">Internal Assessment</div>
+                  <div className="panel-caption">Breakdown of unit tests, assignments, and attendance marks</div>
+                </div>
+                {semesterFilter !== 'all' && (
+                  <button className="btn btn-sm" type="button" onClick={() => handleSemesterChange('all')}>Show All Semesters</button>
+                )}
+              </div>
+              <div className="empty-state">
+                {semesterFilter === 'all'
+                  ? 'No internal marks match your filter.'
+                  : `No internal assessment marks found for Semester ${semesterFilter}.`}
+              </div>
+            </section>
+          ) : (
+            internalBySemester.map(([semNum, items]) => {
+              const totalObtained = items.reduce((sum, item) => sum + item.totalInternal, 0);
+              const totalMax = items.reduce((sum, item) => sum + item.maxInternal, 0);
+              return (
+                <section key={`internal-sem-${semNum}`} className="panel table-panel">
+                  <div className="panel-heading">
+                    <div>
+                      <div className="panel-title">Semester {semNum} Internal Assessment</div>
+                      <div className="panel-caption">Breakdown of unit tests, assignments, and attendance marks</div>
+                    </div>
+                    <span className="course-code-badge">
+                      Total Internal: {totalObtained} / {totalMax}
+                    </span>
+                  </div>
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Course</th>
+                          <th>Test 1</th>
+                          <th>Test 2</th>
+                          <th>Assignment</th>
+                          <th>Attendance</th>
+                          <th>Total Internal</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {items.map((m) => (
+                          <tr key={`${semNum}-${m.courseCode}`}>
+                            <td><div className="primary-text">{m.courseCode} — {m.courseTitle}</div></td>
+                            <td>{m.test1Marks}</td>
+                            <td>{m.test2Marks}</td>
+                            <td>{m.assignmentMarks}</td>
+                            <td>{m.attendanceMarks}</td>
+                            <td><strong>{m.totalInternal} / {m.maxInternal}</strong></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {showExamForms && (
       <div className="student-split">
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <div className="panel-title">Examination Forms (Revaluation / Rechecking / Full Exam)</div>
-              <div className="panel-caption">Submit examination cell applications directly</div>
+              <div className="panel-title">Exam Service Requests</div>
+              <div className="panel-caption">Apply for paper revaluation, marks rechecking, or exam registration</div>
             </div>
           </div>
 
           <div className="tab-strip" style={{ marginBottom: 14 }}>
-            <button type="button" className={`tab-btn ${formKind === 'revaluation' ? 'active' : ''}`} onClick={() => setFormKind('revaluation')}>Revaluation Form</button>
-            <button type="button" className={`tab-btn ${formKind === 'rechecking' ? 'active' : ''}`} onClick={() => setFormKind('rechecking')}>Rechecking Form</button>
-            <button type="button" className={`tab-btn ${formKind === 'exam_form' ? 'active' : ''}`} onClick={() => setFormKind('exam_form')}>Full Exam Form</button>
+            <button type="button" className={`tab-btn ${formKind === 'revaluation' ? 'active' : ''}`} onClick={() => setFormKind('revaluation')}>Revaluation</button>
+            <button type="button" className={`tab-btn ${formKind === 'rechecking' ? 'active' : ''}`} onClick={() => setFormKind('rechecking')}>Rechecking</button>
+            <button type="button" className={`tab-btn ${formKind === 'exam_form' ? 'active' : ''}`} onClick={() => setFormKind('exam_form')}>Exam Registration</button>
           </div>
 
           <form className="view-grid" onSubmit={submitExamRequest}>
             <div className="form-grid">
               <div className="field">
                 <label htmlFor="ex-sem">Semester</label>
-                <input id="ex-sem" className="input" type="number" min={1} max={12} value={reqSemester} onChange={(e) => setReqSemester(e.target.value)} required />
+                <select id="ex-sem" className="input select-input" value={reqSemester} onChange={(e) => setReqSemester(e.target.value)} required>
+                  {formSemesters.map((sem) => (
+                    <option key={sem} value={String(sem)}>Semester {sem}</option>
+                  ))}
+                </select>
               </div>
               {formKind !== 'exam_form' ? (
                 <div className="field">
@@ -322,8 +457,8 @@ export function ResultsView({
         <section className="panel table-panel">
           <div className="panel-heading">
             <div>
-              <div className="panel-title">Submitted Exam Requests</div>
-              <div className="panel-caption">Track revaluation, rechecking &amp; exam form submissions</div>
+              <div className="panel-title">Request Status &amp; History</div>
+              <div className="panel-caption">Track revaluation, rechecking, and exam registration requests</div>
             </div>
           </div>
           {filteredRequests.length === 0 ? (
@@ -354,6 +489,7 @@ export function ResultsView({
           )}
         </section>
       </div>
+      )}
     </div>
   );
 }
@@ -376,6 +512,8 @@ export function FeesView({
   const [data, setData] = useState<FeesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [feeViewMode, setFeeViewMode] = useState<'all' | 'invoices' | 'receipts'>('all');
+  const [feeSemester, setFeeSemester] = useState<string>('all');
 
   useEffect(() => {
     let active = true;
@@ -441,7 +579,7 @@ export function FeesView({
       <tr><th>Remarks</th><td>${escapeHtml(rcpt.remarks || 'Fee payment acknowledged')}</td></tr>
     </table>
     <div class="foot">
-      <span>Generated via CampusOS Student Portal (yash-finance contract)</span>
+      <span>Generated via CampusOS Student Portal — Accounts &amp; Finance Office</span>
       <span>Downloaded: ${escapeHtml(downloadedAt)}</span>
     </div>
   </div>
@@ -456,27 +594,55 @@ export function FeesView({
   if (error) return <div className="notice-banner warn">{error}</div>;
 
   const q = query.trim().toLowerCase();
+  const feeSemestersAvailable = Array.from(new Set((data?.invoices ?? []).map((inv) => inv.semester))).sort((a, b) => b - a);
   const filteredInvoices = (data?.invoices ?? []).filter(
-    (inv) => !q || inv.invoiceNo.toLowerCase().includes(q) || inv.title.toLowerCase().includes(q) || inv.status.toLowerCase().includes(q),
+    (inv) =>
+      (feeSemester === 'all' || String(inv.semester) === feeSemester) &&
+      (!q || inv.invoiceNo.toLowerCase().includes(q) || inv.title.toLowerCase().includes(q) || inv.status.toLowerCase().includes(q)),
   );
+  const allowedInvoiceNos = new Set(filteredInvoices.map((inv) => inv.invoiceNo));
   const filteredReceipts = (data?.receipts ?? []).filter(
     (rcpt) =>
-      !q ||
-      rcpt.receiptNo.toLowerCase().includes(q) ||
-      rcpt.invoiceNo.toLowerCase().includes(q) ||
-      rcpt.mode.toLowerCase().includes(q) ||
-      rcpt.remarks.toLowerCase().includes(q),
+      (feeSemester === 'all' || allowedInvoiceNos.has(rcpt.invoiceNo)) &&
+      (!q ||
+        rcpt.receiptNo.toLowerCase().includes(q) ||
+        rcpt.invoiceNo.toLowerCase().includes(q) ||
+        rcpt.mode.toLowerCase().includes(q) ||
+        rcpt.remarks.toLowerCase().includes(q)),
   );
 
   return (
     <div className="view-grid">
       <div className="page-heading">
         <div>
-          <div className="eyebrow">FINANCE PORTAL CONTRACT (READ-ONLY)</div>
-          <h1 className="page-title">Fee Status &amp; Receipts</h1>
-          <p className="page-subtitle">{data?.note}</p>
+          <div className="eyebrow">ACCOUNTS &amp; FINANCE</div>
+          <h1 className="page-title">Fees &amp; Receipts</h1>
+          <p className="page-subtitle">Track semester fee invoices, payment status, and downloadable payment receipts.</p>
         </div>
-        <div className="heading-actions">
+        <div className="heading-actions" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <label htmlFor="fee-view-filter" style={{ fontSize: 11, color: '#65758a', fontWeight: 600 }}>View:</label>
+          <select
+            id="fee-view-filter"
+            className="select-input input"
+            value={feeViewMode}
+            onChange={(e) => setFeeViewMode(e.target.value as 'all' | 'invoices' | 'receipts')}
+          >
+            <option value="all">All Fee Records</option>
+            <option value="invoices">Fee Invoices</option>
+            <option value="receipts">Payment Receipts</option>
+          </select>
+          <label htmlFor="fee-sem-filter" style={{ fontSize: 11, color: '#65758a', fontWeight: 600 }}>Semester:</label>
+          <select
+            id="fee-sem-filter"
+            className="select-input input"
+            value={feeSemester}
+            onChange={(e) => setFeeSemester(e.target.value)}
+          >
+            <option value="all">All Semesters</option>
+            {feeSemestersAvailable.map((sem) => (
+              <option key={sem} value={String(sem)}>Semester {sem}</option>
+            ))}
+          </select>
           <button
             className="btn btn-primary"
             type="button"
@@ -498,8 +664,8 @@ export function FeesView({
             <section className="panel">
               <div className="panel-heading">
                 <div>
-                  <div className="panel-title">Fee Distribution Chart</div>
-                  <div className="panel-caption">Visual comparison of total, submitted, and due fees</div>
+                  <div className="panel-title">Fee Overview</div>
+                  <div className="panel-caption">Comparison of total, paid, and pending fees</div>
                 </div>
               </div>
               <FeeDonutChart totalBilled={data.totalBilled} totalPaid={data.totalPaid} totalDue={data.totalDue} />
@@ -508,8 +674,8 @@ export function FeesView({
             <section className="panel">
               <div className="panel-heading">
                 <div>
-                  <div className="panel-title">Summary Ledger</div>
-                  <div className="panel-caption">Verified statement figures (INR)</div>
+                  <div className="panel-title">Fee Summary</div>
+                  <div className="panel-caption">Verified account statement figures (INR)</div>
                 </div>
               </div>
               <div className="kv-grid">
@@ -521,11 +687,12 @@ export function FeesView({
             </section>
           </div>
 
+          {(feeViewMode === 'all' || feeViewMode === 'invoices') && (
           <section className="panel table-panel">
             <div className="panel-heading">
               <div>
-                <div className="panel-title">Fee Invoices (Normal Breakdown)</div>
-                <div className="panel-caption">Statement synced from yash-finance contract</div>
+                <div className="panel-title">Fee Invoices</div>
+                <div className="panel-caption">Semester-wise tuition and campus fee statements</div>
               </div>
             </div>
             {filteredInvoices.length === 0 ? (
@@ -563,12 +730,14 @@ export function FeesView({
               </div>
             )}
           </section>
+          )}
 
+          {(feeViewMode === 'all' || feeViewMode === 'receipts') && (
           <section className="panel table-panel">
             <div className="panel-heading">
               <div>
-                <div className="panel-title">Issued Receipts</div>
-                <div className="panel-caption">Includes payment date, time, payment mode, and downloadable receipt</div>
+                <div className="panel-title">Payment Receipts</div>
+                <div className="panel-caption">Payment date, mode, and downloadable official receipts</div>
               </div>
             </div>
             {filteredReceipts.length === 0 ? (
@@ -608,6 +777,7 @@ export function FeesView({
               </div>
             )}
           </section>
+          )}
         </>
       )}
     </div>
@@ -634,6 +804,7 @@ export function LibraryView({
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
   const [fineModalBook, setFineModalBook] = useState<LibraryBookItem | null>(null);
+  const [libraryStatusFilter, setLibraryStatusFilter] = useState<'all' | 'ISSUED' | 'OVERDUE' | 'RETURNED'>('all');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -713,11 +884,12 @@ export function LibraryView({
   const q = query.trim().toLowerCase();
   const filteredBooks = (data?.books ?? []).filter(
     (b) =>
-      !q ||
-      b.bookTitle.toLowerCase().includes(q) ||
-      b.author.toLowerCase().includes(q) ||
-      b.isbn.toLowerCase().includes(q) ||
-      b.status.toLowerCase().includes(q),
+      (libraryStatusFilter === 'all' || b.status === libraryStatusFilter) &&
+      (!q ||
+        b.bookTitle.toLowerCase().includes(q) ||
+        b.author.toLowerCase().includes(q) ||
+        b.isbn.toLowerCase().includes(q) ||
+        b.status.toLowerCase().includes(q)),
   );
   const firstOverdue = data?.books.find((b) => b.fineAmount > 0) ?? null;
 
@@ -725,17 +897,29 @@ export function LibraryView({
     <div className="view-grid">
       <div className="page-heading">
         <div>
-          <div className="eyebrow">LIBRARY PORTAL CONTRACT (SAURABH-LIBRARY)</div>
-          <h1 className="page-title">Library Management</h1>
-          <p className="page-subtitle">{data?.note} · Late return fine: {formatCurrencyInr(data?.finePerDayInr ?? 10)}/day</p>
+          <div className="eyebrow">CENTRAL LIBRARY</div>
+          <h1 className="page-title">Library Borrowings</h1>
+          <p className="page-subtitle">View issued books, renewal eligibility, and overdue fines ({formatCurrencyInr(data?.finePerDayInr ?? 10)}/day).</p>
         </div>
-        {(data?.totalFineInr ?? 0) > 0 && firstOverdue && (
-          <div className="heading-actions">
+        <div className="heading-actions" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <label htmlFor="lib-status-filter" style={{ fontSize: 11, color: '#65758a', fontWeight: 600 }}>View:</label>
+          <select
+            id="lib-status-filter"
+            className="select-input input"
+            value={libraryStatusFilter}
+            onChange={(e) => setLibraryStatusFilter(e.target.value as 'all' | 'ISSUED' | 'OVERDUE' | 'RETURNED')}
+          >
+            <option value="all">All Books</option>
+            <option value="ISSUED">Issued</option>
+            <option value="OVERDUE">Overdue</option>
+            <option value="RETURNED">Returned</option>
+          </select>
+          {(data?.totalFineInr ?? 0) > 0 && firstOverdue && (
             <button className="btn btn-primary" type="button" onClick={() => setFineModalBook(firstOverdue)}>
               Pay Fine ({formatCurrencyInr(data?.totalFineInr ?? 0)})
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {error && <div className="notice-banner warn">{error}</div>}
@@ -763,8 +947,8 @@ export function LibraryView({
       <section className="panel table-panel">
         <div className="panel-heading">
           <div>
-            <div className="panel-title">Issued Books, Online Re-issue &amp; Fine Pay</div>
-            <div className="panel-caption">Eligible books can be reissued online for 14 days; overdue books require fine settlement</div>
+            <div className="panel-title">Borrowed Books &amp; Renewals</div>
+            <div className="panel-caption">Eligible books can be renewed online for 14 days; overdue items require fine clearance</div>
           </div>
         </div>
         {!data?.available || filteredBooks.length === 0 ? (
@@ -833,7 +1017,7 @@ export function LibraryView({
           <div className="modal">
             <div className="modal-head">
               <div>
-                <div className="modal-title" id="fine-modal-title">Library Fine Settlement</div>
+                <div className="modal-title" id="fine-modal-title">Overdue Fine Details</div>
                 <div className="panel-caption">{fineModalBook.bookTitle} · Issue {fineModalBook.issueId}</div>
               </div>
               <button className="close-btn" type="button" aria-label="Close" onClick={() => setFineModalBook(null)}>×</button>
@@ -881,6 +1065,7 @@ export function PlacementView({
   const [skills, setSkills] = useState('');
   const [coverNote, setCoverNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [placementFilter, setPlacementFilter] = useState<'all' | 'applied' | 'open'>('all');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -933,11 +1118,12 @@ export function PlacementView({
   const q = query.trim().toLowerCase();
   const filteredDrives = (data?.drives ?? []).filter(
     (d) =>
-      !q ||
-      d.companyName.toLowerCase().includes(q) ||
-      d.role.toLowerCase().includes(q) ||
-      d.location.toLowerCase().includes(q) ||
-      d.eligibleBranches.join(' ').toLowerCase().includes(q),
+      (placementFilter === 'all' || (placementFilter === 'applied' ? Boolean(d.application) : !d.application)) &&
+      (!q ||
+        d.companyName.toLowerCase().includes(q) ||
+        d.role.toLowerCase().includes(q) ||
+        d.location.toLowerCase().includes(q) ||
+        d.eligibleBranches.join(' ').toLowerCase().includes(q)),
   );
 
   return (
@@ -947,6 +1133,19 @@ export function PlacementView({
           <div className="eyebrow">TRAINING &amp; PLACEMENT CELL</div>
           <h1 className="page-title">Campus Placements</h1>
           <p className="page-subtitle">Browse upcoming companies, open external apply links, and submit campus placement forms.</p>
+        </div>
+        <div className="heading-actions" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <label htmlFor="placement-view-filter" style={{ fontSize: 11, color: '#65758a', fontWeight: 600 }}>View:</label>
+          <select
+            id="placement-view-filter"
+            className="select-input input"
+            value={placementFilter}
+            onChange={(e) => setPlacementFilter(e.target.value as 'all' | 'applied' | 'open')}
+          >
+            <option value="all">All Drives</option>
+            <option value="open">Open Drives</option>
+            <option value="applied">My Applications</option>
+          </select>
         </div>
       </div>
 

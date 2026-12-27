@@ -6,6 +6,7 @@ import {
   SwissIcon,
   type NavGroupSpec,
   type PortalSwitchOption,
+  type SearchSuggestionItem,
   type SwissIconName,
 } from '../../../../shared/components/src';
 import {
@@ -30,6 +31,7 @@ import {
   RevaluationView,
 } from './components/ExamMarksResultViews';
 import './exam.css';
+import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
 
 type ExamSection =
   | 'Dashboard'
@@ -41,6 +43,7 @@ type ExamSection =
   | 'Results'
   | 'Revaluation'
   | 'Notifications'
+  | 'Communication'
   | 'Reports & Analytics';
 
 type NavEntry = {
@@ -176,12 +179,22 @@ export default function ExamPortal({
 
   async function handleLogout() {
     try {
-      await examRequest('/auth/logout', csrf, { method: 'POST' });
+      const csrfRes = await fetch('/api/auth/csrf', { credentials: 'include' });
+      const csrfBody = (await csrfRes.json().catch(() => ({}))) as { data?: { token?: string } };
+      const activeCsrf = csrfRes.ok && csrfBody.data?.token ? csrfBody.data.token : csrf;
+      await examRequest('/auth/logout', activeCsrf, { method: 'POST' });
     } finally {
+      try {
+        window.sessionStorage.removeItem('campusos:admin-user-hint');
+        window.sessionStorage.removeItem('campusos:last-portal-hint');
+      } catch {
+        // Ignore storage errors.
+      }
       setActor(null);
       setContext(null);
       setDashboard(null);
       window.dispatchEvent(new Event('campusos:auth-changed'));
+      window.location.assign('/erp');
     }
   }
 
@@ -208,6 +221,7 @@ export default function ExamPortal({
       items.push({ section: 'Revaluation', icon: 'refresh', group: 'evaluation' });
     }
     items.push({ section: 'Notifications', icon: 'bell', group: 'insights' });
+    items.push({ section: 'Communication', icon: 'users', group: 'insights' });
     if (isExamAdmin || isHod) {
       items.push({ section: 'Reports & Analytics', icon: 'report', group: 'insights' });
     }
@@ -351,6 +365,13 @@ export default function ExamPortal({
     topSearch.trim() ? `${n.title} ${n.message}`.toLowerCase().includes(topSearch.trim().toLowerCase()) : true,
   );
 
+  const examSearchSuggestions: SearchSuggestionItem[] = (dashboard?.recentNotifications ?? []).map((n) => ({
+    id: n._id ?? n.title,
+    label: n.title,
+    meta: n.message.slice(0, 72),
+    searchValue: n.title,
+  }));
+
   return (
     <PortalShell
       portalLabel="Examination Cell"
@@ -364,7 +385,8 @@ export default function ExamPortal({
       footerCaption={actor.loginId}
       searchQuery={topSearch}
       onSearchChange={setTopSearch}
-      searchPlaceholder="Filter exam notices..."
+      searchPlaceholder="Search exam notices…"
+      searchSuggestions={examSearchSuggestions}
       portalSwitcher={fallbackSwitcher}
       onNotificationsClick={() => setSection('Notifications')}
       hasUnreadNotifications={(dashboard?.recentNotifications.length ?? 0) > 0}
@@ -564,6 +586,10 @@ export default function ExamPortal({
       {section === 'Revaluation' && (
         <RevaluationView csrf={csrf} context={context} onToast={showToast} onAuthError={handleAuthError} />
       )}
+      {section === 'Communication' && (
+        <EmbeddedCommDesk mode="cell" cellTarget="EXAM_CELL" title="Exam Cell Communication Desk" />
+      )}
+
       {section === 'Notifications' && (
         <NotificationsView csrf={csrf} context={context} onToast={showToast} onAuthError={handleAuthError} />
       )}

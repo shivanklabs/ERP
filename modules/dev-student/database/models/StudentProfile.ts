@@ -26,6 +26,7 @@ const studentProfileSchema = new Schema({
 }, { timestamps: true, versionKey: false });
 
 studentProfileSchema.index({ classId: 1, semester: 1, deletedAt: 1 });
+studentProfileSchema.index({ departmentId: 1, status: 1, deletedAt: 1 });
 
 export type StudentProfileRecord = InferSchemaType<typeof studentProfileSchema>;
 export const StudentProfile = model('StudentProfile', studentProfileSchema);

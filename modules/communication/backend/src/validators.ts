@@ -13,6 +13,7 @@ export const listThreadsQuerySchema = z.object({
   status: z.enum(COMM_STATUSES).optional(),
   type: z.enum(COMM_THREAD_TYPES).optional(),
   targetCell: z.enum(COMM_TARGETS).optional(),
+  channel: z.enum(['STUDENT', 'STAFF', 'CELL']).optional(),
   departmentId: objectIdSchema.optional(),
   search: z.string().trim().max(80).optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -62,12 +63,19 @@ export const communicatorPingBodySchema = z.object({
   urgency: z.enum(['NORMAL', 'URGENT']).default('NORMAL'),
 });
 
+import { COMM_GROUP_TYPES } from '../../database/models/CommGroup.js';
+
+export const listGroupsQuerySchema = z.object({
+  groupType: z.enum(COMM_GROUP_TYPES).optional(),
+});
+
 export const createGroupBodySchema = z.object({
+  groupType: z.enum(COMM_GROUP_TYPES).default('STUDENT_CHAT'),
   name: z.string().trim().min(2, 'Group name must be at least 2 characters.').max(100),
   classLabel: z.string().trim().max(60).default(''),
   description: z.string().trim().max(300).default(''),
   departmentId: objectIdSchema,
-  announcementOnly: z.boolean().default(true),
+  announcementOnly: z.boolean().default(false),
   autoIncludeDepartmentStudents: z.boolean().default(true),
   memberIds: z.array(objectIdSchema).max(200).default([]),
 });
@@ -75,6 +83,19 @@ export const createGroupBodySchema = z.object({
 export const sendGroupMessageBodySchema = z.object({
   body: z.string().trim().min(1, 'Message cannot be empty.').max(2000),
   isAnnouncement: z.boolean().default(false),
+});
+
+export const groupJoinRequestBodySchema = z.object({
+  note: z.string().trim().max(240).default(''),
+});
+
+export const groupJoinRequestParamsSchema = z.object({
+  id: objectIdSchema,
+  userId: objectIdSchema,
+});
+
+export const reviewGroupJoinRequestBodySchema = z.object({
+  decision: z.enum(['APPROVE', 'REJECT']),
 });
 
 export const createBroadcastBodySchema = z.object({

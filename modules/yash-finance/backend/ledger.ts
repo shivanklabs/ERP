@@ -1,9 +1,13 @@
 import type { StudentFeeContractPayload, FeeLineItem } from '../../dev-student/backend/src/contracts/crossModuleContracts.js';
 import type { Bill } from '../database/models.js';
 
+export const paidExpression = { $sum: { $map: {
+  input: '$receipts', as: 'r', in: { $cond: ['$$r.reversedAt', 0, '$$r.amountPaise'] },
+} } };
+
 export function line(bill: Bill): FeeLineItem {
   const net = bill.grossPaise - bill.scholarshipPaise;
-  const paid = bill.receipts.reduce((sum, r) => sum + r.amountPaise, 0);
+  const paid = bill.receipts.filter(r => !r.reversedAt).reduce((sum, r) => sum + r.amountPaise, 0);
   if (paid > net || paid < 0) throw new Error('Invalid invoice balance');
   return {
     invoiceNo: bill.invoiceNo, semester: bill.semester, dueDate: bill.dueDate,
@@ -24,7 +28,7 @@ export function statement(bills: Bill[]): StudentFeeContractPayload {
     readOnlyOnlyNotice: 'Online payments are disabled. Contact Accounts for assistance.',
     totalBilled: total('amount'), totalPaid: total('paidAmount'), totalDue: total('balanceAmount'),
     invoices,
-    receipts: active.flatMap(b => b.receipts.map(r => ({
+    receipts: active.flatMap(b => b.receipts.filter(r => !r.reversedAt).map(r => ({
       invoiceNo: b.invoiceNo, receiptNo: r.receiptNo, issuedAt: r.issuedAt,
       amount: r.amountPaise / 100, mode: r.mode, remarks: r.remarks ?? '',
     }))),

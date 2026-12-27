@@ -24,6 +24,7 @@ export type CommWsEvent =
       event: 'group:created';
       groupId: string;
       groupCode: string;
+      groupType?: 'STUDENT_CHAT' | 'FACULTY_OFFICIAL';
       name: string;
       timestamp: string;
     }
