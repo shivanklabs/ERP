@@ -159,7 +159,7 @@ export function diffSnapshots(
   return diff;
 }
 
-const POLICY_CACHE_MS = 10_000;
+const POLICY_CACHE_MS = 30_000;
 const policyCache = new Map<string, { values: Record<string, unknown>; expiresAt: number }>();
 
 /**

@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
+  DialogModal,
   EmptyState,
+  FormField,
   InlineNotice,
   PageHeader,
   SectionBlock,
@@ -41,7 +43,20 @@ interface OverrideRequestRow {
   requestedByLoginId: string;
   executedByLoginId: string;
   executedAt: string | null;
+  beforeSnapshot?: Record<string, unknown> | null;
+  afterSnapshot?: Record<string, unknown> | null;
   createdAt: string;
+}
+
+interface ActionDialogState {
+  title: string;
+  subtitle?: string;
+  confirmLabel: string;
+  requireConfirmWord?: string;
+  showAttendanceFields?: boolean;
+  attended?: string;
+  total?: string;
+  onSubmit: (vals: { reason: string; attended: number; total: number }) => Promise<void>;
 }
 
 /**
@@ -202,14 +217,65 @@ async function dataFetch<T>(path: string, csrf: string, init: RequestInit = {}):
 export default function SuperAdminDataCenter({
   csrf,
   onChanged,
+  initialTab = 'student',
 }: {
   csrf: string;
   onChanged: (message: string) => void;
+  initialTab?: Tab;
 }) {
-  const [tab, setTab] = useState<Tab>('student');
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [dialog, setDialog] = useState<ActionDialogState | null>(null);
+  const [dialogReason, setDialogReason] = useState('');
+  const [dialogConfirm, setDialogConfirm] = useState('');
+  const [dialogAttended, setDialogAttended] = useState('0');
+  const [dialogTotal, setDialogTotal] = useState('0');
+  const [diffModal, setDiffModal] = useState<OverrideRequestRow | null>(null);
+
+  useEffect(() => {
+    setTab(initialTab);
+    if (initialTab !== 'student') {
+      void runSearch(undefined, initialTab);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTab]);
+
+  function openActionDialog(cfg: ActionDialogState) {
+    setDialogReason('');
+    setDialogConfirm('');
+    setDialogAttended(cfg.attended ?? '0');
+    setDialogTotal(cfg.total ?? '0');
+    setDialog(cfg);
+  }
+
+  async function submitActionDialog(e: FormEvent) {
+    e.preventDefault();
+    if (!dialog) return;
+    if (dialog.requireConfirmWord && dialogConfirm.trim() !== dialog.requireConfirmWord) {
+      setError(`Type "${dialog.requireConfirmWord}" exactly to confirm.`);
+      return;
+    }
+    if (!dialogReason.trim()) {
+      setError('A reason is required for the audit log.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await dialog.onSubmit({
+        reason: dialogReason.trim(),
+        attended: Number(dialogAttended),
+        total: Number(dialogTotal),
+      });
+      setDialog(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Action failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const [studentData, setStudentData] = useState<StudentSnapshot | null>(null);
   const [facultyRows, setFacultyRows] = useState<FacultyRow[]>([]);
@@ -245,6 +311,7 @@ export default function SuperAdminDataCenter({
         const res = await dataFetch<{ items?: LibraryIssueRow[] }>(`/library${qs}`, csrf);
         setLibraryRows(Array.isArray(res?.items) ? res.items : []);
       } else if (active === 'policies') {
+        if (!event && modules.length > 0 && overrideTab === 'policies') return;
         const res = await adminFetch<{ modules?: RegisteredModule[] }>('/control-plane/registry', csrf);
         const list = Array.isArray(res?.modules) ? res.modules : [];
         setModules(list);
@@ -265,130 +332,109 @@ export default function SuperAdminDataCenter({
     }
   }
 
-  async function handleSaveModulePolicy(mod: RegisteredModule) {
-    const reason = window.prompt(`Reason for updating ${mod.label} policies (required for audit log):`);
-    if (!reason?.trim()) return;
-    setBusy(true);
-    setError('');
-    try {
-      await adminFetch(`/control-plane/policies/${encodeURIComponent(mod.moduleId)}`, csrf, {
-        method: 'PUT',
-        body: JSON.stringify({
-          values: policyDrafts[mod.moduleId] ?? mod.values,
-          reason: reason.trim(),
-          expectedUpdatedAt: mod.updatedAt,
-        }),
-      });
-      onChanged(`${mod.label} policies saved & audited.`);
-      await runSearch(undefined, 'policies');
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Failed to save module policies.');
-    } finally {
-      setBusy(false);
-    }
+  function handleSaveModulePolicy(mod: RegisteredModule) {
+    openActionDialog({
+      title: `Save ${mod.label} Policies`,
+      subtitle: 'Changes take effect immediately and clear the 30s policy cache.',
+      confirmLabel: 'Save & Audit',
+      onSubmit: async ({ reason }) => {
+        await adminFetch(`/control-plane/policies/${encodeURIComponent(mod.moduleId)}`, csrf, {
+          method: 'PUT',
+          body: JSON.stringify({
+            values: policyDrafts[mod.moduleId] ?? mod.values,
+            reason,
+            expectedUpdatedAt: mod.updatedAt,
+          }),
+        });
+        onChanged(`${mod.label} policies saved & audited.`);
+        setModules([]);
+        await runSearch(undefined, 'policies');
+      },
+    });
   }
 
-  async function handleExecuteOverride(row: OverrideRequestRow, decision: 'execute' | 'reject') {
-    const confirmWord = decision === 'execute' ? window.prompt(`Type "${row.actionKey}" to confirm execution on ${row.targetId}:`) : row.actionKey;
-    if (confirmWord !== row.actionKey) return;
-    const reason = window.prompt(`Reason to ${decision} request ${row.moduleId}.${row.actionKey} (required for audit log):`);
-    if (!reason?.trim()) return;
-    setBusy(true);
-    setError('');
-    try {
-      await adminFetch(`/override-requests/${row.id}/execute`, csrf, {
-        method: 'PATCH',
-        body: JSON.stringify({ decision, reason: reason.trim() }),
-      });
-      onChanged(`Override request ${decision === 'execute' ? 'executed' : 'rejected'} & audited.`);
-      await runSearch(undefined, 'requests');
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Failed to process override request.');
-    } finally {
-      setBusy(false);
-    }
+  function handleExecuteOverride(row: OverrideRequestRow, decision: 'execute' | 'reject') {
+    openActionDialog({
+      title: `${decision === 'execute' ? 'Execute' : 'Reject'} ${row.moduleId}.${row.actionKey}`,
+      subtitle: `Target: ${row.targetId}`,
+      confirmLabel: decision === 'execute' ? 'Execute Override' : 'Reject Request',
+      requireConfirmWord: decision === 'execute' ? row.actionKey : undefined,
+      onSubmit: async ({ reason }) => {
+        await adminFetch(`/override-requests/${row.id}/execute`, csrf, {
+          method: 'PATCH',
+          body: JSON.stringify({ decision, reason }),
+        });
+        onChanged(`Override request ${decision === 'execute' ? 'executed' : 'rejected'} & audited.`);
+        await runSearch(undefined, 'requests');
+      },
+    });
   }
 
-  async function handleExamTogglePublish(row: ExamResultRow) {
-    const reason = window.prompt(`Reason to ${row.isPublished ? 'unpublish' : 'publish'} result for ${row.studentId}:`);
-    if (!reason?.trim()) return;
-    setBusy(true);
-    try {
-      await dataFetch(`/exams/results/${row.id}`, csrf, {
-        method: 'PATCH',
-        body: JSON.stringify({ isPublished: !row.isPublished, reason: reason.trim() }),
-      });
-      onChanged(`Exam result ${row.isPublished ? 'unpublished' : 'published'} & audited.`);
-      await runSearch(undefined, 'exams');
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Failed to update exam result.');
-    } finally {
-      setBusy(false);
-    }
+  function handleExamTogglePublish(row: ExamResultRow) {
+    openActionDialog({
+      title: `${row.isPublished ? 'Unpublish' : 'Publish'} Exam Result`,
+      subtitle: `Student: ${row.studentId}`,
+      confirmLabel: row.isPublished ? 'Unpublish' : 'Publish',
+      onSubmit: async ({ reason }) => {
+        await dataFetch(`/exams/results/${row.id}`, csrf, {
+          method: 'PATCH',
+          body: JSON.stringify({ isPublished: !row.isPublished, reason }),
+        });
+        onChanged(`Exam result ${row.isPublished ? 'unpublished' : 'published'} & audited.`);
+        await runSearch(undefined, 'exams');
+      },
+    });
   }
 
-  async function handleLibraryAction(issueId: string, action: 'waive' | 'return', code: string) {
-    const reason = window.prompt(`Reason for ${action === 'waive' ? 'waiving fine on' : 'force-returning'} ${code}:`);
-    if (!reason?.trim()) return;
-    setBusy(true);
-    try {
-      await dataFetch(`/library/issues/${issueId}/${action}`, csrf, {
-        method: 'PATCH',
-        body: JSON.stringify({ reason: reason.trim() }),
-      });
-      onChanged(`Library issue ${code} updated & audited.`);
-      await runSearch(undefined, 'library');
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Failed to update library issue.');
-    } finally {
-      setBusy(false);
-    }
+  function handleLibraryAction(issueId: string, action: 'waive' | 'return', code: string) {
+    openActionDialog({
+      title: action === 'waive' ? 'Waive Pending Fine' : 'Force Return Book',
+      subtitle: `Issue Code: ${code}`,
+      confirmLabel: action === 'waive' ? 'Waive Fine' : 'Force Return',
+      onSubmit: async ({ reason }) => {
+        await dataFetch(`/library/issues/${issueId}/${action}`, csrf, {
+          method: 'PATCH',
+          body: JSON.stringify({ reason }),
+        });
+        onChanged(`Library issue ${code} updated & audited.`);
+        await runSearch(undefined, 'library');
+      },
+    });
   }
 
-  async function handleOverrideAttendance(recordId: string, curAttended: number, curTotal: number) {
-    const attendedRaw = window.prompt('New Attended Classes:', String(curAttended));
-    if (attendedRaw === null) return;
-    const totalRaw = window.prompt('New Total Classes:', String(curTotal));
-    if (totalRaw === null) return;
-    const reason = window.prompt('Reason for override (required for audit log):');
-    if (!reason?.trim()) return;
-    setBusy(true);
-    setError('');
-    try {
-      await dataFetch(`/attendance/${recordId}`, csrf, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          attendedClasses: Number(attendedRaw),
-          totalClasses: Number(totalRaw),
-          reason: reason.trim(),
-        }),
-      });
-      onChanged('Attendance overridden & audited.');
-      await runSearch(undefined, 'student');
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Failed to override attendance.');
-    } finally {
-      setBusy(false);
-    }
+  function handleOverrideAttendance(recordId: string, curAttended: number, curTotal: number) {
+    openActionDialog({
+      title: 'Override Attendance Totals',
+      subtitle: 'Update attended and total classes with audit log reason.',
+      confirmLabel: 'Save Attendance',
+      showAttendanceFields: true,
+      attended: String(curAttended),
+      total: String(curTotal),
+      onSubmit: async ({ reason, attended, total }) => {
+        await dataFetch(`/attendance/${recordId}`, csrf, {
+          method: 'PATCH',
+          body: JSON.stringify({ attendedClasses: attended, totalClasses: total, reason }),
+        });
+        onChanged('Attendance overridden & audited.');
+        await runSearch(undefined, 'student');
+      },
+    });
   }
 
-  async function handleVoidInvoice(invoiceNo: string) {
-    const reason = window.prompt(`Reason for voiding invoice ${invoiceNo} (required for audit log):`);
-    if (!reason?.trim()) return;
-    setBusy(true);
-    setError('');
-    try {
-      await dataFetch(`/finance/invoices/${encodeURIComponent(invoiceNo)}/void`, csrf, {
-        method: 'PATCH',
-        body: JSON.stringify({ reason: reason.trim() }),
-      });
-      onChanged(`Invoice ${invoiceNo} voided & audited.`);
-      await runSearch(undefined, tab);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Failed to void invoice.');
-    } finally {
-      setBusy(false);
-    }
+  function handleVoidInvoice(invoiceNo: string) {
+    openActionDialog({
+      title: 'Void Fee Invoice',
+      subtitle: `Invoice ${invoiceNo} (soft-void — never hard-deleted)`,
+      confirmLabel: 'Void Invoice',
+      onSubmit: async ({ reason }) => {
+        await dataFetch(`/finance/invoices/${encodeURIComponent(invoiceNo)}/void`, csrf, {
+          method: 'PATCH',
+          body: JSON.stringify({ reason }),
+        });
+        onChanged(`Invoice ${invoiceNo} voided & audited.`);
+        await runSearch(undefined, tab);
+      },
+    });
   }
 
   async function handleGroupMember(groupId: string, action: 'add' | 'remove', loginId: string) {
@@ -758,12 +804,20 @@ export default function SuperAdminDataCenter({
                       <td style={{ whiteSpace: 'nowrap' }}>
                         {r.status === 'pending' && (
                           <>
-                            <button type="button" className="table-action" disabled={busy} onClick={() => void handleExecuteOverride(r, 'execute')}>
+                            <button type="button" className="table-action" disabled={busy} onClick={() => handleExecuteOverride(r, 'execute')}>
                               Execute
                             </button>
                             {' '}
-                            <button type="button" className="table-action" style={{ color: '#B83232' }} disabled={busy} onClick={() => void handleExecuteOverride(r, 'reject')}>
+                            <button type="button" className="table-action" style={{ color: '#B83232' }} disabled={busy} onClick={() => handleExecuteOverride(r, 'reject')}>
                               Reject
+                            </button>
+                          </>
+                        )}
+                        {(r.beforeSnapshot || r.afterSnapshot) && (
+                          <>
+                            {' '}
+                            <button type="button" className="table-action" onClick={() => setDiffModal(r)}>
+                              View Diff
                             </button>
                           </>
                         )}
@@ -824,6 +878,62 @@ export default function SuperAdminDataCenter({
           )
         )}
       </SectionBlock>
+
+      {dialog && (
+        <DialogModal
+          title={dialog.title}
+          subtitle={dialog.subtitle}
+          onClose={() => { if (!busy) setDialog(null); }}
+        >
+          <form onSubmit={(e) => { void submitActionDialog(e); }} style={{ display: 'grid', gap: 10 }}>
+            {dialog.showAttendanceFields && (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <FormField label="Attended Classes *">
+                  <input className="input" type="number" min={0} required value={dialogAttended} onChange={(e) => setDialogAttended(e.target.value)} />
+                </FormField>
+                <FormField label="Total Classes *">
+                  <input className="input" type="number" min={0} required value={dialogTotal} onChange={(e) => setDialogTotal(e.target.value)} />
+                </FormField>
+              </div>
+            )}
+            {dialog.requireConfirmWord && (
+              <FormField label={`Type "${dialog.requireConfirmWord}" to confirm *`}>
+                <input className="input" required value={dialogConfirm} onChange={(e) => setDialogConfirm(e.target.value)} placeholder={dialog.requireConfirmWord} />
+              </FormField>
+            )}
+            <FormField label="Reason (required for Audit Log) *">
+              <textarea className="input" required minLength={3} maxLength={300} rows={2} value={dialogReason} onChange={(e) => setDialogReason(e.target.value)} placeholder="State why this action is needed…" />
+            </FormField>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setDialog(null)}>Cancel</button>
+              <button type="submit" className="btn btn-sm btn-primary" disabled={busy}>{busy ? 'Saving…' : dialog.confirmLabel}</button>
+            </div>
+          </form>
+        </DialogModal>
+      )}
+
+      {diffModal && (
+        <DialogModal
+          title={`Audit Diff — ${diffModal.moduleId}.${diffModal.actionKey}`}
+          subtitle={`Target: ${diffModal.targetId} · Executed by ${diffModal.executedByLoginId || '—'}`}
+          onClose={() => setDiffModal(null)}
+        >
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 12 }}>
+            <div>
+              <strong>Before</strong>
+              <pre style={{ margin: '6px 0 0', padding: 8, background: 'var(--bg-paper)', border: '1px solid var(--border-grid)', overflowX: 'auto' }}>
+                {JSON.stringify(diffModal.beforeSnapshot ?? {}, null, 2)}
+              </pre>
+            </div>
+            <div>
+              <strong>After</strong>
+              <pre style={{ margin: '6px 0 0', padding: 8, background: 'var(--bg-paper)', border: '1px solid var(--border-grid)', overflowX: 'auto' }}>
+                {JSON.stringify(diffModal.afterSnapshot ?? {}, null, 2)}
+              </pre>
+            </div>
+          </div>
+        </DialogModal>
+      )}
     </>
   );
 }

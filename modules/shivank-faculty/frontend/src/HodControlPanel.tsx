@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
+  DialogModal,
   EmptyState,
   FormField,
   InlineNotice,
@@ -123,6 +124,37 @@ export default function HodControlPanel({
 
   const [depts, setDepts] = useState<DeptSummaryRow[]>([]);
   const [selectedDeptId, setSelectedDeptId] = useState('');
+  const [overrideOpen, setOverrideOpen] = useState(false);
+  const [ovModule, setOvModule] = useState('library');
+  const [ovAction, setOvAction] = useState('waiveFine');
+  const [ovTargetId, setOvTargetId] = useState('');
+  const [ovReason, setOvReason] = useState('');
+
+  async function handleSubmitOverride(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api('/admin/override-requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          moduleId: ovModule,
+          actionKey: ovAction.trim(),
+          targetId: ovTargetId.trim(),
+          reason: ovReason.trim(),
+        }),
+      });
+      setOverrideOpen(false);
+      setOvTargetId('');
+      setOvReason('');
+      setNotice('Emergency override request sent to IT Cell Admin.');
+      onToast('Override request submitted.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not submit override request.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const loadDepts = useCallback(async () => {
     try {
@@ -313,20 +345,25 @@ export default function HodControlPanel({
         title="Department Management"
         subtitle={`Direct control over courses, timetable, student roster, low-attendance alerts, and faculty requests · ${scopeSummary}`}
         actions={
-          depts.length > 1 ? (
-            <select
-              className="input"
-              aria-label="Active department scope"
-              value={selectedDeptId}
-              onChange={(e) => setSelectedDeptId(e.target.value)}
-              style={{ minWidth: 220 }}
-            >
-              <option value="">All Assigned Departments ({depts.length})</option>
-              {depts.map((d) => (
-                <option key={d.id} value={d.id}>{d.code} — {d.name}</option>
-              ))}
-            </select>
-          ) : undefined
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {depts.length > 1 && (
+              <select
+                className="input"
+                aria-label="Active department scope"
+                value={selectedDeptId}
+                onChange={(e) => setSelectedDeptId(e.target.value)}
+                style={{ minWidth: 220 }}
+              >
+                <option value="">All Assigned Departments ({depts.length})</option>
+                {depts.map((d) => (
+                  <option key={d.id} value={d.id}>{d.code} — {d.name}</option>
+                ))}
+              </select>
+            )}
+            <button type="button" className="btn btn-sm" onClick={() => setOverrideOpen(true)}>
+              Request Admin Override
+            </button>
+          </div>
         }
       />
       {error && <InlineNotice tone="error">{error}</InlineNotice>}
@@ -567,6 +604,41 @@ export default function HodControlPanel({
             onModulesChanged={() => onModulesChanged?.()}
           />
         </Suspense>
+      )}
+
+      {overrideOpen && (
+        <DialogModal
+          title="Request Admin Emergency Override"
+          subtitle="Sends a tracked request to IT Cell Admin for approval & audited execution."
+          onClose={() => { if (!busy) setOverrideOpen(false); }}
+        >
+          <form onSubmit={(e) => { void handleSubmitOverride(e); }} style={{ display: 'grid', gap: 10 }}>
+            <FormField label="Module">
+              <select className="input" value={ovModule} onChange={(e) => setOvModule(e.target.value)}>
+                <option value="library">Library (waiveFine / forceReturn)</option>
+                <option value="exam">Exam (overrideResultStatus)</option>
+                <option value="finance">Finance (voidInvoice)</option>
+                <option value="student">Student (overrideAttendance)</option>
+                <option value="parent">Parent (revokeGuardianLink)</option>
+                <option value="communication">Communication (archiveGroup)</option>
+                <option value="faculty">Faculty (pauseCustomModule)</option>
+              </select>
+            </FormField>
+            <FormField label="Action Key *">
+              <input className="input" required value={ovAction} onChange={(e) => setOvAction(e.target.value)} placeholder="e.g. waiveFine" />
+            </FormField>
+            <FormField label="Target ID / Invoice No *">
+              <input className="input" required value={ovTargetId} onChange={(e) => setOvTargetId(e.target.value)} placeholder="Record ObjectId or Invoice No" />
+            </FormField>
+            <FormField label="Reason *">
+              <textarea className="input" required minLength={3} maxLength={300} rows={2} value={ovReason} onChange={(e) => setOvReason(e.target.value)} placeholder="Explain why this emergency override is needed…" />
+            </FormField>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setOverrideOpen(false)}>Cancel</button>
+              <button type="submit" className="btn btn-sm btn-primary" disabled={busy}>{busy ? 'Submitting…' : 'Submit Request'}</button>
+            </div>
+          </form>
+        </DialogModal>
       )}
     </>
   );
