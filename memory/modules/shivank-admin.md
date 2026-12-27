@@ -39,3 +39,14 @@
 - Admin UI adds `Website content` editor (`WebsiteContentEditor.tsx`) with section JSON editor, GridFS media upload/list/copy/archive gallery, and paginated inquiry triage table. Root public site (`CollegeWebsite.tsx`) fetches published MongoDB content with `defaultWebsiteContent` fallback and submits inquiries.
 - Seed script is `modules/shivank-admin/backend/scripts/seed-website-content.ts` (`npm run seed:website`); run explicitly after setting API environment, it only inserts defaults if absent.
 - Pure Node tests (`npm run test:admin`: 15/15 including `websiteCms.test.mjs`), TypeScript syntax/component checks on CMS files passed; full `vite build` / MongoDB runtime round-trip remains pending an environment with installed workspace `node_modules`.
+
+## 2026-12-28 Update (Synced through PR #98)
+- Full exhaustive inventory saved in root [admin.md](../../admin.md) (14 backend files, 2 scripts, 4 test files / 25 tests, 10 models, 11 frontend components, 24 sidebar sections, 70+ commits).
+- **Super Admin Data Control Center** (`superAdminDataRoutes.ts` + lazy `SuperAdminDataCenter.tsx`, `4.03 kB` gzip): 6 direct DB override tabs (`Student 360°`, `Faculty & Duties`, `Exams`, `Finance Invoices`, `Library`, `Comm Groups`); topbar portal switcher hidden for `IT_CELL_ADMIN` inside `/admin`.
+- **Multi-Dept Deans & Dept Faculty Manager:** Added `GET/PATCH /admin/deans`, `deanNames` on Departments table, `Manage Deans` multi-checkbox modal, single-dept-per-faculty `Switch Department` flow, HOD removal fallback preserving `FACULTY` role.
+- **Security Fixes (PR #97 & PR #98):**
+  - `P0-01`: `PATCH /departments/:id/faculty` blocks HOD/Dean from poaching other departments' faculty or modifying executive accounts.
+  - `P1-04`: `PATCH /departments/:id/hod` blocks `DEAN` from promoting `PRINCIPAL`/`DEAN` accounts to HOD.
+  - `P2-06/07/08`: Added `invalidateHierarchyGraph()`, `runValidators: true`, and HOD-removal rollback.
+  - `routes.ts:48 -> 203`: Moved `adminRouter.use('/data', superAdminDataRouter)` **after** `requireAuthenticated` and CSRF middleware.
+- **Verified:** `npm run build` (0 errors), `test:admin` (25/25), `hierarchyGraph` (5/5), `test:parent` (11/11), `test:faculty` (8/8), `test:exam` (4/4), `test:comm` (10/10), `test:finance` (3/3).
