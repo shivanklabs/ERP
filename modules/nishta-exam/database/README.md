@@ -1,3 +1,3 @@
 # modules/nishta-exam/database
 
-Reserved for this part of the integrated College ERP. No application implementation exists yet. Technology choices and module integration conventions are pending team decisions.
+Mongoose schemas and indexes for `AcademicSemester`, `ExamSubject`, `ExamFacultyAssignment`, `Examination`, `ExamRegistration`, `ExamTimetable`, `AdmitCard`, `ExamMark`, `ExamResult`, `RevaluationRequest`, and `ExamNotification`.

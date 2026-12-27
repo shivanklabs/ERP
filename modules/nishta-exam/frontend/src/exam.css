@@ -1,0 +1,157 @@
+.exam-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.exam-tab {
+  border: 1px solid var(--border-grid, #d9d8d2);
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-secondary, #52524e);
+  border-radius: var(--radius-sm, 4px);
+  padding: 7px 14px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.exam-tab.active {
+  background: var(--ink-primary, #171717);
+  border-color: var(--ink-primary, #171717);
+  color: #ffffff;
+}
+
+.exam-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: var(--radius-xs, 2px);
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--bg-subtle, #eceae2);
+  color: var(--ink-primary, #171717);
+}
+
+.exam-badge.success {
+  background: var(--status-success-bg, #ebf3ef);
+  color: var(--status-success, #1f6b4e);
+}
+
+.exam-badge.warn {
+  background: var(--status-warning-bg, #faf2e6);
+  color: var(--status-warning, #9a5b13);
+}
+
+.exam-badge.danger {
+  background: var(--accent-red-tint, #f8ecec);
+  color: var(--accent-red, #b83232);
+}
+
+.exam-admit-card {
+  border: 1px solid var(--border-grid, #d9d8d2);
+  border-radius: var(--radius-sm, 4px);
+  padding: 20px;
+  background: var(--bg-surface, #ffffff);
+  display: grid;
+  gap: 14px;
+}
+
+.exam-admit-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  border-bottom: 2px solid var(--border-strong, #171717);
+  padding-bottom: 12px;
+}
+
+.exam-admit-photo {
+  width: 78px;
+  height: 88px;
+  border-radius: var(--radius-xs, 2px);
+  border: 1px dashed var(--border-grid, #d9d8d2);
+  background: var(--bg-paper, #f6f5f0);
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  color: var(--ink-muted, #76756f);
+  text-align: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.exam-admit-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.exam-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  background: var(--bg-paper, #f6f5f0);
+  border-radius: var(--radius-xs, 2px);
+  padding: 12px;
+}
+
+.exam-meta-item small {
+  display: block;
+  font-size: 10px;
+  color: var(--ink-muted, #76756f);
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.exam-meta-item strong {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--ink-primary, #171717);
+}
+
+.exam-mark-input {
+  width: 72px;
+  height: 30px;
+  border: 1px solid var(--border-grid, #d9d8d2);
+  border-radius: var(--radius-xs, 2px);
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--ink-primary, #171717);
+}
+
+.exam-mark-input:focus {
+  outline: none;
+  border-color: var(--border-strong, #171717);
+}
+
+.exam-subject-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+  max-height: 170px;
+  overflow: auto;
+  border: 1px solid var(--border-grid, #d9d8d2);
+  border-radius: var(--radius-xs, 2px);
+  padding: 10px;
+}
+
+.exam-check-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ink-primary, #171717);
+}
+
+.exam-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+}
+
+@media (max-width: 900px) {
+  .exam-two-col {
+    grid-template-columns: 1fr;
+  }
+}

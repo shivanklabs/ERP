@@ -19,3 +19,7 @@ Feature code and Mongoose models stay in their owning `modules/` folders; integr
 - Student Portal exposes student-scoped profile/course/attendance/timetable APIs, but they do not provide college-wide administrative summaries. Finance, course catalog, timetable, attendance, examination, parent-link, gate-pass and notification summaries are not integrated into Admin; Admin shows only active student login-account counts until owners expose authorized summary contracts.
 - Node's built-in test runner covers pure Admin authorization policies without adding dependencies. MongoDB/API startup and basic auth/dashboard checks were verified on 2026-12-13; full mutation authorization flows remain unverified. The isolated Shivank worktree currently has no installed workspace dependencies; do not install without approval.
 - Admin core PR #1 and dashboard/bootstrap/policy-test follow-up PR #6 are merged. Student Portal expansion PR #7 is merged as well; never push feature work directly to `main`.
+
+## Public website CMS
+- Public website UI in `apps/web/src/CollegeWebsite.tsx` loads content from `/api/public/website-content` (falling back to `defaultWebsiteContent`) and posts admission inquiries to `/api/public/admission-inquiries`. Public media is served from Mongo GridFS.
+- CMS models/routes/editor live in `modules/shivank-admin` (with pure `websitePolicy.ts` tested by `node:test`); only `IT_CELL_ADMIN` can edit/publish, manage inquiries, and upload/archive media. `npm run seed:website` inserts the initial defaults explicitly without auto-seeding at startup.

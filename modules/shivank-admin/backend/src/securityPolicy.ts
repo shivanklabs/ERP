@@ -12,6 +12,31 @@ export function studentIdAllowedForRole(role: string, studentId?: string): boole
   return studentId === undefined || role === 'STUDENT';
 }
 
+/**
+ * Purpose: Ensure student profile payload details are only attached when provisioning a STUDENT account.
+ * Inputs: Target account role string and optional studentDetails payload.
+ * Outputs: Boolean true when studentDetails is absent or role is STUDENT.
+ * Side Effects: None.
+ */
+export function studentDetailsAllowedForRole(role: string, studentDetails?: unknown): boolean {
+  return studentDetails === undefined || role === 'STUDENT';
+}
+
+/**
+ * Purpose: Compute sensible default academic year and four-year admission batch labels from a reference date.
+ * Inputs: Optional reference Date (defaults to current date).
+ * Outputs: Object with academicYear (YYYY-YY) and admissionBatch (YYYY-YYYY).
+ * Side Effects: None.
+ */
+export function buildDefaultAcademicWindow(referenceDate: Date = new Date()): { academicYear: string; admissionBatch: string } {
+  const year = referenceDate.getMonth() >= 5 ? referenceDate.getFullYear() : referenceDate.getFullYear() - 1;
+  const nextYearShort = String((year + 1) % 100).padStart(2, '0');
+  return {
+    academicYear: `${year}-${nextYearShort}`,
+    admissionBatch: `${year}-${year + 4}`,
+  };
+}
+
 export function canManageTarget(actor: Actor, targets: Assignment[], rules: Record<string, string[]>): boolean {
   if (!targets.length) return false;
   const delegated = targets.every((target) => actor.assignments.some((assignment) => rules[assignment.role]?.includes(target.role)));
@@ -91,5 +116,89 @@ export function canPublishAnnouncementScope(
       ((entry.role === 'DEAN' || entry.role === 'HOD') && (!departmentId || String(entry.departmentId ?? '') === departmentId)) ||
       (entry.role === 'CLASS_MENTOR' && entry.classId?.trim().toUpperCase() === normalizedClass),
   );
+}
+
+const NAME_BASED_LOGIN_ROLES = new Set([
+  'IT_CELL_ADMIN',
+  'PRINCIPAL',
+  'DEAN',
+  'HOD',
+  'EXAM_ADMIN',
+  'FACULTY',
+  'CLASS_MENTOR',
+  'STAFF',
+]);
+
+const HONORIFIC_PREFIXES = new Set(['DR', 'PROF', 'MR', 'MRS', 'MS', 'ER', 'SHRI', 'SMT', 'KM']);
+
+/**
+ * Purpose: Convert a faculty/staff display name into a clean uppercase hyphenated login ID slug without honorifics.
+ * Inputs: Raw displayName string and optional maxLength (default 26).
+ * Outputs: Normalized uppercase slug (e.g. "RAJESH-KUMAR") or empty string if no alphanumeric tokens remain.
+ * Side Effects: None.
+ */
+export function buildNameLoginIdSlug(displayName: string | undefined, maxLength = 26): string {
+  if (!displayName) return '';
+  const tokens = displayName
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  while (tokens.length > 1 && HONORIFIC_PREFIXES.has(tokens[0])) {
+    tokens.shift();
+  }
+  const joined = tokens.join('-');
+  if (!joined) return '';
+  return joined.slice(0, maxLength).replace(/-+$/, '');
+}
+
+/**
+ * Purpose: Determine whether a role should use name-based readable login IDs instead of random hex suffixes.
+ * Inputs: User role string.
+ * Outputs: Boolean true for faculty, academic leadership, and staff roles.
+ * Side Effects: None.
+ */
+export function shouldUseNameBasedLoginId(role: string): boolean {
+  return NAME_BASED_LOGIN_ROLES.has(role);
+}
+
+const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  'example.com',
+  'example.org',
+  'example.net',
+  'test.com',
+  'mailinator.com',
+  'tempmail.com',
+  'guerrillamail.com',
+  'yopmail.com',
+  '10minutemail.com',
+  'throwawaymail.com',
+]);
+
+/**
+ * Purpose: Verify an email address uses a real deliverable domain (rejecting known fake/disposable test domains).
+ * Inputs: Raw email string.
+ * Outputs: Boolean true when email has a domain not in the disposable blocklist.
+ * Side Effects: None.
+ */
+export function isDeliverableEmailDomain(email: string): boolean {
+  const atIndex = email.lastIndexOf('@');
+  if (atIndex <= 0 || atIndex === email.length - 1) return false;
+  const domain = email.slice(atIndex + 1).trim().toLowerCase();
+  if (!domain.includes('.') || domain.endsWith('.test') || domain.endsWith('.invalid')) return false;
+  return !DISPOSABLE_EMAIL_DOMAINS.has(domain);
+}
+
+/**
+ * Purpose: Normalize a phone number to raw digits and check length (10-15 digits) for WhatsApp/SMS OTP delivery.
+ * Inputs: Raw phone string.
+ * Outputs: Normalized digit string if valid, otherwise null.
+ * Side Effects: None.
+ */
+export function normalizeValidPhone(phone: string): string | null {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 10 || digits.length > 15) return null;
+  return digits;
 }
 

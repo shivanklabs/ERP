@@ -19,8 +19,14 @@
     "src",
     "../../shared/components/src",
     "../../modules/shivank-admin/frontend/src",
+    "../../modules/shivank-admin/shared",
+    "../../modules/shivank-faculty/frontend/src",
+    "../../modules/shivank-faculty/shared",
     "../../modules/dev-student/frontend/src",
     "../../modules/saurabh-library/frontend/src",
-    "../../modules/shivank-parent/frontend/src"
+    "../../modules/shivank-parent/frontend/src",
+    "../../modules/nishta-exam/frontend/src",
+    "../../modules/yash-finance/frontend/src",
+    "../../modules/communication/frontend/src"
   ]
 }
