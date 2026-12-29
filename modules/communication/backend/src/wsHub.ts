@@ -51,6 +51,36 @@ export type CommWsEvent =
       priority: string;
       timestamp: string;
     }
+  | {
+      event: 'attendance:scan';
+      sessionId: string;
+      presentCount: number;
+      flaggedCount: number;
+      enrolledCount: number;
+      latestRecord: {
+        studentId: string;
+        rollNumber: string;
+        studentName: string;
+        status: string;
+        flags: string[];
+        distanceMeters: number | null;
+      };
+      timestamp: string;
+    }
+  | {
+      event: 'attendance:locked';
+      sessionId: string;
+      spotCheckStudentIds: string[];
+      timestamp: string;
+    }
+  | {
+      event: 'attendance:override';
+      sessionId: string;
+      recordId: string;
+      studentId: string;
+      status: string;
+      timestamp: string;
+    }
   | { event: 'pong'; timestamp: string };
 
 interface AuthedSocket extends WebSocket {

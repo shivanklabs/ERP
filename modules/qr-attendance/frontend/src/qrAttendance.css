@@ -1,0 +1,314 @@
+/* Smart Anti-Proxy QR Attendance — Swiss Academic Design System styles */
+
+.qr-mode-bar {
+  display: inline-flex;
+  border: 1px solid var(--border-grid, #D9D8D2);
+  background: var(--bg-surface, #FFFFFF);
+  border-radius: 2px;
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+
+.qr-mode-btn {
+  appearance: none;
+  border: 0;
+  border-right: 1px solid var(--border-grid, #D9D8D2);
+  background: transparent;
+  color: var(--ink-secondary, #52524E);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  padding: 8px 16px;
+  cursor: pointer;
+}
+
+.qr-mode-btn:last-child {
+  border-right: 0;
+}
+
+.qr-mode-btn.active {
+  background: var(--ink-primary, #171717);
+  color: #FFFFFF;
+}
+
+.qr-setup-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.qr-col-4 { grid-column: span 4; }
+.qr-col-6 { grid-column: span 6; }
+.qr-col-8 { grid-column: span 8; }
+.qr-col-12 { grid-column: span 12; }
+
+.qr-toggle-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.qr-toggle-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid var(--border-grid, #D9D8D2);
+  background: var(--bg-paper, #F6F5F0);
+  padding: 12px;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.qr-toggle-card input[type="checkbox"] {
+  margin-top: 3px;
+  accent-color: var(--accent-red, #B83232);
+}
+
+.qr-toggle-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-primary, #171717);
+}
+
+.qr-toggle-desc {
+  font-size: 11px;
+  color: var(--ink-muted, #76756F);
+  margin-top: 2px;
+  line-height: 1.4;
+}
+
+.qr-live-layout {
+  display: grid;
+  grid-template-columns: minmax(290px, 400px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.qr-canvas-panel {
+  border: 1px solid var(--ink-primary, #171717);
+  background: #FFFFFF;
+  padding: 20px;
+  border-radius: 2px;
+  text-align: center;
+}
+
+.qr-canvas-frame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #FFFFFF;
+  padding: 12px;
+  border: 1px solid var(--border-grid, #D9D8D2);
+}
+
+.qr-progress-track {
+  height: 4px;
+  background: var(--bg-subtle, #EEEDE7);
+  margin-top: 12px;
+  overflow: hidden;
+}
+
+.qr-progress-fill {
+  height: 100%;
+  background: var(--accent-red, #B83232);
+  transition: width 120ms linear;
+}
+
+.qr-pin-display {
+  margin-top: 16px;
+  border: 1px solid var(--border-grid, #D9D8D2);
+  background: var(--bg-paper, #F6F5F0);
+  padding: 12px;
+  border-radius: 2px;
+}
+
+.qr-pin-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: var(--ink-primary, #171717);
+  font-variant-numeric: tabular-nums;
+}
+
+.qr-frame-pill {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid var(--ink-primary, #171717);
+  background: var(--bg-paper, #F6F5F0);
+}
+
+.qr-spot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.qr-spot-card {
+  border: 1px solid var(--border-grid, #D9D8D2);
+  background: var(--bg-surface, #FFFFFF);
+  padding: 14px;
+  border-radius: 2px;
+  border-left: 3px solid var(--accent-red, #B83232);
+}
+
+.qr-spot-card.verified {
+  border-left-color: var(--status-success, #1F6B4E);
+}
+
+.qr-flag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.qr-flag-tag {
+  display: inline-block;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 2px;
+  border: 1px solid var(--border-grid, #D9D8D2);
+  background: var(--bg-subtle, #EEEDE7);
+  color: var(--ink-secondary, #52524E);
+}
+
+.qr-flag-tag.warn {
+  border-color: #9A5B13;
+  background: #FAF2E6;
+  color: #9A5B13;
+}
+
+.qr-flag-tag.danger {
+  border-color: #B83232;
+  background: #F8ECEC;
+  color: #B83232;
+}
+
+.qr-flag-tag.ok {
+  border-color: #1F6B4E;
+  background: #EBF3EF;
+  color: #1F6B4E;
+}
+
+/* Student Active Banner & Live Scanner */
+.qr-student-banner {
+  border: 1px solid var(--ink-primary, #171717);
+  border-left: 4px solid var(--accent-red, #B83232);
+  background: var(--bg-surface, #FFFFFF);
+  padding: 16px;
+  margin-bottom: 16px;
+  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.qr-student-banner.done {
+  border-left-color: var(--status-success, #1F6B4E);
+}
+
+.qr-scanner-box {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+  background: #171717;
+  border: 1px solid #171717;
+  overflow: hidden;
+  aspect-ratio: 1 / 1;
+}
+
+.qr-scanner-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.qr-scanner-reticle {
+  position: absolute;
+  inset: 16%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+}
+
+.qr-twoframe-status {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.qr-confirm-card {
+  border: 1px solid var(--status-success, #1F6B4E);
+  border-left: 4px solid var(--status-success, #1F6B4E);
+  background: #EBF3EF;
+  color: #171717;
+  padding: 16px;
+  border-radius: 2px;
+  margin-bottom: 16px;
+}
+
+.qr-confirm-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--status-success, #1F6B4E);
+  margin-bottom: 6px;
+}
+
+.qr-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--ink-muted, #76756F);
+}
+
+.qr-breadcrumb button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--ink-primary, #171717);
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.qr-live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-success, #1F6B4E);
+  margin-right: 6px;
+}
+
+.qr-live-dot.polling {
+  background: var(--status-warning, #9A5B13);
+}
+
+@media (max-width: 960px) {
+  .qr-live-layout {
+    grid-template-columns: 1fr;
+  }
+  .qr-col-4,
+  .qr-col-6,
+  .qr-col-8 {
+    grid-column: span 12;
+  }
+}

@@ -9,6 +9,7 @@ import {
 } from '../../../../shared/components/src';
 import type { WorkspaceManifest } from '../../shared/contracts';
 import type { ApiRequestFn } from './FacultyViews';
+import { TeacherQrAttendanceView } from '../../../qr-attendance/frontend/src/TeacherQrAttendanceView';
 
 type CourseOption = {
   id: string;
@@ -86,6 +87,7 @@ export function FacultyAttendanceDesk({
   const [alreadyMarked, setAlreadyMarked] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deskMode, setDeskMode] = useState<'qr' | 'manual'>('qr');
 
   const selectedCourse = courses.find((c) => c.id === courseId);
 
@@ -172,6 +174,32 @@ export function FacultyAttendanceDesk({
           </StatusBadge>
         ) : undefined}
       />
+      <div className="qr-mode-bar" role="tablist" aria-label="Attendance marking mode">
+        <button
+          type="button"
+          className={`qr-mode-btn ${deskMode === 'qr' ? 'active' : ''}`}
+          onClick={() => setDeskMode('qr')}
+        >
+          Smart QR Attendance
+        </button>
+        <button
+          type="button"
+          className={`qr-mode-btn ${deskMode === 'manual' ? 'active' : ''}`}
+          onClick={() => setDeskMode('manual')}
+        >
+          Manual Daily Sheet
+        </button>
+      </div>
+
+      {deskMode === 'qr' ? (
+        <TeacherQrAttendanceView
+          courses={courses}
+          defaultCourseId={courseId}
+          defaultSection={section}
+          onToast={onToast}
+        />
+      ) : (
+        <>
       {error && <InlineNotice tone="warning" title="Attendance error">{error}</InlineNotice>}
       {windowInfo && !windowInfo.isOpen && (
         <InlineNotice tone="warning" title="Attendance window closed">{windowInfo.reason}</InlineNotice>
@@ -242,6 +270,8 @@ export function FacultyAttendanceDesk({
           </div>
         )}
       </SectionBlock>
+        </>
+      )}
     </>
   );
 }

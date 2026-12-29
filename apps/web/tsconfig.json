@@ -27,6 +27,8 @@
     "../../modules/shivank-parent/frontend/src",
     "../../modules/nishta-exam/frontend/src",
     "../../modules/yash-finance/frontend/src",
-    "../../modules/communication/frontend/src"
+    "../../modules/communication/frontend/src",
+    "../../modules/qr-attendance/frontend/src",
+    "../../modules/qr-attendance/shared"
   ]
 }

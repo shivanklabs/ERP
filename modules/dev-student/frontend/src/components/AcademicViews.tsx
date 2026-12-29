@@ -9,6 +9,7 @@ import {
   type TimetableResponse,
 } from '../api';
 import { AttendanceSubjectBarGraph } from './Charts';
+import { StudentQrAttendanceView } from '../../../../qr-attendance/frontend/src/StudentQrAttendanceView';
 
 function resizeImageToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -518,6 +519,7 @@ export function AttendanceTimetableView({
   const [timetable, setTimetable] = useState<TimetableResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [qrRefreshTick, setQrRefreshTick] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -547,7 +549,7 @@ export function AttendanceTimetableView({
     return () => {
       active = false;
     };
-  }, [csrf, scope, selectedMonth, selectedSemester, onAuthError]);
+  }, [csrf, scope, selectedMonth, selectedSemester, qrRefreshTick, onAuthError]);
 
   if (loading) return <div className="panel">Loading attendance, holidays, and weekly timetable…</div>;
   if (error) return <div className="notice-banner warn">{error}</div>;
@@ -620,6 +622,8 @@ export function AttendanceTimetableView({
           )}
         </div>
       </div>
+
+      <StudentQrAttendanceView csrf={csrf} onMarked={() => setQrRefreshTick((n) => n + 1)} />
 
       <div className="student-split">
         <section className="panel">

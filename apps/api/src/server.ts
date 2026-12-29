@@ -31,6 +31,8 @@ import { registerStudentAdminContract } from '../../../modules/dev-student/backe
 import { registerParentAdminContract } from '../../../modules/shivank-parent/backend/src/adminContract.js';
 import { registerCommunicationAdminContract } from '../../../modules/communication/backend/src/adminContract.js';
 import { registerFacultyAdminContract } from '../../../modules/shivank-faculty/backend/src/adminContract.js';
+import { registerQrAttendanceAdminContract } from '../../../modules/qr-attendance/backend/src/adminContract.js';
+import { createQrAttendanceRouter } from '../../../modules/qr-attendance/backend/src/routes.js';
 import { parentRouter } from '../../../modules/shivank-parent/backend/src/routes.js';
 import { facultyRouter } from '../../../modules/shivank-faculty/backend/src/routes.js';
 import { isVerifiedLibraryGuardian } from '../../../modules/shivank-parent/backend/src/services/parentService.js';
@@ -154,6 +156,7 @@ app.use(cors({
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-File-Name'],
+  exposedHeaders: ['X-Server-Time-Ms'],
 }));
 app.use(express.json({ limit: '32kb' }));
 const parsedPoolSize = Number(process.env.MONGODB_MAX_POOL_SIZE ?? 20);
@@ -188,6 +191,7 @@ registerStudentAdminContract();
 registerParentAdminContract();
 registerCommunicationAdminContract();
 registerFacultyAdminContract();
+registerQrAttendanceAdminContract();
 initFinance();
 registerGuardianLinkVerifier({ isVerifiedGuardian: isVerifiedLibraryGuardian });
 initExamContractProvider();
@@ -309,7 +313,16 @@ app.use('/api/library', portalAvailabilityGuard('library'), libraryRouter);
 app.use('/api/parent', portalAvailabilityGuard('parent'), parentRouter);
 app.use('/api/exam', portalAvailabilityGuard('exam'), examRouter);
 app.use('/api/finance', portalAvailabilityGuard('finance'), financeRouter);
+const qrMarkLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many attendance scan attempts. Please wait a moment.' },
+});
+
 app.use('/api/comm', portalAvailabilityGuard('comm'), createCommunicationRouter(commWriteLimiter));
+app.use('/api/attendance', createQrAttendanceRouter(qrMarkLimiter));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Route not found.' }));
 
 const webDistDir = isProduction || process.env.SERVE_WEB === 'true' ? resolveWebDistDir() : null;
