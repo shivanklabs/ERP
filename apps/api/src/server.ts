@@ -16,6 +16,7 @@ import helmet from 'helmet';
 import mongoose from 'mongoose';
 import '../../../shared/academics-core/index.js';
 import { startNotificationOutboxWorker, stopNotificationOutboxWorker } from '../../../shared/utils/notificationOutbox.js';
+import { createCompressionMiddleware } from './middleware/compression.js';
 import { InMemoryCacheAdapter, type CacheAdapter } from '../../../shared/auth/backend/cacheAdapter.js';
 import { authRouter } from './routes/auth.js';
 import { createWebsitePublicRouter } from '../../../modules/shivank-admin/backend/src/websitePublicRoutes.js';
@@ -161,6 +162,7 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-File-Name'],
   exposedHeaders: ['X-Server-Time-Ms'],
 }));
+app.use(createCompressionMiddleware());
 // Explicit higher JSON limits strictly for legitimate CMS rich-content and bulk import routes;
 // all other routes stay protected by the global 32kb cap below.
 app.use('/api/admin/website', express.json({ limit: '5mb' }));

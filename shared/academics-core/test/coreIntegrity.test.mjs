@@ -95,4 +95,17 @@ describe('Batch 1 & Batch 3 Security Regression Guards', () => {
     assert.equal(AttendanceRecord.collection.name, 'attendancerecords');
     assert.equal(Boolean(AttendanceRecord.schema.path('departmentId')), true);
   });
+
+  it('wires native node:zlib compression and short Cache-Control on master GET endpoints', () => {
+    const compSrc = readFileSync(new URL('../../../apps/api/src/middleware/compression.ts', import.meta.url), 'utf8');
+    const serverSrc = readFileSync(new URL('../../../apps/api/src/server.ts', import.meta.url), 'utf8');
+    const structSrc = readFileSync(new URL('../../../modules/shivank-admin/backend/src/academicStructureRoutes.ts', import.meta.url), 'utf8');
+    const qrRoutesSrc = readFileSync(new URL('../../../modules/qr-attendance/backend/src/routes.ts', import.meta.url), 'utf8');
+    assert.match(compSrc, /node:zlib/);
+    assert.match(compSrc, /Vary', 'Accept-Encoding'/);
+    assert.match(compSrc, /no-transform/);
+    assert.match(serverSrc, /createCompressionMiddleware\(\)/);
+    assert.match(structSrc, /private, max-age=30/);
+    assert.match(qrRoutesSrc, /private, max-age=30/);
+  });
 });

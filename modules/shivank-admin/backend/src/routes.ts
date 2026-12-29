@@ -283,24 +283,30 @@ adminRouter.get('/dashboard', requireAnyRole(...adminRoles), async (_req, res, n
     if (!collegeWide) {
       courseFilter.departmentId = { $in: scopes };
       examFilter.$or = [{ departmentId: { $in: scopes } }, { departmentId: null }];
-      const scopedStudentIds = await StudentProfile.distinct('studentId', {
-        departmentId: { $in: scopes },
-        deletedAt: null,
-      });
-      attendanceFilter.studentId = { $in: scopedStudentIds };
-      invoiceFilter.studentId = { $in: scopedStudentIds };
     }
 
-    const [students, faculty, departments, coursesCount, attendanceAgg, activeExamsCount, financeAgg, recentActivity] = await Promise.all([
+    const [students, faculty, departments, coursesCount, activeExamsCount, recentActivity, scopedStudentIds] = await Promise.all([
       User.countDocuments(studentFilter),
       User.countDocuments(facultyFilter),
       Department.countDocuments(departmentFilter),
       CourseOffering.countDocuments(courseFilter).catch(() => 0),
+      Examination.countDocuments(examFilter).catch(() => 0),
+      AuditLog.find(collegeWide ? {} : { actorId: actor.id }).sort({ createdAt: -1 }).limit(8).lean(),
+      collegeWide
+        ? Promise.resolve<string[] | null>(null)
+        : StudentProfile.distinct('studentId', { departmentId: { $in: scopes }, deletedAt: null }),
+    ]);
+
+    if (scopedStudentIds) {
+      attendanceFilter.studentId = { $in: scopedStudentIds };
+      invoiceFilter.studentId = { $in: scopedStudentIds };
+    }
+
+    const [attendanceAgg, financeAgg] = await Promise.all([
       AttendanceRecord.aggregate<{ totalClasses: number; attendedClasses: number }>([
         { $match: attendanceFilter },
         { $group: { _id: null, totalClasses: { $sum: '$totalClasses' }, attendedClasses: { $sum: '$attendedClasses' } } },
       ]).catch(() => [] as Array<{ totalClasses: number; attendedClasses: number }>),
-      Examination.countDocuments(examFilter).catch(() => 0),
       FinanceInvoice.aggregate<{ invoiceCount: number; totalCollectedPaise: number; totalPendingPaise: number }>([
         { $match: invoiceFilter },
         {
@@ -318,7 +324,6 @@ adminRouter.get('/dashboard', requireAnyRole(...adminRoles), async (_req, res, n
           },
         },
       ]).catch(() => [] as Array<{ invoiceCount: number; totalCollectedPaise: number; totalPendingPaise: number }>),
-      AuditLog.find(collegeWide ? {} : { actorId: actor.id }).sort({ createdAt: -1 }).limit(8).lean(),
     ]);
 
     const attTotals = attendanceAgg[0];
@@ -353,6 +358,7 @@ adminRouter.get('/departments', requireAnyRole(...adminRoles), async (req, res, 
     const filter = scopedDepartments(actorFrom(res));
     if (query) Object.assign(filter, { $or: [{ name: { $regex: query, $options: 'i' } }, { code: { $regex: query, $options: 'i' } }] });
     const records = await Department.find(filter).sort({ name: 1 }).skip((page - 1) * limit).limit(limit).lean();
+    res.setHeader('Cache-Control', 'private, max-age=30');
     const ids = records.map((record) => record._id);
     const hodIds = records.map((record) => record.hodUserId).filter(Boolean);
     const hoods = hodIds.length ? await User.find({ _id: { $in: hodIds }, status: 'active', deletedAt: null }).select('displayName').lean() : [];

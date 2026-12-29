@@ -141,6 +141,7 @@ qrAttendanceRouter.get('/buildings', requireAnyRole(...FACULTY_PORTAL_ROLES), as
   try {
     const includeInactive = req.query.includeInactive === 'true';
     const items = await listCampusBuildings(includeInactive);
+    res.setHeader('Cache-Control', 'private, max-age=30');
     res.json({ data: { items } });
   } catch (error) {
     handleRouteError(error, res, next);

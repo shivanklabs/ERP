@@ -60,4 +60,17 @@ describe('dev-student attendance summary & validation edge cases', () => {
     assert.doesNotMatch(routesSrc, /StudentEnrollment\.(create|update|findOneAndUpdate|delete)/);
     assert.doesNotMatch(routesSrc, /AttendanceRecord\.(create|update|findOneAndUpdate|delete)/);
   });
+
+  it('supports ProfileChangeRequest for guardianPhone and currentAddress with Admin transactional approval', () => {
+    const modelSrc = readFileSync(new URL('../../database/models/ProfileChangeRequest.ts', import.meta.url), 'utf8');
+    const routesSrc = readFileSync(new URL('../src/routes.ts', import.meta.url), 'utf8');
+    const adminSrc = readFileSync(new URL('../../../shivank-admin/backend/src/academicStructureRoutes.ts', import.meta.url), 'utf8');
+    assert.match(modelSrc, /requestedGuardianPhone/);
+    assert.match(modelSrc, /requestedCurrentAddress/);
+    assert.match(routesSrc, /requestedGuardianPhone/);
+    assert.match(routesSrc, /requestedCurrentAddress/);
+    assert.match(adminSrc, /\/profile-change-requests\/:id/);
+    assert.match(adminSrc, /withTransaction\(/);
+    assert.match(adminSrc, /PROFILE_CHANGE_REQUEST_APPROVED/);
+  });
 });

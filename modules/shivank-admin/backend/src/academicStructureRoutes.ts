@@ -1,12 +1,15 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
+import { StudentProfile } from '../../../../shared/academics-core/index.js';
+import { ProfileChangeRequest } from '../../../dev-student/database/models/ProfileChangeRequest.js';
 import { actorFrom, requireAnyRole } from '../../../../shared/auth/backend/sessionAuth.js';
 import { withTransaction, sessionOpt } from '../../../../shared/auth/backend/transaction.js';
 import { AcademicTerm } from '../../database/models/AcademicTerm.js';
 import { AuditLog } from '../../database/models/AuditLog.js';
 import { Department } from '../../database/models/Department.js';
 import { Program } from '../../database/models/Program.js';
+import { canAccessStudentScope } from './securityPolicy.js';
 
 export const academicStructureRouter = Router();
 
@@ -53,6 +56,7 @@ academicStructureRouter.get('/programs', async (req, res, next) => {
       filter.departmentId = req.query.departmentId;
     }
     const items = await Program.find(filter).sort({ code: 1 }).lean();
+    res.setHeader('Cache-Control', 'private, max-age=30');
     res.json({ data: { items } });
   } catch (error) { next(error); }
 });
@@ -132,6 +136,7 @@ academicStructureRouter.delete('/programs/:id', requireAnyRole('IT_CELL_ADMIN', 
 academicStructureRouter.get('/academic-terms', async (_req, res, next) => {
   try {
     const items = await AcademicTerm.find({ deletedAt: null }).sort({ startDate: -1 }).lean();
+    res.setHeader('Cache-Control', 'private, max-age=30');
     res.json({ data: { items } });
   } catch (error) { next(error); }
 });
@@ -214,3 +219,157 @@ academicStructureRouter.patch('/academic-terms/:id', requireAnyRole('IT_CELL_ADM
     res.json({ data: updated });
   } catch (error) { next(error); }
 });
+
+// ---------------------------------------------------------------------------
+// Student ProfileChangeRequest Review & Approval (Department/Admin Scoped)
+// ---------------------------------------------------------------------------
+
+const profileChangeReviewSchema = z.object({
+  status: z.enum(['approved', 'rejected']),
+  reviewNote: z.string().trim().max(300).optional().default(''),
+}).strict();
+
+/**
+ * Purpose: List student ProfileChangeRequest items inside the acting admin/HOD/mentor's authorized scope.
+ * Inputs: Optional status query param ('pending' | 'approved' | 'rejected').
+ * Outputs: JSON { data: { items } }.
+ * Side Effects: Read-only queries on ProfileChangeRequest and StudentProfile.
+ */
+academicStructureRouter.get(
+  '/profile-change-requests',
+  requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'),
+  async (req, res, next) => {
+    try {
+      const actor = actorFrom(res);
+      const filter: Record<string, unknown> = { deletedAt: null };
+      if (req.query.status === 'pending' || req.query.status === 'approved' || req.query.status === 'rejected') {
+        filter.status = req.query.status;
+      }
+      const rows = await ProfileChangeRequest.find(filter).sort({ createdAt: -1 }).limit(100).lean();
+      const studentIds = Array.from(new Set(rows.map((r) => r.studentId)));
+      const profiles = studentIds.length
+        ? await StudentProfile.find({ studentId: { $in: studentIds }, deletedAt: null })
+            .select('studentId fullName departmentId classId')
+            .lean()
+        : [];
+      const profileMap = new Map(profiles.map((p) => [p.studentId, p]));
+
+      const items = rows
+        .map((r) => {
+          const p = profileMap.get(r.studentId);
+          if (!p || !canAccessStudentScope(actor, String(p.departmentId), p.classId)) return null;
+          return {
+            id: String(r._id),
+            studentId: r.studentId,
+            studentName: p.fullName,
+            classId: p.classId,
+            requestedPhone: r.requestedPhone,
+            requestedAlternateEmail: r.requestedAlternateEmail,
+            requestedGuardianContactName: r.requestedGuardianContactName ?? '',
+            requestedGuardianPhone: r.requestedGuardianPhone ?? '',
+            requestedCurrentAddress: r.requestedCurrentAddress ?? '',
+            reason: r.reason,
+            status: r.status,
+            reviewNote: r.reviewNote,
+            createdAt: r.createdAt,
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null);
+
+      res.json({ data: { items } });
+    } catch (error) { next(error); }
+  },
+);
+
+/**
+ * Purpose: Approve or reject a student ProfileChangeRequest inside a transaction, applying whitelisted official
+ * contact/guardian/address fields directly onto canonical shared/academics-core StudentProfile with AuditLog.
+ * Inputs: Request ID param and validated { status, reviewNote } body.
+ * Outputs: Updated request summary JSON.
+ * Side Effects: Atomically updates ProfileChangeRequest, StudentProfile (on approve), and inserts AuditLog.
+ */
+academicStructureRouter.patch(
+  '/profile-change-requests/:id',
+  requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'),
+  async (req, res, next) => {
+    try {
+      const id = objectIdSchema.parse(req.params.id);
+      const actor = actorFrom(res);
+      const input = profileChangeReviewSchema.parse(req.body ?? {});
+
+      const existing = await ProfileChangeRequest.findOne({ _id: id, deletedAt: null }).lean();
+      if (!existing) { res.status(404).json({ error: 'Profile change request not found.' }); return; }
+      if (existing.status !== 'pending') {
+        res.status(409).json({ error: `Request is already ${existing.status}.` });
+        return;
+      }
+
+      const profile = await StudentProfile.findOne({ studentId: existing.studentId, deletedAt: null })
+        .select('studentId departmentId classId')
+        .lean();
+      if (!profile || !canAccessStudentScope(actor, String(profile.departmentId), profile.classId)) {
+        res.status(403).json({ error: 'You do not have permission to review this student request.' });
+        return;
+      }
+
+      const appliedFields: Record<string, string> = {};
+      if (input.status === 'approved') {
+        if (existing.requestedPhone) appliedFields.phone = existing.requestedPhone;
+        if (existing.requestedAlternateEmail) appliedFields.alternateEmail = existing.requestedAlternateEmail;
+        if (existing.requestedGuardianContactName) appliedFields.guardianContactName = existing.requestedGuardianContactName;
+        if (existing.requestedGuardianPhone) appliedFields.guardianPhone = existing.requestedGuardianPhone;
+        if (existing.requestedCurrentAddress) appliedFields.currentAddress = existing.requestedCurrentAddress;
+      }
+
+      const updated = await withTransaction(async (txSession) => {
+        const sOpt = sessionOpt(txSession);
+        const claimed = await ProfileChangeRequest.findOneAndUpdate(
+          { _id: id, status: 'pending', deletedAt: null },
+          {
+            $set: {
+              status: input.status,
+              reviewNote: input.reviewNote,
+              reviewedBy: actor.id,
+              reviewedAt: new Date(),
+            },
+          },
+          { new: true, runValidators: true, ...sOpt },
+        ).lean();
+        if (!claimed) return null;
+
+        if (input.status === 'approved' && Object.keys(appliedFields).length > 0) {
+          await StudentProfile.updateOne(
+            { studentId: existing.studentId, deletedAt: null },
+            { $set: appliedFields },
+            sOpt,
+          );
+        }
+
+        await AuditLog.create(
+          [{
+            action: input.status === 'approved' ? 'PROFILE_CHANGE_REQUEST_APPROVED' : 'PROFILE_CHANGE_REQUEST_REJECTED',
+            actorId: actor.id,
+            actorLabel: actor.loginId,
+            targetId: String(claimed._id),
+            targetLabel: existing.studentId,
+            summary: `${input.status === 'approved' ? 'Approved' : 'Rejected'} profile change request for ${existing.studentId}.`,
+            metadata: { fields: Object.keys(appliedFields), reviewNote: input.reviewNote },
+          }],
+          sOpt,
+        );
+        return claimed;
+      });
+
+      if (!updated) { res.status(409).json({ error: 'Request was already processed.' }); return; }
+      res.json({
+        data: {
+          id: String(updated._id),
+          studentId: updated.studentId,
+          status: updated.status,
+          reviewNote: updated.reviewNote,
+          appliedFields: Object.keys(appliedFields),
+        },
+      });
+    } catch (error) { next(error); }
+  },
+);

@@ -51,10 +51,19 @@ const contactUpdateSchema = z.object({
 const contactChangeRequestSchema = z.object({
   requestedPhone: z.string().trim().regex(/^[+\d\s()-]{7,20}$/, 'Enter a valid mobile number (7-20 digits).').or(z.literal('')).optional(),
   requestedAlternateEmail: z.string().trim().email('Enter a valid email address.').max(254).or(z.literal('')).optional(),
+  requestedGuardianContactName: z.string().trim().min(2, 'Enter a valid guardian name.').max(120).or(z.literal('')).optional(),
+  requestedGuardianPhone: z.string().trim().regex(/^[+\d\s()-]{7,20}$/, 'Enter a valid guardian phone number.').or(z.literal('')).optional(),
+  requestedCurrentAddress: z.string().trim().min(5, 'Enter a valid current address.').max(300).or(z.literal('')).optional(),
   reason: z.string().trim().min(5, 'Enter a reason (at least 5 characters).').max(400),
 }).strict().refine(
-  (body) => Boolean(body.requestedPhone || body.requestedAlternateEmail),
-  'Specify a new mobile number, alternate email, or both.',
+  (body) => Boolean(
+    body.requestedPhone ||
+    body.requestedAlternateEmail ||
+    body.requestedGuardianContactName ||
+    body.requestedGuardianPhone ||
+    body.requestedCurrentAddress,
+  ),
+  'Specify at least one field to change (phone, alternate email, guardian name/phone, or address).',
 );
 
 const gatepassCreateSchema = z.object({
@@ -197,6 +206,9 @@ studentRouter.post('/profile/contact-request', async (req, res, next) => {
       studentId: profile.studentId,
       requestedPhone: input.requestedPhone ?? '',
       requestedAlternateEmail: (input.requestedAlternateEmail ?? '').toLowerCase(),
+      requestedGuardianContactName: input.requestedGuardianContactName ?? '',
+      requestedGuardianPhone: input.requestedGuardianPhone ?? '',
+      requestedCurrentAddress: input.requestedCurrentAddress ?? '',
       reason: input.reason,
       status: 'pending',
     });
@@ -206,6 +218,9 @@ studentRouter.post('/profile/contact-request', async (req, res, next) => {
         id: String(created._id),
         requestedPhone: created.requestedPhone,
         requestedAlternateEmail: created.requestedAlternateEmail,
+        requestedGuardianContactName: created.requestedGuardianContactName,
+        requestedGuardianPhone: created.requestedGuardianPhone,
+        requestedCurrentAddress: created.requestedCurrentAddress,
         reason: created.reason,
         status: created.status,
         reviewNote: created.reviewNote,
