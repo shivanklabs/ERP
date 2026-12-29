@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { Department } from '../../../shivank-admin/database/models/Department.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
-import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
+import { StudentProfile } from '../../../../shared/academics-core/index.js';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { AcademicSemester } from '../../database/models/AcademicSemester.js';
 import { AdmitCard } from '../../database/models/AdmitCard.js';

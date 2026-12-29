@@ -118,12 +118,16 @@ class TestHttpClient {
     options: {
       method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
       body?: unknown;
+      headers?: Record<string, string>;
       includeCsrf?: boolean;
       csrfOverride?: string;
     } = {},
   ): Promise<ApiResponse<T>> {
     const method = options.method ?? 'GET';
     const headers = new Headers();
+    if (options.headers) {
+      for (const [k, v] of Object.entries(options.headers)) headers.set(k, v);
+    }
     const cookie = this.cookieHeader();
     if (cookie) headers.set('Cookie', cookie);
     if (options.body !== undefined) headers.set('Content-Type', 'application/json');
@@ -628,12 +632,14 @@ describe('Admin & Auth HTTP integration (MongoDB-backed)', () => {
 
     const widenAttempt = await admin.request('/api/admin/settings/delegation', {
       method: 'PUT',
+      headers: { 'X-Step-Up-Password': adminPass },
       body: { delegationRules: [{ actorRole: 'HOD', assignableRoles: ['IT_CELL_ADMIN'] }] },
     });
     assert.equal(widenAttempt.status, 400);
 
     const narrow = await admin.request('/api/admin/settings/delegation', {
       method: 'PUT',
+      headers: { 'X-Step-Up-Password': adminPass },
       body: { delegationRules: [{ actorRole: 'HOD', assignableRoles: ['STAFF'] }] },
     });
     assert.equal(narrow.status, 200);

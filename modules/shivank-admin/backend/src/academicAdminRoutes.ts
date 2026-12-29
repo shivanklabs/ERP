@@ -2,11 +2,11 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { actorFrom, requireAnyRole, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
-import { AttendanceRecord } from '../../../dev-student/database/models/AttendanceRecord.js';
-import { CourseOffering } from '../../../dev-student/database/models/CourseOffering.js';
-import { StudentEnrollment } from '../../../dev-student/database/models/StudentEnrollment.js';
-import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
-import { TimetableSlot, WEEK_DAYS } from '../../../dev-student/database/models/TimetableSlot.js';
+import { AttendanceRecord } from '../../../../shared/academics-core/index.js';
+import { computeCanonicalAttendanceSummary, CourseOffering, TimetableSlot, WEEK_DAYS } from '../../../../shared/academics-core/index.js';
+import { sessionOpt, withTransaction } from '../../../../shared/db/withTransaction.js';
+import { StudentEnrollment } from '../../../../shared/academics-core/index.js';
+import { StudentProfile } from '../../../../shared/academics-core/index.js';
 import { AuditLog } from '../../database/models/AuditLog.js';
 import { Department } from '../../database/models/Department.js';
 import { User } from '../../database/models/User.js';
@@ -923,58 +923,78 @@ academicAdminRouter.post('/attendance/mark', requireAnyRole(...adminRoles, 'CLAS
       }
     }
 
-    const existingRecords = await AttendanceRecord.find({
-      studentId: { $in: requestedIds },
-      courseCode: offering.courseCode,
-      semester: offering.semester,
-      deletedAt: null,
-    });
-    const recordMap = new Map(existingRecords.map((r) => [r.studentId, r]));
-
     let updatedCount = 0;
-    for (const entry of input.entries) {
-      const student = studentMap.get(entry.studentId)!;
-      const existing = recordMap.get(entry.studentId);
-
-      if (existing) {
-        const sameDayIdx = existing.recentLogs.findIndex(
-          (log) => new Date(log.date).toISOString().slice(0, 10) === input.date,
-        );
-        const prevStatus =
-          sameDayIdx >= 0 ? (existing.recentLogs[sameDayIdx].status as AttendanceMarkStatus) : undefined;
-        const { deltaTotal, deltaAttended } = computeAttendanceDelta(prevStatus, entry.status);
-
-        existing.totalClasses = Math.max(0, existing.totalClasses + deltaTotal);
-        existing.attendedClasses = Math.min(existing.totalClasses, Math.max(0, existing.attendedClasses + deltaAttended));
-
-        const updatedLogs = existing.recentLogs
-          .filter((log) => new Date(log.date).toISOString().slice(0, 10) !== input.date)
-          .map((log) => ({ date: log.date, status: log.status, topic: log.topic ?? '' }));
-        updatedLogs.unshift({ date: sessionDate, status: entry.status, topic: input.topic });
-
-        existing.set('recentLogs', updatedLogs.slice(0, 30));
-        existing.set(
-          'monthlyStats',
-          computeMonthlyAttendanceUpdate(existing.monthlyStats, monthKey, monthLabel, deltaTotal, deltaAttended),
-        );
-        await existing.save();
-      } else {
-        const { deltaTotal, deltaAttended } = computeAttendanceDelta(null, entry.status);
-        await AttendanceRecord.create({
-          studentId: entry.studentId,
-          courseOfferingId: offering._id,
+    await withTransaction(async (txSession) => {
+      const sOpt = sessionOpt(txSession);
+      const existingRecords = await AttendanceRecord.find(
+        {
+          studentId: { $in: requestedIds },
           courseCode: offering.courseCode,
-          courseTitle: offering.title,
           semester: offering.semester,
-          academicYear: student.academicYear ?? '2026-27',
-          totalClasses: deltaTotal,
-          attendedClasses: deltaAttended,
-          monthlyStats: [{ month: monthKey, label: monthLabel, totalClasses: deltaTotal, attendedClasses: deltaAttended }],
-          recentLogs: [{ date: sessionDate, status: entry.status, topic: input.topic }],
-        });
+          deletedAt: null,
+        },
+        null,
+        sOpt,
+      );
+      const recordMap = new Map(existingRecords.map((r) => [r.studentId, r]));
+
+      for (const entry of input.entries) {
+        const student = studentMap.get(entry.studentId)!;
+        const existing = recordMap.get(entry.studentId);
+
+        if (existing) {
+          const sameDayIdx = existing.recentLogs.findIndex(
+            (log) => new Date(log.date).toISOString().slice(0, 10) === input.date,
+          );
+          const prevStatus =
+            sameDayIdx >= 0 ? (existing.recentLogs[sameDayIdx].status as AttendanceMarkStatus) : undefined;
+          const { deltaTotal, deltaAttended } = computeAttendanceDelta(prevStatus, entry.status);
+
+          existing.totalClasses = Math.max(0, existing.totalClasses + deltaTotal);
+          existing.attendedClasses = Math.min(existing.totalClasses, Math.max(0, existing.attendedClasses + deltaAttended));
+
+          const canonical = computeCanonicalAttendanceSummary([
+            ...existing.recentLogs.map((log) => ({
+              date: new Date(log.date).toISOString().slice(0, 10),
+              status: (log.status === 'present' ? 'present' : 'absent') as 'present' | 'absent',
+              topic: log.topic ?? '',
+            })),
+            { date: input.date, status: entry.status, topic: input.topic },
+          ]);
+
+          existing.set('recentLogs', canonical.recentLogs);
+          existing.set(
+            'monthlyStats',
+            computeMonthlyAttendanceUpdate(existing.monthlyStats, monthKey, monthLabel, deltaTotal, deltaAttended),
+          );
+          await existing.save(sOpt);
+        } else {
+          const { deltaTotal, deltaAttended } = computeAttendanceDelta(null, entry.status);
+          const canonical = computeCanonicalAttendanceSummary([
+            { date: input.date, status: entry.status, topic: input.topic },
+          ]);
+          await AttendanceRecord.create(
+            [
+              {
+                studentId: entry.studentId,
+                departmentId: offering.departmentId ?? student.departmentId,
+                courseOfferingId: offering._id,
+                courseCode: offering.courseCode,
+                courseTitle: offering.title,
+                semester: offering.semester,
+                academicYear: student.academicYear ?? '2026-27',
+                totalClasses: deltaTotal,
+                attendedClasses: deltaAttended,
+                monthlyStats: [{ month: monthKey, label: monthLabel, totalClasses: deltaTotal, attendedClasses: deltaAttended }],
+                recentLogs: canonical.recentLogs,
+              },
+            ],
+            sOpt,
+          );
+        }
+        updatedCount += 1;
       }
-      updatedCount += 1;
-    }
+    });
 
     await writeAcademicAudit(
       actor,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   EmptyState,
   FormField,
@@ -9,7 +9,12 @@ import {
 } from '../../../../shared/components/src';
 import type { WorkspaceManifest } from '../../shared/contracts';
 import type { ApiRequestFn } from './FacultyViews';
-import { TeacherQrAttendanceView } from '../../../qr-attendance/frontend/src/TeacherQrAttendanceView';
+
+const TeacherQrAttendanceView = lazy(() =>
+  import('../../../qr-attendance/frontend/src/TeacherQrAttendanceView').then((m) => ({
+    default: m.TeacherQrAttendanceView,
+  })),
+);
 
 type CourseOption = {
   id: string;
@@ -192,12 +197,14 @@ export function FacultyAttendanceDesk({
       </div>
 
       {deskMode === 'qr' ? (
-        <TeacherQrAttendanceView
-          courses={courses}
-          defaultCourseId={courseId}
-          defaultSection={section}
-          onToast={onToast}
-        />
+        <Suspense fallback={<SectionBlock title="QR Attendance"><EmptyState message="Loading live QR console…" /></SectionBlock>}>
+          <TeacherQrAttendanceView
+            courses={courses}
+            defaultCourseId={courseId}
+            defaultSection={section}
+            onToast={onToast}
+          />
+        </Suspense>
       ) : (
         <>
       {error && <InlineNotice tone="warning" title="Attendance error">{error}</InlineNotice>}

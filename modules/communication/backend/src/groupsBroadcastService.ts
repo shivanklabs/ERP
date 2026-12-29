@@ -1,7 +1,8 @@
 import { Types } from 'mongoose';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { getAccessibleClassKeys, getHierarchySnapshot, matchesStudentGroupKeys } from '../../../../shared/auth/backend/hierarchyGraph.js';
-import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
+import { resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
+import { enqueueNotificationOutbox } from '../../../../shared/utils/notificationOutbox.js';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { Department } from '../../../shivank-admin/database/models/Department.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
@@ -1049,7 +1050,7 @@ async function notifyBroadcastAudience(
       const portalUrl = `${resolveErpPublicUrl()}/erp`;
       void Promise.allSettled(
         recipients.map((u) =>
-          dispatchAccountNotification({
+          enqueueNotificationOutbox({
             recipientName: u.displayName || 'CampusOS User',
             email: u.email as string,
             subject: `[${priority}] ${title} (${broadcastCode})`,

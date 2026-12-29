@@ -1,6 +1,6 @@
 import type { SystemErrorModule } from '../../database/models/SystemErrorEvent.js';
 
-export type PortalToggleKey = 'faculty' | 'student' | 'library' | 'parent' | 'exam' | 'finance' | 'comm';
+export type PortalToggleKey = 'faculty' | 'attendance' | 'student' | 'library' | 'parent' | 'exam' | 'finance' | 'comm';
 
 export type PortalControlsPolicy = {
   maintenanceMode: boolean;

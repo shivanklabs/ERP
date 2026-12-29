@@ -4,10 +4,10 @@ import { AdminSetting } from '../../../shivank-admin/database/models/AdminSettin
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { Department } from '../../../shivank-admin/database/models/Department.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
-import { AttendanceRecord } from '../../../dev-student/database/models/AttendanceRecord.js';
-import { CourseOffering } from '../../../dev-student/database/models/CourseOffering.js';
-import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
-import { TimetableSlot } from '../../../dev-student/database/models/TimetableSlot.js';
+import { AttendanceRecord } from '../../../../shared/academics-core/index.js';
+import { computeCanonicalAttendanceSummary, CourseOffering, TimetableSlot } from '../../../../shared/academics-core/index.js';
+import { sessionOpt, withTransaction } from '../../../../shared/db/withTransaction.js';
+import { StudentProfile } from '../../../../shared/academics-core/index.js';
 import { CourseTeachingBinding } from '../../database/models/CourseTeachingBinding.js';
 import { FacultyAttendanceSession } from '../../database/models/FacultyAttendanceSession.js';
 import { FacultyCourseMarksConfig } from '../../database/models/FacultyCourseMarksConfig.js';
@@ -434,44 +434,67 @@ export async function saveAttendanceSession(
 
   const deltas = computeSessionAttendanceDeltas(previousEntries, normalizedEntries);
 
-  await FacultyAttendanceSession.findOneAndUpdate(
-    {
-      courseOfferingId: course._id,
-      classId: normClass,
-      section: normSection,
-      date: input.date,
-      deletedAt: null,
-    },
-    {
-      $set: {
-        departmentId: course.departmentId,
-        semester: course.semester,
-        topic: input.topic ?? '',
-        entries: normalizedEntries,
-        markedByUserId: actor.id,
-        isSundayMaintenance: windowStatus.isSundayMaintenance,
-      },
-    },
-    { upsert: true, new: true, runValidators: true },
-  );
-
-  for (const [studentId, delta] of deltas.entries()) {
-    await AttendanceRecord.findOneAndUpdate(
-      { studentId, courseOfferingId: course._id, deletedAt: null },
+  await withTransaction(async (txSession) => {
+    const sOpt = sessionOpt(txSession);
+    await FacultyAttendanceSession.findOneAndUpdate(
       {
-        $setOnInsert: {
-          courseCode: course.courseCode,
-          courseTitle: course.title,
+        courseOfferingId: course._id,
+        classId: normClass,
+        section: normSection,
+        date: input.date,
+        deletedAt: null,
+      },
+      {
+        $set: {
+          departmentId: course.departmentId,
           semester: course.semester,
-        },
-        $inc: {
-          totalClasses: delta.totalDelta,
-          attendedClasses: delta.attendedDelta,
+          topic: input.topic ?? '',
+          entries: normalizedEntries,
+          markedByUserId: actor.id,
+          isSundayMaintenance: windowStatus.isSundayMaintenance,
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, new: true, runValidators: true, ...sOpt },
     );
-  }
+
+    const statusByStudent = new Map(normalizedEntries.map((e) => [e.studentId, e.status]));
+    for (const [studentId, delta] of deltas.entries()) {
+      const existingRec = await AttendanceRecord.findOne(
+        { studentId, courseOfferingId: course._id, deletedAt: null },
+        null,
+        sOpt,
+      ).lean();
+      const canonical = computeCanonicalAttendanceSummary([
+        ...(existingRec?.recentLogs ?? []).map((log) => ({
+          date: new Date(log.date).toISOString().slice(0, 10),
+          status: (log.status === 'present' ? 'present' : 'absent') as 'present' | 'absent',
+          topic: log.topic ?? '',
+        })),
+        {
+          date: input.date,
+          status: statusByStudent.get(studentId) ?? 'absent',
+          topic: input.topic ?? '',
+        },
+      ]);
+      await AttendanceRecord.findOneAndUpdate(
+        { studentId, courseOfferingId: course._id, deletedAt: null },
+        {
+          $setOnInsert: {
+            departmentId: course.departmentId,
+            courseCode: course.courseCode,
+            courseTitle: course.title,
+            semester: course.semester,
+          },
+          $inc: {
+            totalClasses: delta.totalDelta,
+            attendedClasses: delta.attendedDelta,
+          },
+          $set: { recentLogs: canonical.recentLogs },
+        },
+        { upsert: true, new: true, ...sOpt },
+      );
+    }
+  });
 
   await writeAcademicAudit(
     actor,

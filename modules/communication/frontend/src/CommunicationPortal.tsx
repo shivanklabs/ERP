@@ -341,7 +341,8 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
         }
         setWsState('offline');
         if (!closedByUnmount) {
-          retryTimer = window.setTimeout(connect, retryDelay);
+          const jitteredDelay = Math.round(retryDelay * (0.75 + Math.random() * 0.5));
+          retryTimer = window.setTimeout(connect, jitteredDelay);
           retryDelay = Math.min(retryDelay * 1.8, 12_000);
         }
       };

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { actorFrom } from '../../../../shared/auth/backend/sessionAuth.js';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { StudentAssignment } from '../../../dev-student/database/models/StudentAssignment.js';
-import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
+import { StudentProfile } from '../../../../shared/academics-core/index.js';
 import {
   ACADEMIC_NOTE_CATEGORIES,
   StudentAcademicNote,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { SwissIcon } from '../../../../../shared/components/src';
 import {
   formatShortDate,
@@ -9,7 +9,12 @@ import {
   type TimetableResponse,
 } from '../api';
 import { AttendanceSubjectBarGraph } from './Charts';
-import { StudentQrAttendanceView } from '../../../../qr-attendance/frontend/src/StudentQrAttendanceView';
+
+const StudentQrAttendanceView = lazy(() =>
+  import('../../../../qr-attendance/frontend/src/StudentQrAttendanceView').then((m) => ({
+    default: m.StudentQrAttendanceView,
+  })),
+);
 
 function resizeImageToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -623,7 +628,9 @@ export function AttendanceTimetableView({
         </div>
       </div>
 
-      <StudentQrAttendanceView csrf={csrf} onMarked={() => setQrRefreshTick((n) => n + 1)} />
+      <Suspense fallback={null}>
+        <StudentQrAttendanceView csrf={csrf} onMarked={() => setQrRefreshTick((n) => n + 1)} />
+      </Suspense>
 
       <div className="student-split">
         <section className="panel">

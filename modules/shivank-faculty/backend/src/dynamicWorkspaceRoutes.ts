@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { actorFrom } from '../../../../shared/auth/backend/sessionAuth.js';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
-import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
+import { StudentProfile } from '../../../../shared/academics-core/index.js';
 import {
   CUSTOM_FIELD_TYPES,
   CUSTOM_MODULE_STATUSES,

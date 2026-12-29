@@ -1,4 +1,4 @@
-import { model, Schema, type InferSchemaType } from 'mongoose';
+import mongoose, { model, Schema, type InferSchemaType } from 'mongoose';
 
 const departmentSchema = new Schema({
   code: { type: String, required: true, trim: true, uppercase: true, maxlength: 12 },
@@ -12,4 +12,4 @@ const departmentSchema = new Schema({
 
 departmentSchema.index({ code: 1 }, { unique: true, partialFilterExpression: { deletedAt: null } });
 export type DepartmentRecord = InferSchemaType<typeof departmentSchema>;
-export const Department = model('Department', departmentSchema);
+export const Department = (mongoose.models.Department as mongoose.Model<DepartmentRecord>) || model('Department', departmentSchema);

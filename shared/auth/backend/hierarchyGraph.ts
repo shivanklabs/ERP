@@ -1,9 +1,10 @@
+import { InMemoryCacheAdapter, type CacheAdapter } from './cacheAdapter.js';
 import { Department } from '../../../modules/shivank-admin/database/models/Department.js';
 import { User } from '../../../modules/shivank-admin/database/models/User.js';
 import { CourseTeachingBinding } from '../../../modules/shivank-faculty/database/models/CourseTeachingBinding.js';
 import { FacultyAppointment } from '../../../modules/shivank-faculty/database/models/FacultyAppointment.js';
-import { CourseOffering } from '../../../modules/dev-student/database/models/CourseOffering.js';
-import { StudentProfile } from '../../../modules/dev-student/database/models/StudentProfile.js';
+import { CourseOffering } from '../../academics-core/index.js';
+import { StudentProfile } from '../../academics-core/index.js';
 
 export const GRAPH_ROLE_RANK: Record<string, number> = {
   IT_CELL_ADMIN: 100,
@@ -85,7 +86,8 @@ export interface HierarchyGraphSnapshot {
 }
 
 const DEFAULT_TTL_MS = 15_000;
-let cachedSnapshot: HierarchyGraphSnapshot | null = null;
+const HIERARCHY_CACHE_KEY = 'hierarchy-snapshot';
+const hierarchyCache: CacheAdapter<HierarchyGraphSnapshot> = new InMemoryCacheAdapter<HierarchyGraphSnapshot>(4);
 let inflightBuild: Promise<HierarchyGraphSnapshot> | null = null;
 
 /**
@@ -245,7 +247,7 @@ export function buildHierarchyGraphFromRecords(input: {
  * Side Effects: Resets in-memory cachedSnapshot to null so the next read rebuilds fresh state.
  */
 export function invalidateHierarchyGraph(): void {
-  cachedSnapshot = null;
+  hierarchyCache.delete(HIERARCHY_CACHE_KEY);
 }
 
 /**
@@ -255,8 +257,9 @@ export function invalidateHierarchyGraph(): void {
  * Side Effects: Performs one batched read-only Promise.all against MongoDB on cache miss.
  */
 export async function getHierarchySnapshot(ttlMs = DEFAULT_TTL_MS): Promise<HierarchyGraphSnapshot> {
-  if (cachedSnapshot && Date.now() - cachedSnapshot.builtAt < ttlMs) {
-    return cachedSnapshot;
+  const cached = hierarchyCache.get(HIERARCHY_CACHE_KEY);
+  if (cached && Date.now() - cached.builtAt < ttlMs) {
+    return cached;
   }
   if (inflightBuild) return inflightBuild;
 
@@ -323,7 +326,7 @@ export async function getHierarchySnapshot(ttlMs = DEFAULT_TTL_MS): Promise<Hier
       })),
     });
 
-    cachedSnapshot = snapshot;
+    hierarchyCache.set(HIERARCHY_CACHE_KEY, snapshot, ttlMs);
     return snapshot;
   })();
 

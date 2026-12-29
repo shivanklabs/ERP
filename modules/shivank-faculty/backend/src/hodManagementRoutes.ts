@@ -3,14 +3,15 @@ import mongoose, { Types } from 'mongoose';
 import { z } from 'zod';
 import { getHierarchySnapshot, invalidateHierarchyGraph } from '../../../../shared/auth/backend/hierarchyGraph.js';
 import { actorFrom } from '../../../../shared/auth/backend/sessionAuth.js';
-import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
+import { resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
+import { enqueueNotificationOutbox } from '../../../../shared/utils/notificationOutbox.js';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { Department } from '../../../shivank-admin/database/models/Department.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
-import { AttendanceRecord } from '../../../dev-student/database/models/AttendanceRecord.js';
-import { CourseOffering } from '../../../dev-student/database/models/CourseOffering.js';
-import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
-import { TimetableSlot, WEEK_DAYS } from '../../../dev-student/database/models/TimetableSlot.js';
+import { AttendanceRecord } from '../../../../shared/academics-core/index.js';
+import { CourseOffering } from '../../../../shared/academics-core/index.js';
+import { StudentProfile } from '../../../../shared/academics-core/index.js';
+import { TimetableSlot, WEEK_DAYS } from '../../../../shared/academics-core/index.js';
 import { isCollegeWideActor } from './facultyPolicy.js';
 import { csvEscapeCell } from './dynamicWorkspaceRoutes.js';
 import { FacultyServiceError, requireFacultyContext } from './facultyService.js';
@@ -597,7 +598,7 @@ hodManagementRouter.post('/attendance/defaulters/warn', async (req, res, next) =
       users
         .filter((u) => typeof u.email === 'string' && u.email.includes('@'))
         .map((u) =>
-          dispatchAccountNotification({
+          enqueueNotificationOutbox({
             recipientName: u.displayName,
             email: u.email as string,
             subject: `CampusOS Attendance Warning (Below ${input.threshold}%)`,
@@ -611,9 +612,7 @@ hodManagementRouter.post('/attendance/defaulters/warn', async (req, res, next) =
           }),
         ),
     );
-    const sent = results.filter(
-      (r) => r.status === 'fulfilled' && r.value[0]?.status === 'SENT',
-    ).length;
+    const sent = results.filter((r) => r.status === 'fulfilled' && r.value.status === 'PENDING').length;
 
     await AuditLog.create({
       action: 'HOD_LOW_ATTENDANCE_WARNING_SENT',

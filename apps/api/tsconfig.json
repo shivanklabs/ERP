@@ -11,7 +11,10 @@
     "forceConsistentCasingInFileNames": true,
     "noImplicitOverride": true,
     "noFallthroughCasesInSwitch": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@college-erp/shared-academics-core": ["../../shared/academics-core/index.ts"]
+    }
   },
   "include": [
     "src/**/*.ts",
@@ -36,6 +39,9 @@
     "../../modules/qr-attendance/backend/**/*.ts",
     "../../modules/qr-attendance/database/**/*.ts",
     "../../modules/qr-attendance/shared/**/*.ts",
-    "../../shared/auth/backend/**/*.ts"
+    "../../shared/auth/backend/**/*.ts",
+    "../../shared/academics-core/**/*.ts",
+    "../../shared/db/**/*.ts",
+    "../../shared/utils/notificationOutbox.ts"
   ]
 }

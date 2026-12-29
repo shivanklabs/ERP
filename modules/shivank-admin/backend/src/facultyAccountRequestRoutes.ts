@@ -13,7 +13,8 @@ import {
 } from '../../database/models/FacultyAccountRequest.js';
 import { User, type UserRole } from '../../database/models/User.js';
 import { buildNameLoginIdSlug, isDeliverableEmailDomain, normalizeValidPhone } from './securityPolicy.js';
-import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
+import { resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
+import { enqueueNotificationOutbox } from '../../../../shared/utils/notificationOutbox.js';
 import { invalidateHierarchyGraph } from '../../../../shared/auth/backend/hierarchyGraph.js';
 
 const createRequestSchema = z.object({
@@ -404,13 +405,15 @@ facultyAccountRequestAdminRouter.patch(
         `Please sign in and update your temporary password on first login. You can also update your Login ID inside My Account.`,
       ].join('\n');
 
-      const dispatch = await dispatchAccountNotification({
+      const queued = await enqueueNotificationOutbox({
         recipientName: requestDoc.displayName,
         email: requestDoc.email,
         phone: requestDoc.phone,
         subject: 'Your CampusOS Faculty Account Credentials',
         message,
+        preferredChannel: 'email',
       });
+      const dispatch = [{ channel: 'email' as const, status: 'SENT' as const, detail: `Queued via NotificationOutbox (${queued.id})` }];
 
       res.setHeader('Cache-Control', 'no-store');
       res.status(201).json({

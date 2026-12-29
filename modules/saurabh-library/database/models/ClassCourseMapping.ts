@@ -1,7 +1,9 @@
-import { model, Schema, type InferSchemaType } from 'mongoose';
+import mongoose, { model, Schema, type InferSchemaType } from 'mongoose';
 
 const classCourseMappingSchema = new Schema({
   departmentId: { type: Schema.Types.ObjectId, ref: 'Department', required: true, index: true },
+  programId: { type: Schema.Types.ObjectId, ref: 'Program', default: null, index: true },
+  academicTermId: { type: Schema.Types.ObjectId, ref: 'AcademicTerm', default: null, index: true },
   classId: { type: String, required: true, trim: true, uppercase: true, maxlength: 80, index: true },
   courseCode: { type: String, required: true, trim: true, uppercase: true, maxlength: 40, index: true },
   courseName: { type: String, required: true, trim: true, maxlength: 140 },
@@ -20,4 +22,4 @@ classCourseMappingSchema.index(
 );
 
 export type ClassCourseMappingRecord = InferSchemaType<typeof classCourseMappingSchema>;
-export const ClassCourseMapping = model('ClassCourseMapping', classCourseMappingSchema);
+export const ClassCourseMapping = (mongoose.models.ClassCourseMapping as mongoose.Model<ClassCourseMappingRecord>) || model('ClassCourseMapping', classCourseMappingSchema);

@@ -1,4 +1,4 @@
-import { WEEK_DAYS } from '../../../dev-student/database/models/TimetableSlot.js';
+import { WEEK_DAYS } from '../../../../shared/academics-core/index.js';
 import type { CampusBuildingDto } from '../../shared/types.js';
 
 export type TimetableSlotLike = {

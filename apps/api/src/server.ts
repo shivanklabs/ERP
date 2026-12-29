@@ -9,11 +9,15 @@ import { fileURLToPath } from 'node:url';
 import bcrypt from 'bcryptjs';
 import cors from 'cors';
 import express from 'express';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import session from 'express-session';
 import MongoStore from 'connect-mongo';
 import helmet from 'helmet';
 import mongoose from 'mongoose';
+import '../../../shared/academics-core/index.js';
+import { startNotificationOutboxWorker, stopNotificationOutboxWorker } from '../../../shared/utils/notificationOutbox.js';
+import { createCompressionMiddleware } from './middleware/compression.js';
+import { InMemoryCacheAdapter, type CacheAdapter } from '../../../shared/auth/backend/cacheAdapter.js';
 import { authRouter } from './routes/auth.js';
 import { createWebsitePublicRouter } from '../../../modules/shivank-admin/backend/src/websitePublicRoutes.js';
 import { createFacultyAccountRequestPublicRouter } from '../../../modules/shivank-admin/backend/src/facultyAccountRequestRoutes.js';
@@ -51,7 +55,7 @@ import { initExamContractProvider } from '../../../modules/nishta-exam/backend/s
 import { financeRouter } from '../../../modules/yash-finance/backend/routes.js';
 import { initFinance } from '../../../modules/yash-finance/backend/contracts.js';
 import { createCommunicationRouter } from '../../../modules/communication/backend/src/routes.js';
-import { attachCommunicationWs } from '../../../modules/communication/backend/src/wsHub.js';
+import { attachCommunicationWs, closeCommunicationWs } from '../../../modules/communication/backend/src/wsHub.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -158,6 +162,14 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-File-Name'],
   exposedHeaders: ['X-Server-Time-Ms'],
 }));
+app.use(createCompressionMiddleware());
+// Explicit higher JSON limits strictly for legitimate CMS rich-content and bulk import routes;
+// all other routes stay protected by the global 32kb cap below.
+app.use('/api/admin/website', express.json({ limit: '5mb' }));
+app.use('/api/admin/data', express.json({ limit: '2mb' }));
+app.use('/api/faculty/hod/students/bulk-update', express.json({ limit: '2mb' }));
+app.use('/api/library/manage/books/bulk', express.json({ limit: '2mb' }));
+app.use('/api/library/manage/mappings/bulk', express.json({ limit: '2mb' }));
 app.use(express.json({ limit: '32kb' }));
 const parsedPoolSize = Number(process.env.MONGODB_MAX_POOL_SIZE ?? 20);
 const maxPoolSize = Number.isFinite(parsedPoolSize) && parsedPoolSize >= 5 ? Math.floor(parsedPoolSize) : 20;
@@ -205,21 +217,24 @@ const publicInquiryLimiter = rateLimit({
 });
 
 const CONTROLS_CACHE_MS = 10_000;
-let cachedControls: { value: PortalControlsPolicy; expiresAt: number } | null = null;
+const CONTROLS_CACHE_KEY = 'portal-controls';
+const portalControlsCache: CacheAdapter<PortalControlsPolicy> = new InMemoryCacheAdapter<PortalControlsPolicy>(4);
+let lastKnownControls: PortalControlsPolicy | null = null;
 const DEFAULT_CONTROLS: PortalControlsPolicy = {
   maintenanceMode: false,
   maintenanceMessage: '',
-  modules: { faculty: true, student: true, library: true, parent: true, exam: true, finance: true, comm: true },
+  modules: { faculty: true, attendance: true, student: true, library: true, parent: true, exam: true, finance: true, comm: true },
 };
 
 /**
- * Purpose: Read cached portal-controls policy from MongoDB with a short 10s TTL to avoid per-request DB load.
+ * Purpose: Read cached portal-controls policy from MongoDB via CacheAdapter with a 10s TTL (Redis-ready).
  * Inputs: None.
- * Outputs: PortalControlsPolicy object (falls back to safe enabled defaults on read failure).
- * Side Effects: Periodically queries AdminSetting 'portal-controls' and updates in-memory cache.
+ * Outputs: PortalControlsPolicy object (falls back to last known or safe enabled defaults on read failure).
+ * Side Effects: Periodically queries AdminSetting 'portal-controls' and updates portalControlsCache.
  */
 async function getCachedPortalControls(): Promise<PortalControlsPolicy> {
-  if (cachedControls && cachedControls.expiresAt > Date.now()) return cachedControls.value;
+  const cached = portalControlsCache.get(CONTROLS_CACHE_KEY);
+  if (cached) return cached;
   try {
     const saved = await AdminSetting.findOne({ key: 'portal-controls' }).lean();
     const raw = saved?.value as Partial<PortalControlsPolicy> | undefined;
@@ -228,6 +243,7 @@ async function getCachedPortalControls(): Promise<PortalControlsPolicy> {
       maintenanceMessage: typeof raw?.maintenanceMessage === 'string' ? raw.maintenanceMessage.slice(0, 300) : '',
       modules: {
         faculty: typeof raw?.modules?.faculty === 'boolean' ? raw.modules.faculty : true,
+        attendance: typeof raw?.modules?.attendance === 'boolean' ? raw.modules.attendance : true,
         student: typeof raw?.modules?.student === 'boolean' ? raw.modules.student : true,
         library: typeof raw?.modules?.library === 'boolean' ? raw.modules.library : true,
         parent: typeof raw?.modules?.parent === 'boolean' ? raw.modules.parent : true,
@@ -236,10 +252,11 @@ async function getCachedPortalControls(): Promise<PortalControlsPolicy> {
         comm: typeof raw?.modules?.comm === 'boolean' ? raw.modules.comm : true,
       },
     };
-    cachedControls = { value, expiresAt: Date.now() + CONTROLS_CACHE_MS };
+    portalControlsCache.set(CONTROLS_CACHE_KEY, value, CONTROLS_CACHE_MS);
+    lastKnownControls = value;
     return value;
   } catch {
-    return cachedControls?.value ?? DEFAULT_CONTROLS;
+    return lastKnownControls ?? DEFAULT_CONTROLS;
   }
 }
 
@@ -271,7 +288,7 @@ function portalAvailabilityGuard(moduleKey: PortalToggleKey): express.RequestHan
       }
       next();
     } catch {
-      const controls = cachedControls?.value ?? DEFAULT_CONTROLS;
+      const controls = lastKnownControls ?? DEFAULT_CONTROLS;
       if (controls.maintenanceMode) {
         res.status(503).json({ error: controls.maintenanceMessage || 'System is temporarily under maintenance.' });
         return;
@@ -282,19 +299,73 @@ function portalAvailabilityGuard(moduleKey: PortalToggleKey): express.RequestHan
 }
 
 /**
- * Purpose: Assign a short correlation ID to every API request for incident reporting and lookup.
+ * Purpose: Assign a short correlation ID to every API request and emit a structured warning when an API call exceeds 500ms.
  * Inputs: Express Request, Response, NextFunction.
  * Outputs: None.
- * Side Effects: Sets res.locals.requestId and X-Request-Id response header.
+ * Side Effects: Sets res.locals.requestId and X-Request-Id header; logs [SLOW_API] warnings on slow /api requests.
  */
-app.use((_req, res, next) => {
+const SLOW_API_THRESHOLD_MS = 500;
+app.use((req, res, next) => {
   const requestId = `REQ-${randomBytes(4).toString('hex').toUpperCase()}`;
   res.locals.requestId = requestId;
   res.setHeader('X-Request-Id', requestId);
+  if (req.originalUrl.startsWith('/api/')) {
+    const startedAt = performance.now();
+    res.on('finish', () => {
+      const durationMs = Math.round(performance.now() - startedAt);
+      if (durationMs >= SLOW_API_THRESHOLD_MS) {
+        console.warn(`[SLOW_API] ${requestId} ${req.method} ${sanitizeRequestPath(req.originalUrl)} ${res.statusCode} ${durationMs}ms`);
+      }
+    });
+  }
   next();
 });
 
-app.get('/api/health', (_req, res) => res.json({ data: { status: 'ok' } }));
+const DB_READY_LABELS: Record<number, string> = {
+  0: 'disconnected',
+  1: 'connected',
+  2: 'connecting',
+  3: 'disconnecting',
+};
+
+/**
+ * Purpose: Expose a DB-aware readiness/health check returning 200 only when MongoDB is connected and answers ping, plus safe runtime telemetry.
+ * Inputs: Express Request, Response.
+ * Outputs: JSON { data: { status, db, dbState, uptimeSeconds, memoryMb } }.
+ * Side Effects: Sends lightweight db.admin().ping() when connected (2s timeout).
+ */
+app.get('/api/health', async (_req, res) => {
+  const readyState = mongoose.connection.readyState;
+  const dbState = DB_READY_LABELS[readyState] ?? 'unknown';
+  let isHealthy = false;
+  if (readyState === 1 && mongoose.connection.db) {
+    try {
+      await Promise.race([
+        mongoose.connection.db.admin().ping(),
+        new Promise((_, reject) => {
+          const t = setTimeout(() => reject(new Error('DB ping timeout')), 2000);
+          t.unref?.();
+        }),
+      ]);
+      isHealthy = true;
+    } catch {
+      isHealthy = false;
+    }
+  }
+  const mem = process.memoryUsage();
+  res.status(isHealthy ? 200 : 503).json({
+    data: {
+      status: isHealthy ? 'ok' : 'degraded',
+      db: dbState,
+      dbState,
+      uptimeSeconds: Math.round(process.uptime()),
+      memoryMb: {
+        rss: Math.round((mem.rss / (1024 * 1024)) * 10) / 10,
+        heapUsed: Math.round((mem.heapUsed / (1024 * 1024)) * 10) / 10,
+      },
+    },
+  });
+});
 app.use('/api/auth', authRouter);
 app.use('/api/public', createWebsitePublicRouter(publicInquiryLimiter));
 app.use('/api/public', createFacultyAccountRequestPublicRouter(publicInquiryLimiter));
@@ -302,6 +373,7 @@ app.use('/api/admin', adminRouter);
 const commWriteLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 40,
+  keyGenerator: (req) => (req.session?.userId ? `user:${req.session.userId}` : `ip:${ipKeyGenerator(req.ip ?? '')}`),
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: { error: 'Too many messages sent. Please wait a moment.' },
@@ -316,13 +388,14 @@ app.use('/api/finance', portalAvailabilityGuard('finance'), financeRouter);
 const qrMarkLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 20,
+  keyGenerator: (req) => (req.session?.userId ? `user:${req.session.userId}` : `ip:${ipKeyGenerator(req.ip ?? '')}`),
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: { error: 'Too many attendance scan attempts. Please wait a moment.' },
 });
 
 app.use('/api/comm', portalAvailabilityGuard('comm'), createCommunicationRouter(commWriteLimiter));
-app.use('/api/attendance', createQrAttendanceRouter(qrMarkLimiter));
+app.use('/api/attendance', portalAvailabilityGuard('attendance'), createQrAttendanceRouter(qrMarkLimiter));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Route not found.' }));
 
 const webDistDir = isProduction || process.env.SERVE_WEB === 'true' ? resolveWebDistDir() : null;
@@ -391,3 +464,38 @@ attachCommunicationWs({
   allowedOrigins,
 });
 httpServer.listen(port, host, () => console.log(`College ERP API listening on http://${host}:${port}${webDistDir ? ' (serving web UI + API)' : ''} (WS: /api/comm/ws)`));
+startNotificationOutboxWorker(5_000);
+
+let shuttingDown = false;
+/**
+ * Purpose: Gracefully drain HTTP connections, close active WebSocket clients, and disconnect MongoDB on SIGTERM/SIGINT.
+ * Inputs: OS termination signal name.
+ * Outputs: None.
+ * Side Effects: Stops listener, closes WS hub, disconnects Mongoose, and exits cleanly within 8 seconds.
+ */
+function handleShutdown(signal: string): void {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Received ${signal}; shutting down gracefully…`);
+  const forceTimer = setTimeout(() => {
+    console.error('Graceful shutdown timed out; forcing exit.');
+    process.exit(1);
+  }, 10_000);
+  forceTimer.unref?.();
+
+  stopNotificationOutboxWorker();
+  closeCommunicationWs();
+  httpServer.close(() => {
+    void mongoose.disconnect()
+      .catch((err: unknown) => {
+        console.error('MongoDB disconnect error during shutdown:', err instanceof Error ? err.message : 'unknown');
+      })
+      .finally(() => {
+        clearTimeout(forceTimer);
+        process.exit(0);
+      });
+  });
+}
+
+process.on('SIGTERM', () => handleShutdown('SIGTERM'));
+process.on('SIGINT', () => handleShutdown('SIGINT'));

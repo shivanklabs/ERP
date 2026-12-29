@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { actorFrom, csrfMatches } from '../../../../../shared/auth/backend/sessionAuth.js';
 import { StudentProfile } from '../../../database/models/StudentProfile.js';
+import { evaluateStudentAccessPolicy } from '../studentPolicy.js';
 
 export type HydratedStudentProfile = {
   _id: string;
@@ -44,14 +45,6 @@ export function requireStudentCsrf(req: Request, res: Response, next: NextFuncti
 export async function requireStudentAccess(req: Request, res: Response, next: NextFunction) {
   try {
     const actor = actorFrom(res);
-    const hasStudentRole = actor.assignments.some((assignment) => assignment.role === 'STUDENT');
-    const isItCellAdmin = actor.assignments.some((assignment) => assignment.role === 'IT_CELL_ADMIN');
-
-    if (!hasStudentRole && !isItCellAdmin) {
-      res.status(403).json({ error: 'Student Portal access requires an active STUDENT role.' });
-      return;
-    }
-
     const requestedStudentId = [
       typeof req.params?.studentId === 'string' ? req.params.studentId : undefined,
       typeof req.query?.studentId === 'string' ? req.query.studentId : undefined,
@@ -60,14 +53,15 @@ export async function requireStudentAccess(req: Request, res: Response, next: Ne
         : undefined,
     ].find((value) => typeof value === 'string' && value.trim().length > 0);
 
+    const decision = evaluateStudentAccessPolicy(actor, req.method, requestedStudentId);
+    if (!decision.allowed) {
+      res.status(decision.statusCode ?? 403).json({ error: decision.error ?? 'Access denied.' });
+      return;
+    }
+
     let profile = null;
 
-    if (isItCellAdmin && !hasStudentRole) {
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) {
-        res.status(403).json({ error: 'Admin inspection view is read-only. Manage student records from the Admin Portal (/admin).' });
-        return;
-      }
-
+    if (decision.mode === 'ADMIN_INSPECT') {
       if (requestedStudentId) {
         profile = await StudentProfile.findOne({ studentId: requestedStudentId.trim().toUpperCase(), deletedAt: null }).lean();
       } else {
@@ -79,17 +73,7 @@ export async function requireStudentAccess(req: Request, res: Response, next: Ne
         return;
       }
     } else {
-      const actorStudentId = actor.studentId?.trim().toUpperCase();
-      if (!actorStudentId) {
-        res.status(403).json({ error: 'Your account is not linked to a canonical student ID.' });
-        return;
-      }
-
-      if (requestedStudentId && requestedStudentId.trim().toUpperCase() !== actorStudentId) {
-        res.status(403).json({ error: 'Access denied: students may only view or update their own records.' });
-        return;
-      }
-
+      const actorStudentId = actor.studentId!.trim().toUpperCase();
       profile = await StudentProfile.findOne({ studentId: actorStudentId, deletedAt: null }).lean();
       if (!profile) {
         res.status(404).json({ error: 'Student profile has not been provisioned yet.' });

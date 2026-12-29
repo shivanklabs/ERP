@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { Department } from '../../../shivank-admin/database/models/Department.js';
-import { CourseOffering } from '../../../dev-student/database/models/CourseOffering.js';
+import { CourseOffering } from '../../../../shared/academics-core/index.js';
 import { ClassCourseMapping } from '../../database/models/ClassCourseMapping.js';
 import { OnlineResource, type ResourceScope, type ResourceType } from '../../database/models/OnlineResource.js';
 import { ResourceBookmark } from '../../database/models/ResourceBookmark.js';

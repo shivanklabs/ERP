@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { buildSessionInvalidationPlan } from '../../../../shared/auth/backend/userSessionIndex.ts';
 import {
   computeRiskScore,
   currentPinSlot,
@@ -228,5 +230,32 @@ describe('Smart QR Attendance — Automatic Timetable Sync (IST)', () => {
     assert.equal(matchBuildingForRoom('LAB-204', buildings, 'd1')?.id, 'b2');
     assert.equal(matchBuildingForRoom('UNKNOWN-9', buildings, 'd1')?.id, 'b1');
     assert.equal(matchBuildingForRoom('UNKNOWN-9', buildings, 'd99'), null);
+  });
+});
+
+describe('Batch 3 Regression — Guard, Session Index & Submit Idempotency', () => {
+  it('mounts /api/attendance behind portalAvailabilityGuard(attendance) and uses pure indexed session invalidation', () => {
+    const serverSrc = readFileSync(new URL('../../../../apps/api/src/server.ts', import.meta.url), 'utf8');
+    const sessionAuthSrc = readFileSync(new URL('../../../../shared/auth/backend/sessionAuth.ts', import.meta.url), 'utf8');
+    const wsHubSrc = readFileSync(new URL('../../../communication/backend/src/wsHub.ts', import.meta.url), 'utf8');
+    assert.match(serverSrc, /app\.use\('\/api\/attendance',\s*portalAvailabilityGuard\('attendance'\),\s*createQrAttendanceRouter/);
+    assert.match(serverSrc, /closeCommunicationWs\(\)/);
+    assert.match(serverSrc, /db\.admin\(\)\.ping\(\)/);
+    assert.match(serverSrc, /req\.session\?\.userId/);
+    assert.doesNotMatch(sessionAuthSrc, /\$regex/);
+    assert.match(wsHubSrc, /export function disconnectUserSockets\(/);
+  });
+
+  it('computes indexed session invalidation plan sparing the caller session', () => {
+    const toDelete = buildSessionInvalidationPlan(['sid-1', 'sid-2', 'sid-2', 'sid-3', ''], 'sid-2');
+    assert.deepEqual(toDelete, ['sid-1', 'sid-3']);
+    const revokeAll = buildSessionInvalidationPlan(['sid-1', 'sid-2']);
+    assert.deepEqual(revokeAll, ['sid-1', 'sid-2']);
+  });
+
+  it('guards submitQrSession with atomic LOCKED->SUBMITTED transition and withTransaction', () => {
+    const svcSrc = readFileSync(new URL('../src/attendanceService.ts', import.meta.url), 'utf8');
+    assert.match(svcSrc, /withTransaction\(/);
+    assert.match(svcSrc, /findOneAndUpdate\(\s*\{\s*_id:\s*session\._id,\s*status:\s*'LOCKED'/);
   });
 });

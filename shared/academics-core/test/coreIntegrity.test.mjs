@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import {
+  AttendanceRecord,
+  computeCanonicalAttendanceSummary,
+  StudentEnrollment,
+  StudentProfile,
+} from '../index.js';
+import { computeOutboxBackoffMs } from '../../utils/notificationOutbox.js';
+
+describe('Department-First Academics Core & Sync Integrity', () => {
+  it('deduplicates same-day entries and produces deterministic percentages with zero 3-way drift', () => {
+    const summary = computeCanonicalAttendanceSummary([
+      { date: '2026-12-28', status: 'absent', topic: 'Old mark' },
+      { date: '2026-12-28', status: 'present', topic: 'Corrected mark' },
+      { date: '2026-12-29', status: 'present', topic: 'Trees' },
+      { date: '2026-12-30', status: 'absent', topic: 'Graphs' },
+    ]);
+    assert.equal(summary.totalClasses, 3);
+    assert.equal(summary.attendedClasses, 2);
+    assert.equal(summary.percentage, 66.7);
+    assert.equal(summary.recentLogs[0].topic, 'Graphs');
+    assert.equal(summary.recentLogs[2].status, 'present');
+  });
+
+  it('handles empty attendance lists cleanly without NaN', () => {
+    const empty = computeCanonicalAttendanceSummary([]);
+    assert.equal(empty.totalClasses, 0);
+    assert.equal(empty.attendedClasses, 0);
+    assert.equal(empty.percentage, null);
+    assert.deepEqual(empty.recentLogs, []);
+  });
+
+  it('computes exponential NotificationOutbox backoff capped at 15 minutes', () => {
+    assert.equal(computeOutboxBackoffMs(1), 5_000);
+    assert.equal(computeOutboxBackoffMs(2), 15_000);
+    assert.equal(computeOutboxBackoffMs(3), 45_000);
+    assert.equal(computeOutboxBackoffMs(10), 15 * 60 * 1000);
+  });
+});
+
+describe('Batch 1 & Batch 3 Security Regression Guards', () => {
+  it('enforces NAT-safe composite login limiter, WS 4001 revocation, and finance Idempotency-Key', () => {
+    const authSrc = readFileSync(new URL('../../../apps/api/src/routes/auth.ts', import.meta.url), 'utf8');
+    const wsHubSrc = readFileSync(new URL('../../../modules/communication/backend/src/wsHub.ts', import.meta.url), 'utf8');
+    const postingSrc = readFileSync(new URL('../../../modules/yash-finance/backend/posting.ts', import.meta.url), 'utf8');
+    assert.match(authSrc, /\$\{ipKeyGenerator\(req\.ip \?\? ''\)\}:\$\{loginId\}/);
+    assert.match(authSrc, /disconnectUserSockets\(/);
+    assert.match(wsHubSrc, /socket\.close\(4001/);
+    assert.match(postingSrc, /Idempotency-Key/);
+  });
+
+  it('enforces step-up auth on finance, admin delegation/policy, and exam result publish', () => {
+    const coreBarrel = readFileSync(new URL('../index.ts', import.meta.url), 'utf8');
+    const adminRoutes = readFileSync(new URL('../../../modules/shivank-admin/backend/src/routes.ts', import.meta.url), 'utf8');
+    const examRoutes = readFileSync(new URL('../../../modules/nishta-exam/backend/src/routes.ts', import.meta.url), 'utf8');
+    const postingRoutes = readFileSync(new URL('../../../modules/yash-finance/backend/posting.ts', import.meta.url), 'utf8');
+    assert.match(coreBarrel, /AcademicSemester/);
+    assert.match(coreBarrel, /CourseOffering/);
+    assert.match(coreBarrel, /CampusBuilding/);
+    assert.match(adminRoutes, /put\('\/settings\/delegation',\s*requireAnyRole\('IT_CELL_ADMIN'\),\s*requireStepUpAuth/);
+    assert.match(adminRoutes, /put\('\/settings\/faculty-policy',\s*requireAnyRole\('IT_CELL_ADMIN'\),\s*requireStepUpAuth/);
+    assert.match(examRoutes, /post\('\/results\/:examinationId\/publish',\s*requireStepUpAuth/);
+    assert.match(postingRoutes, /post\('\/reversals',\s*requireStepUpAuth/);
+  });
+
+  it('wires NotificationOutbox, 3-way canonical attendance sync, and distributed loginIdLimiter ceiling', () => {
+    const authSrc = readFileSync(new URL('../../../apps/api/src/routes/auth.ts', import.meta.url), 'utf8');
+    const serverSrc = readFileSync(new URL('../../../apps/api/src/server.ts', import.meta.url), 'utf8');
+    const facultySvc = readFileSync(new URL('../../../modules/shivank-faculty/backend/src/facultyAcademicService.ts', import.meta.url), 'utf8');
+    const adminAcad = readFileSync(new URL('../../../modules/shivank-admin/backend/src/academicAdminRoutes.ts', import.meta.url), 'utf8');
+
+    assert.match(authSrc, /enqueueNotificationOutbox\(/);
+    assert.doesNotMatch(authSrc, /dispatchAccountNotification\(/);
+    assert.match(authSrc, /limit:\s*50/);
+    assert.match(facultySvc, /withTransaction\(/);
+    assert.match(facultySvc, /computeCanonicalAttendanceSummary\(/);
+    assert.match(adminAcad, /withTransaction\(/);
+    assert.match(adminAcad, /computeCanonicalAttendanceSummary\(/);
+    assert.match(serverSrc, /\/api\/library\/manage\/books\/bulk/);
+    assert.match(serverSrc, /\/api\/faculty\/hod\/students\/bulk-update/);
+  });
+
+  it('registers StudentProfile, StudentEnrollment, and AttendanceRecord with preserved collection names and departmentId index', () => {
+    assert.equal(StudentProfile.modelName, 'StudentProfile');
+    assert.equal(StudentProfile.collection.name, 'studentprofiles');
+    assert.equal(Boolean(StudentProfile.schema.path('departmentId')), true);
+
+    assert.equal(StudentEnrollment.modelName, 'StudentEnrollment');
+    assert.equal(StudentEnrollment.collection.name, 'studentenrollments');
+    assert.equal(Boolean(StudentEnrollment.schema.path('departmentId')), true);
+
+    assert.equal(AttendanceRecord.modelName, 'AttendanceRecord');
+    assert.equal(AttendanceRecord.collection.name, 'attendancerecords');
+    assert.equal(Boolean(AttendanceRecord.schema.path('departmentId')), true);
+  });
+
+  it('wires native node:zlib compression and short Cache-Control on master GET endpoints', () => {
+    const compSrc = readFileSync(new URL('../../../apps/api/src/middleware/compression.ts', import.meta.url), 'utf8');
+    const serverSrc = readFileSync(new URL('../../../apps/api/src/server.ts', import.meta.url), 'utf8');
+    const structSrc = readFileSync(new URL('../../../modules/shivank-admin/backend/src/academicStructureRoutes.ts', import.meta.url), 'utf8');
+    const qrRoutesSrc = readFileSync(new URL('../../../modules/qr-attendance/backend/src/routes.ts', import.meta.url), 'utf8');
+    assert.match(compSrc, /node:zlib/);
+    assert.match(compSrc, /Vary', 'Accept-Encoding'/);
+    assert.match(compSrc, /no-transform/);
+    assert.match(serverSrc, /createCompressionMiddleware\(\)/);
+    assert.match(structSrc, /private, max-age=30/);
+    assert.match(qrRoutesSrc, /private, max-age=30/);
+  });
+});

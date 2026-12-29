@@ -81,6 +81,8 @@ qrAttendanceRecordSchema.index(
   { unique: true, partialFilterExpression: { deviceHash: { $type: 'string', $gt: '' } } },
 );
 qrAttendanceRecordSchema.index({ courseOfferingId: 1, studentId: 1, createdAt: -1 });
+qrAttendanceRecordSchema.index({ sessionId: 1, status: 1 });
+qrAttendanceRecordSchema.index({ sessionId: 1, flags: 1 });
 
 export type QrAttendanceRecordDoc = InferSchemaType<typeof qrAttendanceRecordSchema>;
 export const QrAttendanceRecord = model('QrAttendanceRecord', qrAttendanceRecordSchema);
