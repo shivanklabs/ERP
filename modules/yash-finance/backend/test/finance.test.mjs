@@ -8,7 +8,7 @@ import session from 'express-session';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { studentRouter } from '../../../dev-student/backend/src/routes.ts';
-import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.ts';
+import { StudentProfile } from '../../../../shared/academics-core/index.ts';
 import { parentRouter } from '../../../shivank-parent/backend/src/routes.ts';
 import { ParentProfile } from '../../../shivank-parent/database/models/ParentProfile.ts';
 import { GuardianStudentLink } from '../../../shivank-parent/database/models/GuardianStudentLink.ts';

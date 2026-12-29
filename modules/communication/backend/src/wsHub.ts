@@ -2,6 +2,7 @@ import type { IncomingMessage, Server as HttpServer } from 'node:http';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type session from 'express-session';
 import { WebSocketServer, WebSocket } from 'ws';
+import type { SocketRegistryAdapter } from '../../../../shared/auth/backend/cacheAdapter.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
 
 export type CommWsEvent =
@@ -89,6 +90,35 @@ interface AuthedSocket extends WebSocket {
 }
 
 const clientsByUser = new Map<string, Set<AuthedSocket>>();
+/**
+ * Purpose: Adapter encapsulating process-local WebSocket client lookup so a Redis pub/sub adapter can be swapped in later without changing callers.
+ */
+const defaultSocketRegistry: SocketRegistryAdapter<AuthedSocket> = {
+  add(userId, socket) {
+    let set = clientsByUser.get(userId);
+    if (!set) {
+      set = new Set<AuthedSocket>();
+      clientsByUser.set(userId, set);
+    }
+    set.add(socket);
+  },
+  remove(userId, socket) {
+    const set = clientsByUser.get(userId);
+    if (!set) return;
+    set.delete(socket);
+    if (set.size === 0) clientsByUser.delete(userId);
+  },
+  getSockets(userId) {
+    return clientsByUser.get(userId);
+  },
+  entries() {
+    return clientsByUser.entries();
+  },
+  clear() {
+    clientsByUser.clear();
+  },
+};
+let activeSocketRegistry: SocketRegistryAdapter<AuthedSocket> = defaultSocketRegistry;
 let activeWss: WebSocketServer | null = null;
 let heartbeatTimer: NodeJS.Timeout | null = null;
 
@@ -145,12 +175,7 @@ function unsignSessionCookie(rawValue: string | undefined, secret: string): stri
  * Side Effects: Mutates clientsByUser map.
  */
 function registerSocket(userId: string, ws: AuthedSocket): void {
-  let set = clientsByUser.get(userId);
-  if (!set) {
-    set = new Set<AuthedSocket>();
-    clientsByUser.set(userId, set);
-  }
-  set.add(ws);
+  activeSocketRegistry.add(userId, ws);
 }
 
 /**
@@ -160,12 +185,7 @@ function registerSocket(userId: string, ws: AuthedSocket): void {
  * Side Effects: Mutates clientsByUser map.
  */
 function unregisterSocket(userId: string, ws: AuthedSocket): void {
-  const set = clientsByUser.get(userId);
-  if (!set) return;
-  set.delete(ws);
-  if (set.size === 0) {
-    clientsByUser.delete(userId);
-  }
+  activeSocketRegistry.remove(userId, ws);
 }
 
 /**
@@ -189,6 +209,26 @@ export function emitToUsers(userIds: string[], payload: CommWsEvent): number {
     }
   }
   return delivered;
+}
+
+/**
+ * Purpose: Force-close all active WebSocket connections belonging to a user (e.g. on logout, password reset, or account deactivation).
+ * Inputs: userId string and optional close reason message.
+ * Outputs: Number of open sockets terminated.
+ * Side Effects: Closes matching sockets with code 4001 and removes them from the socket registry.
+ */
+export function disconnectUserSockets(userId: string, reason = 'Session revoked'): number {
+  const sockets = activeSocketRegistry.getSockets(userId);
+  if (!sockets || sockets.size === 0) return 0;
+  let closed = 0;
+  for (const socket of Array.from(sockets)) {
+    activeSocketRegistry.remove(userId, socket);
+    if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) {
+      socket.close(4001, reason.slice(0, 120));
+      closed += 1;
+    }
+  }
+  return closed;
 }
 
 /**

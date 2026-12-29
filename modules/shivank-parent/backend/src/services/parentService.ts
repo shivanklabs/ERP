@@ -4,15 +4,15 @@ import mongoose from 'mongoose';
 import type { Actor } from '../../../../../shared/auth/backend/sessionAuth.js';
 import { AuditLog } from '../../../../shivank-admin/database/models/AuditLog.js';
 import { User } from '../../../../shivank-admin/database/models/User.js';
-import { AcademicHoliday } from '../../../../dev-student/database/models/AcademicHoliday.js';
+import { AcademicHoliday } from '../../../../../shared/academics-core/index.js';
 import { AssignmentSubmission } from '../../../../dev-student/database/models/AssignmentSubmission.js';
-import { AttendanceRecord } from '../../../../dev-student/database/models/AttendanceRecord.js';
-import { CourseOffering } from '../../../../dev-student/database/models/CourseOffering.js';
+import { AttendanceRecord } from '../../../../../shared/academics-core/index.js';
+import { CourseOffering } from '../../../../../shared/academics-core/index.js';
 import { StudentAnnouncement } from '../../../../dev-student/database/models/StudentAnnouncement.js';
 import { StudentAssignment } from '../../../../dev-student/database/models/StudentAssignment.js';
-import { StudentEnrollment } from '../../../../dev-student/database/models/StudentEnrollment.js';
-import { StudentProfile } from '../../../../dev-student/database/models/StudentProfile.js';
-import { TimetableSlot, WEEK_DAYS } from '../../../../dev-student/database/models/TimetableSlot.js';
+import { StudentEnrollment } from '../../../../../shared/academics-core/index.js';
+import { StudentProfile } from '../../../../../shared/academics-core/index.js';
+import { TimetableSlot, WEEK_DAYS } from '../../../../../shared/academics-core/index.js';
 import {
   fetchStudentExamContract,
   fetchStudentFeeContract,

@@ -104,3 +104,36 @@ test('role and department scope helpers enforce Examination Cell boundaries', ()
   assert.equal(isFaculty(faculty), true);
   assert.equal(isStudent(student), true);
 });
+
+test('marks tampering guard rejects unauthorized roles and negative/out-of-range marks', () => {
+  assert.equal(isExamAdmin({ assignments: [{ role: 'STUDENT' }] }), false);
+  assert.equal(isExamAdmin({ assignments: [{ role: 'PARENT' }] }), false);
+  assert.throws(
+    () =>
+      computeMarkMetrics({
+        internalMarks: -1,
+        externalMarks: 50,
+        practicalMarks: 0,
+        maxInternalMarks: 30,
+        maxExternalMarks: 70,
+        maxPracticalMarks: 0,
+        passingPercentage: 40,
+        isAbsent: false,
+      }),
+    ExamError,
+  );
+  assert.throws(
+    () =>
+      computeMarkMetrics({
+        internalMarks: 20,
+        externalMarks: 80,
+        practicalMarks: 0,
+        maxInternalMarks: 30,
+        maxExternalMarks: 70,
+        maxPracticalMarks: 0,
+        passingPercentage: 40,
+        isAbsent: false,
+      }),
+    ExamError,
+  );
+});

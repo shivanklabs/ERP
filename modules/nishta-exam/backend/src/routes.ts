@@ -1,5 +1,5 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { actorFrom, csrfMatches, requireAuthenticated } from '../../../../shared/auth/backend/sessionAuth.js';
+import { actorFrom, csrfMatches, requireAuthenticated, requireStepUpAuth } from '../../../../shared/auth/backend/sessionAuth.js';
 import * as coreService from './examCoreService.js';
 import { ExamError } from './examHelpers.js';
 import * as marksResultService from './examMarksResultService.js';
@@ -346,7 +346,7 @@ examRouter.post('/results/compute', async (req, res, next) => {
   }
 });
 
-examRouter.post('/results/:examinationId/publish', async (req, res, next) => {
+examRouter.post('/results/:examinationId/publish', requireStepUpAuth, async (req, res, next) => {
   try {
     const examinationId = objectIdSchema.parse(req.params.examinationId);
     res.json({ data: await marksResultService.publishResults(actorFrom(res), examinationId) });

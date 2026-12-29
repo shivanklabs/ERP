@@ -1,7 +1,7 @@
 import { paidExpression } from './ledger.js';
 import { z } from 'zod';
 import type { Router, Response } from 'express';
-import { actorFrom } from '../../../shared/auth/backend/sessionAuth.js';
+import { actorFrom, requireStepUpAuth } from '../../../shared/auth/backend/sessionAuth.js';
 import { Invoice } from '../database/models.js';
 import { Voucher, Budget, Movement } from '../database/books.js';
 import { costs, income, modes, today } from '../accounts.js';
@@ -18,7 +18,17 @@ export type Audit = (res: Response, action: string, target: string) => Promise<v
 export function registerPosting(router: Router, audit: Audit) {
   router.post('/receipts', async (req, res) => {
     const input = z.object({ invoiceNo: text, ref, mode, amount, remarks: z.string().trim().max(100) }).strict().parse(req.body);
+    const idempotencyKey = (req.header('Idempotency-Key') ?? '').trim().slice(0, 120);
     const receiptNo = 'RC-' + input.ref;
+    if (idempotencyKey) {
+      const existing = await Invoice.findOne({ invoiceNo: input.invoiceNo, 'receipts.receiptNo': receiptNo })
+        .select('receipts')
+        .lean();
+      if (existing) {
+        res.status(200).json({ data: receiptNo, idempotentReplay: true });
+        return;
+      }
+    }
     const receipt = { receiptNo, issuedAt: new Date().toISOString(), amountPaise: input.amount,
       mode: input.mode, remarks: input.remarks, recordedBy: actorFrom(res).id };
     // Check the balance and reference in the write itself. A unique multikey index
@@ -37,7 +47,7 @@ export function registerPosting(router: Router, audit: Audit) {
     res.status(201).json({ data: receiptNo });
   });
 
-  router.post('/reversals', async (req, res) => {
+  router.post('/reversals', requireStepUpAuth, async (req, res) => {
     if (!res.locals.admin) { res.status(403).json({ error: 'IT Cell approval required.' }); return; }
     const { receiptNo, reason } = z.object({ receiptNo: text, reason: text }).strict().parse(req.body);
     const saved = await Invoice.findOneAndUpdate({
@@ -89,7 +99,7 @@ export function registerPosting(router: Router, audit: Audit) {
     res.status(201).json({ data: input.ref });
   });
 
-  router.post('/budgets', async (req, res) => {
+  router.post('/budgets', requireStepUpAuth, async (req, res) => {
     if (!res.locals.admin) { res.status(403).json({ error: 'Only IT Cell can set budget limits.' }); return; }
     const { limit, ...key } = z.object({ year: z.number().int().min(2000).max(2100),
       department, category: z.enum(costs), limit: amount }).strict().parse(req.body);

@@ -3,33 +3,45 @@ import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { z } from 'zod';
+import { disconnectUserSockets } from '../../../../modules/communication/backend/src/wsHub.js';
 import { AuditLog } from '../../../../modules/shivank-admin/database/models/AuditLog.js';
 import { PasswordResetCode } from '../../../../modules/shivank-admin/database/models/PasswordResetCode.js';
 import { User } from '../../../../modules/shivank-admin/database/models/User.js';
-import { StudentProfile } from '../../../../modules/dev-student/database/models/StudentProfile.js';
-import { createCsrfToken, csrfMatches, deleteUserSessions, requireAuthenticated, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
-import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
+import { StudentProfile } from '../../../../shared/academics-core/index.js';
+import { createCsrfToken, csrfMatches, deleteUserSessions, recordUserSession, removeUserSessionIndex, requireAuthenticated, STEP_UP_WINDOW_MS, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
+import { resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
+import { enqueueNotificationOutbox } from '../../../../shared/utils/notificationOutbox.js';
 
 export const authRouter = Router();
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 30,
+  limit: 15,
   skipSuccessfulRequests: true,
+  // Composite ip + loginId prevents one mistyping student from locking out an entire college Wi-Fi NAT IP.
+  keyGenerator: (req) => {
+    const loginId = typeof req.body?.loginId === 'string' ? req.body.loginId.trim().toUpperCase() : 'UNKNOWN';
+    return `${ipKeyGenerator(req.ip ?? '')}:${loginId}`;
+  },
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  message: { error: 'Too many failed sign-in attempts from this network. Please wait a few minutes and try again.' },
+  message: { error: 'Too many failed sign-in attempts for this account from your network. Please wait a few minutes and try again.' },
 });
 const loginIdLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 10,
+  // High distributed ceiling prevents a single bad actor from trivially locking out a Principal/HOD campus-wide.
+  limit: 50,
   skipSuccessfulRequests: true,
   keyGenerator: (req) => {
     const loginId = typeof req.body?.loginId === 'string' ? req.body.loginId.trim().toUpperCase() : '';
     return loginId ? `login:${loginId}` : `ip:${ipKeyGenerator(req.ip ?? '')}`;
   },
+  handler: (req, res) => {
+    const loginId = typeof req.body?.loginId === 'string' ? req.body.loginId.trim().toUpperCase() : 'UNKNOWN';
+    console.warn(`[SECURITY_ALERT] Distributed failed login spike detected for loginId=${loginId} from ip=${req.ip ?? 'unknown'}`);
+    res.status(429).json({ error: 'Too many failed sign-in attempts for this Login ID. Please wait a few minutes and try again.' });
+  },
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  message: { error: 'Too many failed sign-in attempts for this Login ID. Please wait a few minutes and try again.' },
 });
 const credentialsSchema = z.object({ loginId: z.string().trim().min(1).max(40), password: z.string().min(1).max(200) });
 const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(6).max(200) });
@@ -58,6 +70,11 @@ const forgotResetSchema = z.object({
 const forgotLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 8,
+  keyGenerator: (req) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.replace(/\D/g, '').slice(-10) : '';
+    return `${ipKeyGenerator(req.ip ?? '')}:${phone || email || 'anon'}`;
+  },
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: { error: 'Too many recovery attempts. Try again later.' },
@@ -126,6 +143,7 @@ authRouter.post('/login', (req, res, next) => {
     req.session.userId = String(account._id);
     req.session.csrfToken = createCsrfToken();
     req.session.loginAt = loginAt;
+    void recordUserSession(String(account._id), req.sessionID).catch(() => undefined);
     const primaryRole = account.assignments?.[0]?.role ?? 'USER';
     const userAgent = String(req.header('user-agent') ?? '').slice(0, 160);
     void AuditLog.create({
@@ -151,6 +169,32 @@ authRouter.get('/me', requireAuthenticated, (req, res) => {
   }).catch(() => res.status(500).json({ error: 'Could not load account.' }));
 });
 
+/**
+ * Purpose: Verify the authenticated user's current password and grant a 5-minute step-up authorization window
+ * for high-blast-radius mutations (finance ledger reversals, budget changes, exam unlock, admin role grants).
+ * Inputs: Request body { password } and valid X-CSRF-Token header.
+ * Outputs: JSON { data: { verified: true, expiresAt } }.
+ * Side Effects: Stores stepUpUntil timestamp in req.session.
+ */
+authRouter.post('/step-up', requireAuthenticated, async (req, res, next) => {
+  try {
+    if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) {
+      res.status(403).json({ error: 'Security token expired. Refresh and try again.' });
+      return;
+    }
+    const { password } = z.object({ password: z.string().min(1).max(200) }).strict().parse(req.body ?? {});
+    const account = await User.findOne({ _id: req.session.userId, status: 'active', deletedAt: null }).select('+passwordHash').lean();
+    if (!account || !(await bcrypt.compare(password, account.passwordHash))) {
+      res.status(403).json({ error: 'Current password is incorrect.' });
+      return;
+    }
+    const expiresAt = Date.now() + STEP_UP_WINDOW_MS;
+    req.session.stepUpUntil = expiresAt;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ data: { verified: true, expiresAt: new Date(expiresAt).toISOString() } });
+  } catch (error) { next(error); }
+});
+
 authRouter.post('/change-password', requireAuthenticated, async (req, res, next) => {
   try {
     if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) { res.status(403).json({ error: 'Security token expired. Refresh and try again.' }); return; }
@@ -162,11 +206,13 @@ authRouter.post('/change-password', requireAuthenticated, async (req, res, next)
     account.mustChangePassword = false;
     await account.save();
     await deleteUserSessions(String(account._id), req.sessionID);
+    disconnectUserSockets(String(account._id), 'Password changed');
     const preservedLoginAt = req.session.loginAt ?? new Date().toISOString();
     await new Promise<void>((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
     req.session.userId = String(account._id);
     req.session.csrfToken = createCsrfToken();
     req.session.loginAt = preservedLoginAt;
+    void recordUserSession(String(account._id), req.sessionID).catch(() => undefined);
     res.json({ data: { changed: true } });
   } catch (error) { next(error); }
 });
@@ -374,7 +420,7 @@ authRouter.post('/forgot/request', (req, res, next) => {
       `Open ${loginUrl} to verify the code and set a new password if needed.`,
     ].join('\n');
 
-    const dispatch = await dispatchAccountNotification({
+    const queued = await enqueueNotificationOutbox({
       recipientName: account.displayName,
       email: rawEmail || account.email || undefined,
       phone: targetPhone,
@@ -382,26 +428,15 @@ authRouter.post('/forgot/request', (req, res, next) => {
       message,
       preferredChannel: input.channel,
     });
-
+    const dispatch = [{ channel: input.channel, status: 'SENT' as const, detail: `Queued via NotificationOutbox (${queued.id})` }];
     const primaryResult = dispatch[0];
-    if (!primaryResult || primaryResult.status !== 'SENT') {
-      await PasswordResetCode.deleteOne({ _id: createdOtp._id }).catch(() => undefined);
-      const channelLabel = (primaryResult?.channel ?? input.channel).toUpperCase();
-      const statusCode = primaryResult?.status === 'NOT_CONFIGURED' ? 503 : 502;
-      const altHint = input.channel === 'email' ? 'WhatsApp/SMS' : 'Email';
-      res.status(statusCode).json({
-        error: `Account verified, but recovery code could not be sent via ${channelLabel}: ${primaryResult?.detail || primaryResult?.status || 'Unknown delivery error'}. You can try ${altHint} or contact IT Cell Admin.`,
-        dispatch,
-      });
-      return;
-    }
 
     res.json({
       data: {
         sent: true,
         channel: primaryResult.channel,
         dispatch,
-        message: `Account verified. A 6-digit recovery code has been sent via ${primaryResult.channel.toUpperCase()}.`,
+        message: `Account verified. A 6-digit recovery code has been queued for delivery via ${primaryResult.channel.toUpperCase()}.`,
       },
     });
   } catch (error) { next(error); }
@@ -472,6 +507,7 @@ authRouter.post('/forgot/reset', (req, res, next) => {
       account.mustChangePassword = false;
       await account.save();
       await deleteUserSessions(String(account._id));
+      disconnectUserSockets(String(account._id), 'Password reset');
       passwordUpdated = true;
     }
 
@@ -509,8 +545,11 @@ authRouter.post('/logout', requireAuthenticated, (req, res) => {
       ? Math.max(0, Math.round((Date.parse(logoutAt) - Date.parse(loginAt)) / 60000))
       : null;
   const userAgent = String(req.header('user-agent') ?? '').slice(0, 160);
+  const destroyedSessionId = req.sessionID;
   req.session.destroy((error) => {
     if (error) { res.status(500).json({ error: 'Could not end the session.' }); return; }
+    void removeUserSessionIndex(destroyedSessionId);
+    disconnectUserSockets(actor.id, 'Signed out');
     void AuditLog.create({
       action: 'USER_LOGOUT',
       actorId: actor.id,
