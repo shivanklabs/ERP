@@ -303,7 +303,8 @@ export function TeacherQrAttendanceView({
         ws.onclose = () => {
           if (closed) return;
           setWsConnected(false);
-          reconnectTimer = window.setTimeout(connect, retryDelay);
+          const jitteredDelay = Math.round(retryDelay * (0.75 + Math.random() * 0.5));
+          reconnectTimer = window.setTimeout(connect, jitteredDelay);
           retryDelay = Math.min(15_000, retryDelay * 2);
         };
         ws.onerror = () => {

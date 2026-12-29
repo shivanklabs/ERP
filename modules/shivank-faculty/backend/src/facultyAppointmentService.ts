@@ -1,12 +1,13 @@
 import mongoose, { Types } from 'mongoose';
 import { invalidateHierarchyGraph } from '../../../../shared/auth/backend/hierarchyGraph.js';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
-import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
+import { resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
+import { enqueueNotificationOutbox } from '../../../../shared/utils/notificationOutbox.js';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { Department } from '../../../shivank-admin/database/models/Department.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
 import { CommGroup } from '../../../communication/database/models/CommGroup.js';
-import { CourseOffering } from '../../../dev-student/database/models/CourseOffering.js';
+import { CourseOffering } from '../../../../shared/academics-core/index.js';
 import { CourseTeachingBinding } from '../../database/models/CourseTeachingBinding.js';
 import { FacultyAppointment, type AppointmentType } from '../../database/models/FacultyAppointment.js';
 import type { WorkspaceManifest } from '../../shared/contracts.js';
@@ -303,7 +304,7 @@ export async function createAppointment(
     ]
       .filter(Boolean)
       .join('\n');
-    dispatch = await dispatchAccountNotification({
+    const queued = await enqueueNotificationOutbox({
       recipientName: targetUser.displayName,
       email: targetUser.email,
       subject: `CampusOS ERP — New Appointment: ${appointment.title}`,
@@ -315,6 +316,7 @@ export async function createAppointment(
       ].join('\n\n'),
       preferredChannel: 'email',
     });
+    dispatch = [{ channel: 'email' as const, status: 'SENT' as const, detail: `Queued via NotificationOutbox (${queued.id})` }];
   }
 
   return {

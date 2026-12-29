@@ -1,30 +1,5 @@
-import { model, Schema, type InferSchemaType } from 'mongoose';
-
 /**
- * Purpose: Store campus building GPS coordinates used as BUILDING_FIXED geofence fallback when teacher indoor GPS accuracy exceeds 25m.
- * Inputs: Managed by IT_CELL_ADMIN / PRINCIPAL / DEAN via /api/attendance/buildings.
- * Outputs: CampusBuilding Mongoose model.
- * Side Effects: Enforces unique active building code index in MongoDB.
+ * @deprecated Import CampusBuilding from `../../../../shared/academics-core/index.js` instead.
+ * Thin backward-compatible re-export preserving existing imports during Department-first core migration.
  */
-const campusBuildingSchema = new Schema(
-  {
-    code: { type: String, required: true, trim: true, uppercase: true, maxlength: 20 },
-    name: { type: String, required: true, trim: true, maxlength: 120 },
-    departmentId: { type: Schema.Types.ObjectId, ref: 'Department', default: null, index: true },
-    lat: { type: Number, required: true, min: -90, max: 90 },
-    lng: { type: Number, required: true, min: -180, max: 180 },
-    defaultRadiusMeters: { type: Number, required: true, default: 50, min: 10, max: 500 },
-    roomPrefixes: { type: [String], default: [] },
-    status: { type: String, enum: ['active', 'inactive'], default: 'active', index: true },
-    deletedAt: { type: Date, default: null, index: true },
-  },
-  { timestamps: true, versionKey: false },
-);
-
-campusBuildingSchema.index(
-  { code: 1 },
-  { unique: true, partialFilterExpression: { deletedAt: null } },
-);
-
-export type CampusBuildingDoc = InferSchemaType<typeof campusBuildingSchema>;
-export const CampusBuilding = model('CampusBuilding', campusBuildingSchema);
+export { CampusBuilding, type CampusBuildingDoc } from '../../../../shared/academics-core/models/CampusBuilding.js';

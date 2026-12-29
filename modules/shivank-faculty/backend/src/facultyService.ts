@@ -1,18 +1,19 @@
 import mongoose from 'mongoose';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { getHierarchySnapshot, getSubordinateUserIds } from '../../../../shared/auth/backend/hierarchyGraph.js';
-import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
+import { resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
+import { enqueueNotificationOutbox } from '../../../../shared/utils/notificationOutbox.js';
 import { AdminSetting } from '../../../shivank-admin/database/models/AdminSetting.js';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { Department } from '../../../shivank-admin/database/models/Department.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
-import { AttendanceRecord } from '../../../dev-student/database/models/AttendanceRecord.js';
-import { CourseOffering } from '../../../dev-student/database/models/CourseOffering.js';
+import { AttendanceRecord } from '../../../../shared/academics-core/index.js';
+import { CourseOffering } from '../../../../shared/academics-core/index.js';
 import { GatepassRequest } from '../../../dev-student/database/models/GatepassRequest.js';
 import { StudentAnnouncement } from '../../../dev-student/database/models/StudentAnnouncement.js';
 import { StudentAssignment } from '../../../dev-student/database/models/StudentAssignment.js';
-import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
-import { TimetableSlot } from '../../../dev-student/database/models/TimetableSlot.js';
+import { StudentProfile } from '../../../../shared/academics-core/index.js';
+import { TimetableSlot } from '../../../../shared/academics-core/index.js';
 import { CourseTeachingBinding } from '../../database/models/CourseTeachingBinding.js';
 import { FacultyAppointment } from '../../database/models/FacultyAppointment.js';
 import { FacultyStudentMarks } from '../../database/models/FacultyStudentMarks.js';
@@ -1394,7 +1395,7 @@ export async function createFacultyAnnouncement(
           recipients
             .filter((r) => typeof r.email === 'string' && r.email.includes('@'))
             .map((r) =>
-              dispatchAccountNotification({
+              enqueueNotificationOutbox({
                 recipientName: r.displayName || 'CampusOS User',
                 email: r.email as string,
                 subject: `[${input.category.toUpperCase()}] ${input.title}`,

@@ -1,7 +1,7 @@
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
 import { actorFrom, csrfMatches, requireAnyRole, requireAuthenticated } from '../../../../shared/auth/backend/sessionAuth.js';
-import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
+import { StudentProfile } from '../../../../shared/academics-core/index.js';
 import { FACULTY_PORTAL_ROLES } from '../../../shivank-faculty/shared/contracts.js';
 import {
   createCampusBuilding,
