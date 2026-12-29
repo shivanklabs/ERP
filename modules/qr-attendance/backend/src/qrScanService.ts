@@ -1,9 +1,8 @@
 import mongoose from 'mongoose';
+import { InMemoryCacheAdapter } from '../../../../shared/auth/backend/cacheAdapter.js';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { emitToUsers } from '../../../communication/backend/src/wsHub.js';
-import { AttendanceRecord } from '../../../../shared/academics-core/index.js';
-import { CourseOffering } from '../../../../shared/academics-core/index.js';
-import { StudentEnrollment } from '../../../../shared/academics-core/index.js';
+import { AttendanceRecord, CourseOffering, StudentEnrollment } from '../../../../shared/academics-core/index.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
 import { QrAttendanceRecord } from '../../database/models/QrAttendanceRecord.js';
 import { QrAttendanceSession } from '../../database/models/QrAttendanceSession.js';
@@ -20,6 +19,37 @@ import type {
 } from '../../shared/types.js';
 import { verifyQrToken, verifySessionPin } from './cryptoService.js';
 import { assertObjectId, QrAttendanceError, readDuplicateKeyMessage } from './qrShared.js';
+
+const COURSE_SCAN_META_TTL_MS = 15_000;
+const courseScanMetaCache = new InMemoryCacheAdapter<{
+  courseCode: string;
+  courseTitle: string;
+  hasEnrollments: boolean;
+}>(200);
+
+/**
+ * Purpose: Fetch and briefly cache immutable course metadata and enrollment mode so a 500-student QR burst
+ * avoids redundant StudentEnrollment.countDocuments + CourseOffering.findById calls on every scan.
+ * Inputs: CourseOffering ObjectId.
+ * Outputs: Cached { courseCode, courseTitle, hasEnrollments }.
+ * Side Effects: Reads CourseOffering & StudentEnrollment only on cache miss (15s TTL).
+ */
+async function getCourseScanMeta(courseOfferingId: mongoose.Types.ObjectId) {
+  const key = String(courseOfferingId);
+  const cached = courseScanMetaCache.get(key);
+  if (cached) return cached;
+  const [course, hasEnrollments] = await Promise.all([
+    CourseOffering.findById(courseOfferingId).select('courseCode title').lean(),
+    StudentEnrollment.exists({ courseOfferingId, status: 'enrolled', deletedAt: null }).then(Boolean),
+  ]);
+  const value = {
+    courseCode: course?.courseCode ?? '',
+    courseTitle: course?.title ?? '',
+    hasEnrollments,
+  };
+  courseScanMetaCache.set(key, value, COURSE_SCAN_META_TTL_MS);
+  return value;
+}
 
 /**
  * Purpose: Return active QR attendance sessions relevant to the authenticated student's enrolled courses/class.
@@ -158,12 +188,8 @@ export async function markStudentAttendance(
     throw new QrAttendanceError(409, 'This attendance session is already locked or closed.');
   }
 
-  const enrollmentCount = await StudentEnrollment.countDocuments({
-    courseOfferingId: session.courseOfferingId,
-    status: 'enrolled',
-    deletedAt: null,
-  });
-  if (enrollmentCount > 0) {
+  const courseMeta = await getCourseScanMeta(session.courseOfferingId);
+  if (courseMeta.hasEnrollments) {
     const enrolled = await StudentEnrollment.exists({
       studentId: profile.studentId,
       courseOfferingId: session.courseOfferingId,
@@ -319,8 +345,7 @@ export async function markStudentAttendance(
     }
   }
 
-  const [course, attSummary, livePresent, liveFlagged] = await Promise.all([
-    CourseOffering.findById(session.courseOfferingId).select('courseCode title').lean(),
+  const [attSummary, liveStats] = await Promise.all([
     AttendanceRecord.findOne({
       studentId: profile.studentId,
       courseOfferingId: session.courseOfferingId,
@@ -328,15 +353,34 @@ export async function markStudentAttendance(
     })
       .select('attendedClasses totalClasses')
       .lean(),
-    QrAttendanceRecord.countDocuments({
-      sessionId: session._id,
-      status: { $in: ['PRESENT', 'PENDING_CHECKOUT'] },
-    }),
-    QrAttendanceRecord.countDocuments({
-      sessionId: session._id,
-      flags: { $in: ['OUTSIDE_RADIUS', 'GEO_UNAVAILABLE', 'FLAGGED_PROXY'] },
-    }),
+    QrAttendanceRecord.aggregate<{ livePresent: number; liveFlagged: number }>([
+      { $match: { sessionId: session._id } },
+      {
+        $group: {
+          _id: null,
+          livePresent: {
+            $sum: { $cond: [{ $in: ['$status', ['PRESENT', 'PENDING_CHECKOUT']] }, 1, 0] },
+          },
+          liveFlagged: {
+            $sum: {
+              $cond: [
+                {
+                  $gt: [
+                    { $size: { $setIntersection: [{ $ifNull: ['$flags', []] }, ['OUTSIDE_RADIUS', 'GEO_UNAVAILABLE', 'FLAGGED_PROXY']] } },
+                    0,
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ]),
   ]);
+  const livePresent = liveStats[0]?.livePresent ?? 0;
+  const liveFlagged = liveStats[0]?.liveFlagged ?? 0;
 
   emitToUsers([String(session.teacherUserId)], {
     event: 'attendance:scan',
@@ -365,8 +409,8 @@ export async function markStudentAttendance(
   return {
     recordId: String(savedRecord._id),
     sessionId: String(session._id),
-    courseCode: course?.courseCode ?? '',
-    courseTitle: course?.title ?? '',
+    courseCode: courseMeta.courseCode,
+    courseTitle: courseMeta.courseTitle,
     date: session.date,
     markedAt: now.toISOString(),
     status: savedRecord.status as MarkAttendanceResultDto['status'],

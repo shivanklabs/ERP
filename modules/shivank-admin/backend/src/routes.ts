@@ -291,7 +291,7 @@ adminRouter.get('/dashboard', requireAnyRole(...adminRoles), async (_req, res, n
       invoiceFilter.studentId = { $in: scopedStudentIds };
     }
 
-    const [students, faculty, departments, coursesCount, attendanceAgg, activeExamsCount, financeInvoices, recentActivity] = await Promise.all([
+    const [students, faculty, departments, coursesCount, attendanceAgg, activeExamsCount, financeAgg, recentActivity] = await Promise.all([
       User.countDocuments(studentFilter),
       User.countDocuments(facultyFilter),
       Department.countDocuments(departmentFilter),
@@ -301,7 +301,23 @@ adminRouter.get('/dashboard', requireAnyRole(...adminRoles), async (_req, res, n
         { $group: { _id: null, totalClasses: { $sum: '$totalClasses' }, attendedClasses: { $sum: '$attendedClasses' } } },
       ]).catch(() => [] as Array<{ totalClasses: number; attendedClasses: number }>),
       Examination.countDocuments(examFilter).catch(() => 0),
-      FinanceInvoice.find(invoiceFilter).select('grossPaise scholarshipPaise receipts.amountPaise').lean().catch(() => []),
+      FinanceInvoice.aggregate<{ invoiceCount: number; totalCollectedPaise: number; totalPendingPaise: number }>([
+        { $match: invoiceFilter },
+        {
+          $project: {
+            billedPaise: { $max: [0, { $subtract: [{ $ifNull: ['$grossPaise', 0] }, { $ifNull: ['$scholarshipPaise', 0] }] }] },
+            paidPaise: { $sum: { $ifNull: ['$receipts.amountPaise', []] } },
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            invoiceCount: { $sum: 1 },
+            totalCollectedPaise: { $sum: '$paidPaise' },
+            totalPendingPaise: { $sum: { $max: [0, { $subtract: ['$billedPaise', '$paidPaise'] }] } },
+          },
+        },
+      ]).catch(() => [] as Array<{ invoiceCount: number; totalCollectedPaise: number; totalPendingPaise: number }>),
       AuditLog.find(collegeWide ? {} : { actorId: actor.id }).sort({ createdAt: -1 }).limit(8).lean(),
     ]);
 
@@ -311,23 +327,17 @@ adminRouter.get('/dashboard', requireAnyRole(...adminRoles), async (_req, res, n
         ? Math.round((attTotals.attendedClasses / attTotals.totalClasses) * 1000) / 10
         : null;
 
-    let totalCollectedPaise = 0;
-    let totalPendingPaise = 0;
-    for (const inv of financeInvoices) {
-      const billedPaise = Math.max(0, (inv.grossPaise ?? 0) - (inv.scholarshipPaise ?? 0));
-      const paidPaise = (inv.receipts ?? []).reduce((sum, r) => sum + (r.amountPaise ?? 0), 0);
-      totalCollectedPaise += paidPaise;
-      totalPendingPaise += Math.max(0, billedPaise - paidPaise);
-    }
-    const feeCollectionRupees = Math.round(totalCollectedPaise / 100);
-    const pendingFeesRupees = Math.round(totalPendingPaise / 100);
+    const finTotals = financeAgg[0];
+    const invoiceCount = finTotals?.invoiceCount ?? 0;
+    const feeCollectionRupees = Math.round((finTotals?.totalCollectedPaise ?? 0) / 100);
+    const pendingFeesRupees = Math.round((finTotals?.totalPendingPaise ?? 0) / 100);
 
     res.json({ data: {
       students: { value: students, note: 'Active student accounts across authorized scope.' },
       faculty: { value: faculty, note: 'Active faculty accounts' },
       departments: { value: departments, note: 'Active departments' },
       courses: { value: coursesCount, note: 'Active course offerings' },
-      feeCollection: { value: feeCollectionRupees, note: `Collected across ${financeInvoices.length} active invoice(s) (Pending: ₹${pendingFeesRupees.toLocaleString('en-IN')}).` },
+      feeCollection: { value: feeCollectionRupees, note: `Collected across ${invoiceCount} active invoice(s) (Pending: ₹${pendingFeesRupees.toLocaleString('en-IN')}).` },
       pendingFees: { value: pendingFeesRupees, note: 'Outstanding balance across active invoices.' },
       attendance: { value: attendancePct, note: attendancePct === null ? 'No attendance records logged yet.' : 'Average attendance across recorded classes.' },
       examinations: { value: activeExamsCount, note: 'Scheduled and ongoing examinations.' },
