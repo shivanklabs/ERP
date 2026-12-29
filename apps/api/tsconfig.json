@@ -33,6 +33,9 @@
     "../../modules/nishta-exam/database/**/*.ts",
     "../../modules/communication/backend/**/*.ts",
     "../../modules/communication/database/**/*.ts",
+    "../../modules/qr-attendance/backend/**/*.ts",
+    "../../modules/qr-attendance/database/**/*.ts",
+    "../../modules/qr-attendance/shared/**/*.ts",
     "../../shared/auth/backend/**/*.ts"
   ]
 }

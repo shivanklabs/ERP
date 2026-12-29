@@ -264,9 +264,10 @@ export async function handoverCourseBinding(
 }
 
 /**
- * Purpose: Determine the live attendance window status for a course/class based on its timetable start time, college off time, and Sunday maintenance.
+ * Purpose: Determine the live attendance window status dynamically from the current IST TimetableSlot(s), college off time, and Sunday maintenance.
+ * Automatically reflects any timetable reschedule, afternoon lab slot, or room update without hardcoded times.
  * Inputs: Actor, manifest, courseOfferingId, classId, optional section.
- * Outputs: AttendanceWindowResult object.
+ * Outputs: AttendanceWindowResult plus matched timetable metadata (lectureEndTime, room, slotType, hasTimetableSlot).
  * Side Effects: Reads TimetableSlot and AdminSetting.
  */
 export async function getAttendanceWindowStatus(
@@ -278,25 +279,59 @@ export async function getAttendanceWindowStatus(
 ) {
   const { course, normClass } = await resolveAuthorizedCourseBinding(actor, manifest, courseOfferingId, classId, section);
   const { collegeOffTime, sundayMaintenanceEnabled } = await loadAttendanceWindowConfig();
-  const dayCodes = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
-  const todayCode = dayCodes[new Date().getDay()];
-  const slot = todayCode !== 'SUN'
-    ? await TimetableSlot.findOne({
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+  const todayCode = (parts.find((p) => p.type === 'weekday')?.value ?? 'MON').toUpperCase().slice(0, 3);
+  const rawHour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+  const nowMinutes = (rawHour === 24 ? 0 : rawHour) * 60 + Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+
+  const todaySlots = todayCode !== 'SUN'
+    ? await TimetableSlot.find({
         classId: normClass,
         courseCode: course.courseCode,
+        semester: course.semester,
         dayOfWeek: todayCode,
         deletedAt: null,
       })
         .sort({ startTime: 1 })
         .lean()
-    : null;
+    : [];
 
-  return evaluateAttendanceWindow({
-    now: new Date(),
-    lectureStartTime: slot?.startTime ?? '09:00',
+  const toMin = (hhmm: string): number | null => {
+    const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim());
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  const liveSlot = todaySlots.find((s) => {
+    const sm = toMin(s.startTime);
+    const em = toMin(s.endTime);
+    return sm !== null && em !== null && nowMinutes >= sm - 5 && nowMinutes <= em + 10;
+  });
+  const upcomingSlot = todaySlots.find((s) => {
+    const sm = toMin(s.startTime);
+    return sm !== null && sm > nowMinutes;
+  });
+  const matchedSlot = liveSlot ?? upcomingSlot ?? todaySlots[0] ?? null;
+
+  const baseWindow = evaluateAttendanceWindow({
+    now,
+    lectureStartTime: matchedSlot?.startTime ?? '09:00',
     collegeOffTime,
     sundayMaintenanceEnabled,
   });
+
+  return {
+    ...baseWindow,
+    lectureEndTime: matchedSlot?.endTime ?? '',
+    room: matchedSlot?.room ?? '',
+    slotType: matchedSlot?.slotType ?? '',
+    hasTimetableSlot: Boolean(matchedSlot),
+  };
 }
 
 /**

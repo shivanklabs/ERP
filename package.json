@@ -23,6 +23,7 @@
     "test:parent": "node --test modules/shivank-parent/backend/test/*.test.mjs",
     "test:faculty": "node --test modules/shivank-faculty/backend/test/*.test.mjs",
     "test:exam": "node --test modules/nishta-exam/backend/test/*.test.mjs",
-    "test:comm": "node --test modules/communication/backend/test/*.test.mjs"
+    "test:comm": "node --test modules/communication/backend/test/*.test.mjs",
+    "test:qr": "npm exec --workspace college-erp-api -- tsx --test ../../modules/qr-attendance/backend/test/*.test.mjs"
   }
 }

@@ -11,6 +11,8 @@ import {
   StatusBadge,
   SwissIcon,
 } from '../../../../shared/components/src';
+import { AdminQrAttendanceReports } from '../../../qr-attendance/frontend/src/AdminQrAttendanceReports';
+import { CampusBuildingsManager } from '../../../qr-attendance/frontend/src/CampusBuildingsManager';
 
 const WEEK_DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const;
 type WeekDay = (typeof WEEK_DAYS)[number];
@@ -771,6 +773,7 @@ export function AdminAttendanceView({
   const [courseFilter, setCourseFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [adminAttTab, setAdminAttTab] = useState<'totals' | 'qr-reports' | 'buildings'>('qr-reports');
 
   const [markOpen, setMarkOpen] = useState(false);
   const [markCourseId, setMarkCourseId] = useState('');
@@ -939,12 +942,41 @@ export function AdminAttendanceView({
       />
 
       {error && <InlineNotice tone="warning">{error}</InlineNotice>}
-      {!courses.length && !loading && (
+      <div className="qr-mode-bar" role="tablist" aria-label="Admin attendance views">
+        <button
+          type="button"
+          className={`qr-mode-btn ${adminAttTab === 'qr-reports' ? 'active' : ''}`}
+          onClick={() => setAdminAttTab('qr-reports')}
+        >
+          QR Drill-Down Reports
+        </button>
+        <button
+          type="button"
+          className={`qr-mode-btn ${adminAttTab === 'totals' ? 'active' : ''}`}
+          onClick={() => setAdminAttTab('totals')}
+        >
+          Student Totals &amp; Manual Sheet
+        </button>
+        <button
+          type="button"
+          className={`qr-mode-btn ${adminAttTab === 'buildings' ? 'active' : ''}`}
+          onClick={() => setAdminAttTab('buildings')}
+        >
+          Campus Buildings (GPS)
+        </button>
+      </div>
+
+      {adminAttTab === 'qr-reports' && <AdminQrAttendanceReports />}
+      {adminAttTab === 'buildings' && <CampusBuildingsManager csrf={csrf} onToast={onChanged} />}
+
+      {adminAttTab === 'totals' && !courses.length && !loading && (
         <InlineNotice>
           Add at least one course offering under Academics and onboard students before marking daily class attendance.
         </InlineNotice>
       )}
 
+      {adminAttTab === 'totals' && (
+        <>
       <StatStrip
         items={[
           { label: 'Overall Attendance', value: overallPercent !== null ? `${overallPercent}%` : '—', note: 'Across filtered records' },
@@ -1015,6 +1047,8 @@ export function AdminAttendanceView({
           {!loading && !items.length && <EmptyState message="No attendance records yet. Use Mark attendance to record a session." />}
         </div>
       </SectionBlock>
+        </>
+      )}
 
       {markOpen && (
         <DialogModal title="Mark class attendance" onClose={() => setMarkOpen(false)}>

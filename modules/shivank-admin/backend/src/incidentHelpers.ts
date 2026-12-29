@@ -30,6 +30,7 @@ export function detectModuleFromPath(path: string): SystemErrorModule {
   const normalized = sanitizeRequestPath(path).toLowerCase();
   if (normalized.startsWith('/api/admin') || normalized.startsWith('/admin')) return 'admin';
   if (normalized.startsWith('/api/faculty') || normalized.startsWith('/faculty')) return 'faculty';
+  if (normalized.startsWith('/api/attendance')) return 'faculty';
   if (normalized.startsWith('/api/student') || normalized.startsWith('/student')) return 'student';
   if (normalized.startsWith('/api/library') || normalized.startsWith('/library')) return 'library';
   if (normalized.startsWith('/api/parent') || normalized.startsWith('/parent')) return 'parent';

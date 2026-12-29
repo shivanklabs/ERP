@@ -36,3 +36,17 @@ The `limit` query parameter is an integer from 1 to 100; `page` is an integer fr
 - `GET /api/public/website-content` → `{ data: WebsiteContent }`; published content is MongoDB-backed. `POST /api/public/admission-inquiries` accepts `{ name, phone, programme, company? }` and returns `{ data: { submitted: true } }`; limited to five submissions per IP per 15 minutes and validates programme against published options. `GET /api/public/website-media/:id` streams only approved stored image types.
 - `/api/admin/website` is `IT_CELL_ADMIN`-only and inherits admin authentication/CSRF: `GET /content`, `PUT /content/:section` with `{ value }`, inquiry list/status/archive, and media list/upload/archive. Success responses use `{ data }`; errors use `{ error }`.
 - Pure CMS policy/default tests pass (`npm run test:admin`); MongoDB runtime seed, media round-trip, and inquiry persistence remain pending execution with installed workspace dependencies.
+
+### Smart Anti-Proxy QR Attendance (`/api/attendance`)
+
+All routes require an authenticated active account; mutating requests require `X-CSRF-Token`. Uses existing `/api/comm/ws` WebSocket hub (`attendance:scan`, `attendance:locked`, `attendance:override`) for live headcount updates.
+
+- `GET /buildings`, `POST /buildings`, `PATCH /buildings/:id`, `DELETE /buildings/:id` — campus building GPS fallback CRUD (writes limited to `IT_CELL_ADMIN`, `PRINCIPAL`, `DEAN`).
+- `POST /sessions/start` — starts live QR session (`TEACHER_GPS` when `accuracy <= 25m`, else `BUILDING_FIXED`), returns ephemeral 32-byte `sessionSecret` solely to teacher/admin.
+- `GET /sessions/active`, `GET /sessions/:id`, `PATCH /sessions/:id/controls` — resume, snapshot, or toggle `strictTwoFrame`, `pinEnabled`, or `phase` (`CHECK_IN` / `CHECK_OUT`).
+- `GET /teacher/schedule` — live IST today timetable synced from `TimetableSlot` with `LIVE_NOW`/`UPCOMING`/`ENDED`, auto-matched `CampusBuilding` (`roomPrefixes`), and `suggestedScanMode` (`DUAL_SCAN` for labs).
+- `POST /sessions/:id/lock` — invalidates QR/PIN, computes risk scores, selects Random-3 spot-check students.
+- `PATCH /records/:id/override`, `POST /sessions/:id/manual-override` — immutable `auditLog`-tracked spot-check verification, proxy flag, or unscanned manual present (no `deviceHash`).
+- `POST /sessions/:id/submit` — marks unscanned/incomplete dual-scan students `ABSENT` and idempotently syncs into `FacultyAttendanceSession` & `AttendanceRecord`.
+- `GET /reports/sessions`, `GET /reports/drilldown` — teacher/HOD/admin reports with top-down `Department → Course → Session → Student` drill-down.
+- `GET /student/active`, `POST /mark` (rate-limited, `STUDENT` only), `GET /student/history` — student active banner, QR/PIN submission with one-device lock & soft-flag geofencing.
