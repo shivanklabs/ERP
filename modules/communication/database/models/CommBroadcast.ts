@@ -11,9 +11,11 @@ export const BROADCAST_CATEGORIES = [
 export type BroadcastCategory = (typeof BROADCAST_CATEGORIES)[number];
 
 export const BROADCAST_STATUSES = [
+  'DRAFT',
   'PENDING_HOD',
   'APPROVED',
   'REJECTED',
+  'RECALLED',
 ] as const;
 export type BroadcastStatus = (typeof BROADCAST_STATUSES)[number];
 
@@ -115,6 +117,12 @@ const commBroadcastSchema = new Schema(
     reviewedByName: { type: String, trim: true, maxlength: 120, default: '' },
     reviewNote: { type: String, trim: true, maxlength: 400, default: '' },
     publishedAt: { type: Date, default: null, index: true },
+    undoWindowUntil: { type: Date, default: null, index: true },
+    undoneAt: { type: Date, default: null },
+    recalledAt: { type: Date, default: null },
+    recalledById: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    recalledByName: { type: String, trim: true, maxlength: 120, default: '' },
+    recallReason: { type: String, trim: true, maxlength: 300, default: '' },
     externalDispatchStatus: {
       type: String,
       enum: ['NOT_REQUIRED', 'QUEUED_PROVIDER', 'SENT'],

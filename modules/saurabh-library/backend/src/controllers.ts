@@ -53,6 +53,7 @@ export async function getContextController(_req: Request, res: Response, next: N
   }
 }
 
+
 /**
  * Purpose: List active faculty members of a department eligible for Librarian appointment.
  * Inputs: req with param departmentId, res Express response, next Express next callback.
@@ -86,6 +87,7 @@ export async function assignLibrarianController(req: Request, res: Response, nex
   }
 }
 
+
 /**
  * Purpose: Remove/deactivate the current Faculty Librarian assignment for a department.
  * Inputs: req with param departmentId and optional body { reason }, res Express response, next Express next callback.
@@ -103,6 +105,7 @@ export async function removeLibrarianController(req: Request, res: Response, nex
   }
 }
 
+
 /**
  * Purpose: Browse and search books across all active departments.
  * Inputs: req with catalog query filters, res Express response, next Express next callback.
@@ -119,6 +122,7 @@ export async function browseCatalogController(req: Request, res: Response, next:
   }
 }
 
+
 /**
  * Purpose: Fetch the authenticated user's own issued/returned books and live overdue fines.
  * Inputs: req Express request, res Express response, next Express next callback.
@@ -133,6 +137,7 @@ export async function listMyIssuesController(_req: Request, res: Response, next:
     next(error);
   }
 }
+
 
 /**
  * Purpose: Fetch the authenticated borrower's own cross-department borrow requests.
@@ -181,6 +186,7 @@ export async function cancelBorrowRequestController(req: Request, res: Response,
   }
 }
 
+
 /**
  * Purpose: Return librarian dashboard metrics and recent circulation activity for a department.
  * Inputs: req with query.departmentId, res Express response, next Express next callback.
@@ -197,6 +203,7 @@ export async function getDepartmentOverviewController(req: Request, res: Respons
   }
 }
 
+
 /**
  * Purpose: List books managed by the department's Faculty Librarian.
  * Inputs: req with manageBooksQuerySchema query params, res Express response, next Express next callback.
@@ -212,6 +219,7 @@ export async function listDepartmentBooksController(req: Request, res: Response,
     next(error);
   }
 }
+
 
 /**
  * Purpose: Add a new book to the department library controlled by the Faculty Librarian.
@@ -246,6 +254,7 @@ export async function updateDepartmentBookController(req: Request, res: Response
   }
 }
 
+
 /**
  * Purpose: Soft-delete a book in the librarian's department when no active issues exist.
  * Inputs: req with param id and optional deleteBookSchema body, res Express response, next Express next callback.
@@ -262,6 +271,7 @@ export async function deleteDepartmentBookController(req: Request, res: Response
     next(error);
   }
 }
+
 
 /**
  * Purpose: Search eligible active borrowers across departments for the librarian issue desk.
@@ -294,6 +304,7 @@ export async function listDepartmentIssuesController(req: Request, res: Response
     next(error);
   }
 }
+
 
 /**
  * Purpose: Issue a book directly to an eligible cross-department borrower.
@@ -328,6 +339,7 @@ export async function returnIssueController(req: Request, res: Response, next: N
   }
 }
 
+
 /**
  * Purpose: Renew an active non-overdue issue within policy limits.
  * Inputs: req with param id and renewIssueSchema body, res Express response, next Express next callback.
@@ -344,6 +356,7 @@ export async function renewIssueController(req: Request, res: Response, next: Ne
     next(error);
   }
 }
+
 
 /**
  * Purpose: Mark an active issued book as lost.
@@ -362,6 +375,7 @@ export async function markLostController(req: Request, res: Response, next: Next
   }
 }
 
+
 /**
  * Purpose: Record offline settlement or waiver for a pending overdue fine.
  * Inputs: req with param id and settleFineSchema body, res Express response, next Express next callback.
@@ -379,6 +393,7 @@ export async function settleFineController(req: Request, res: Response, next: Ne
   }
 }
 
+
 /**
  * Purpose: List borrow requests targeting the librarian's department.
  * Inputs: req with manageRequestsQuerySchema query params, res Express response, next Express next callback.
@@ -394,6 +409,7 @@ export async function listDepartmentRequestsController(req: Request, res: Respon
     next(error);
   }
 }
+
 
 /**
  * Purpose: Approve and issue a pending cross-department borrow request.
@@ -412,6 +428,7 @@ export async function fulfillRequestController(req: Request, res: Response, next
   }
 }
 
+
 /**
  * Purpose: Reject a pending borrow request with remarks.
  * Inputs: req with param id and rejectRequestSchema body, res Express response, next Express next callback.
@@ -429,6 +446,7 @@ export async function rejectRequestController(req: Request, res: Response, next:
   }
 }
 
+
 /**
  * Purpose: Browse targeted online book/study resources visible to the authenticated user.
  * Inputs: req with resourcesQuerySchema query params, res Express response, next Express next callback.
@@ -444,6 +462,7 @@ export async function browseResourcesController(req: Request, res: Response, nex
     next(error);
   }
 }
+
 
 /**
  * Purpose: List accessible Class-Course mappings for filters and student course context.
@@ -508,6 +527,7 @@ export async function deleteCourseMappingController(req: Request, res: Response,
   }
 }
 
+
 /**
  * Purpose: List online resources owned by the librarian's department.
  * Inputs: req with manageResourcesQuerySchema query params, res Express response, next Express next callback.
@@ -523,6 +543,7 @@ export async function listDepartmentResourcesController(req: Request, res: Respo
     next(error);
   }
 }
+
 
 /**
  * Purpose: Create a department/class/course-mapped online resource.
@@ -557,6 +578,7 @@ export async function updateDepartmentResourceController(req: Request, res: Resp
   }
 }
 
+
 /**
  * Purpose: Soft-delete an online resource owned by the librarian's department.
  * Inputs: req with param id and optional deleteBookSchema body, res Express response, next Express next callback.
@@ -574,6 +596,7 @@ export async function deleteDepartmentResourceController(req: Request, res: Resp
   }
 }
 
+
 /**
  * Purpose: Return the signed-in borrower's Library No-Dues Clearance summary.
  * Inputs: _req Express request, res Express response, next Express next callback.
@@ -588,6 +611,7 @@ export async function getMyClearanceController(_req: Request, res: Response, nex
     next(error);
   }
 }
+
 
 /**
  * Purpose: Let a department Faculty Librarian check No-Dues Clearance for any borrower by Login ID or Student ID.
@@ -609,6 +633,7 @@ export async function checkBorrowerClearanceController(req: Request, res: Respon
   }
 }
 
+
 /**
  * Purpose: Fetch the configurable LibraryPolicy for the librarian's department.
  * Inputs: req with query.departmentId, res Express response, next Express next callback.
@@ -624,6 +649,7 @@ export async function getDepartmentPolicyController(req: Request, res: Response,
     next(error);
   }
 }
+
 
 /**
  * Purpose: Update role-wise limits, default loan days, grace days, and holidays for a department library.
@@ -641,6 +667,7 @@ export async function updateDepartmentPolicyController(req: Request, res: Respon
   }
 }
 
+
 /**
  * Purpose: Bulk import physical books via CSV text into the librarian's department.
  * Inputs: req with bulkCsvImportSchema body, res Express response, next Express next callback.
@@ -656,6 +683,7 @@ export async function bulkImportBooksController(req: Request, res: Response, nex
     next(error);
   }
 }
+
 
 /**
  * Purpose: Bulk import Class-Course mappings via CSV text into the librarian's department.
@@ -673,6 +701,7 @@ export async function bulkImportMappingsController(req: Request, res: Response, 
   }
 }
 
+
 /**
  * Purpose: Export department overdue issues and pending fines as a CSV payload.
  * Inputs: req with query.departmentId, res Express response, next Express next callback.
@@ -688,6 +717,7 @@ export async function exportDefaultersCsvController(req: Request, res: Response,
     next(error);
   }
 }
+
 
 /**
  * Purpose: Toggle bookmark status for an online resource for the authenticated user.
@@ -706,6 +736,7 @@ export async function toggleResourceBookmarkController(req: Request, res: Respon
   }
 }
 
+
 /**
  * Purpose: Track when an eligible user opens an online resource link.
  * Inputs: req with param id, res Express response, next Express next callback.
@@ -722,6 +753,7 @@ export async function trackResourceOpenController(req: Request, res: Response, n
   }
 }
 
+
 /**
  * Purpose: Sync due-soon/overdue reminders and list the signed-in borrower's in-app alerts.
  * Inputs: _req Express request, res Express response, next Express next callback.
@@ -736,6 +768,7 @@ export async function listMyAlertsController(_req: Request, res: Response, next:
     next(error);
   }
 }
+
 
 /**
  * Purpose: Mark an in-app library alert as read by its recipient.
@@ -752,6 +785,7 @@ export async function markMyAlertReadController(req: Request, res: Response, nex
     next(error);
   }
 }
+
 
 /**
  * Purpose: Dispatch a manual reminder alert (in-app live; SMS/WhatsApp logged honestly as provider_not_configured).
@@ -786,6 +820,7 @@ export async function listDepartmentAlertsController(req: Request, res: Response
   }
 }
 
+
 /**
  * Purpose: Retry dispatching a failed or unconfigured SMS/WhatsApp LibraryAlert via configured webhook.
  * Inputs: req with param id, res Express response, next Express next callback.
@@ -801,6 +836,7 @@ export async function retryDepartmentAlertController(req: Request, res: Response
     next(error);
   }
 }
+
 
 /**
  * Purpose: Expose pending library fines for a student via the Finance integration contract (yash-finance hook).
@@ -822,6 +858,7 @@ export async function getFinanceFineContractController(req: Request, res: Respon
   }
 }
 
+
 /**
  * Purpose: Expose read-only child library circulation & clearance for verified parents (fail-closed until shivank-parent connects).
  * Inputs: req with param studentId, res Express response, next Express next callback.
@@ -840,4 +877,28 @@ export async function getParentChildLibraryContractController(req: Request, res:
   } catch (error) {
     next(error);
   }
+}
+
+export async function restoreDepartmentBookController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const bookId = objectIdSchema.parse(req.params.id);
+    const data = await service.restoreDepartmentBook(actorFrom(res), bookId);
+    res.json({ data });
+  } catch (error) { next(error); }
+}
+
+export async function restoreCourseMappingController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const mappingId = objectIdSchema.parse(req.params.id);
+    const data = await resourceService.restoreCourseMapping(actorFrom(res), mappingId);
+    res.json({ data });
+  } catch (error) { next(error); }
+}
+
+export async function restoreDepartmentResourceController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const resourceId = objectIdSchema.parse(req.params.id);
+    const data = await resourceService.restoreDepartmentResource(actorFrom(res), resourceId);
+    res.json({ data });
+  } catch (error) { next(error); }
 }

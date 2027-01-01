@@ -1,5 +1,12 @@
 export type Assignment = { role: string; departmentId?: string; classId?: string };
-export type CurrentUser = { id: string; displayName: string; loginId: string; assignments: Assignment[]; mustChangePassword: boolean };
+export type CurrentUser = {
+  id: string;
+  displayName: string;
+  loginId: string;
+  assignments: Assignment[];
+  mustChangePassword: boolean;
+  allowTestHardDelete?: boolean;
+};
 export type Metric = { value: number | null; note: string; trend?: string; percent?: number | null };
 export type Notice = { title: string; message: string; tone: 'info' | 'warning' };
 export type AuditEntry = {

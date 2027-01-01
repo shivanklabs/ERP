@@ -643,7 +643,7 @@ export async function getThreadDetail(actor: Actor, threadId: string) {
   if (!access.allowed) throw new CommServiceError(403, access.reason);
 
   const [messages, deptIds] = await Promise.all([
-    CommMessage.find({ threadId: thread._id, deletedAt: null }).sort({ createdAt: 1 }).limit(300).lean(),
+    CommMessage.find({ threadId: thread._id }).sort({ createdAt: 1 }).limit(300).lean(),
     Department.find({
       _id: { $in: [thread.originDepartmentId, thread.targetDepartmentId].filter(Boolean) },
     })
@@ -690,7 +690,8 @@ export async function getThreadDetail(actor: Actor, threadId: string) {
       senderName: m.senderName,
       senderRole: m.senderRole,
       kind: m.kind,
-      body: m.body,
+      body: m.deletedAt ? 'Message withdrawn by sender' : m.body,
+      isWithdrawn: Boolean(m.deletedAt),
       statusFrom: m.statusFrom,
       statusTo: m.statusTo,
       createdAt: m.createdAt,
@@ -1041,4 +1042,49 @@ export async function sendCommunicatorPing(
     recipientOnline: deliveredSockets > 0,
     timestamp: now.toISOString(),
   };
+}
+
+/**
+ * Purpose: Soft-delete/withdraw a thread message while preserving thread order ("Message withdrawn by sender").
+ * Inputs: Actor, threadId, and messageId.
+ * Outputs: Withdrawal confirmation DTO.
+ * Side Effects: Sets deletedAt/deletedById/deletedByName on CommMessage and emits WS message:recalled.
+ */
+export async function recallThreadMessage(actor: Actor, threadId: string, messageId: string) {
+  const ctx = await hydrateActorContext(actor);
+  const scope = deriveActorScope(ctx);
+  const [thread, msg] = await Promise.all([
+    CommThread.findOne({ _id: threadId, deletedAt: null }).select('originDepartmentId targetDepartmentId participantIds').lean(),
+    CommMessage.findOne({ _id: messageId, threadId, deletedAt: null }),
+  ]);
+  if (!thread || !msg) throw new CommServiceError(404, 'Message not found.');
+
+  const isOwner = String(msg.senderId) === ctx.id;
+  const targetDeptId = thread.targetDepartmentId ? String(thread.targetDepartmentId) : '';
+  const originDeptId = thread.originDepartmentId ? String(thread.originDepartmentId) : '';
+  const isModerator =
+    scope.isAdmin ||
+    scope.isPrincipal ||
+    (scope.isHod && (scope.hodDepartmentIds.includes(targetDeptId) || scope.hodDepartmentIds.includes(originDeptId)));
+  if (!isOwner && !isModerator) {
+    throw new CommServiceError(403, 'You can only withdraw your own messages.');
+  }
+
+  const now = new Date();
+  msg.deletedAt = now;
+  msg.deletedById = new Types.ObjectId(ctx.id);
+  msg.deletedByName = ctx.displayName;
+  await msg.save();
+
+  emitToUsers(
+    thread.participantIds.map((id) => String(id)),
+    {
+      event: 'message:recalled',
+      threadId,
+      messageId: String(msg._id),
+      timestamp: now.toISOString(),
+    },
+  );
+
+  return { id: String(msg._id), withdrawn: true };
 }

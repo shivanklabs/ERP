@@ -438,3 +438,36 @@ export async function publishSeatingPlan(actor: Actor, seatingPlanId: string) {
     publishedAt: now.toISOString(),
   };
 }
+
+/**
+ * Purpose: Soft-delete a DRAFT exam seating plan (blocks PUBLISHED seating plans with 400).
+ * Inputs: Actor and seatingPlanId string.
+ * Outputs: { deleted: true, id }.
+ * Side Effects: Sets deletedAt on ExamSeatingPlan.
+ */
+export async function deleteDraftSeatingPlan(actor: Actor, id: string) {
+  assertExamPublisher(actor);
+  const plan = await ExamSeatingPlan.findOne({ _id: id, deletedAt: null });
+  if (!plan) throw new ExamError(404, 'Seating plan not found.');
+  if (plan.status === 'PUBLISHED') {
+    throw new ExamError(400, 'Published seating plans cannot be deleted. Create a revised notice instead.');
+  }
+  plan.deletedAt = new Date();
+  await plan.save();
+  return { deleted: true, id: String(plan._id) };
+}
+
+/**
+ * Purpose: Restore a previously archived draft exam seating plan (10s Undo support).
+ * Inputs: Actor and seatingPlanId string.
+ * Outputs: { restored: true, id }.
+ * Side Effects: Clears deletedAt on ExamSeatingPlan.
+ */
+export async function restoreSeatingPlan(actor: Actor, id: string) {
+  assertExamPublisher(actor);
+  const plan = await ExamSeatingPlan.findOne({ _id: id, deletedAt: { $ne: null } });
+  if (!plan) throw new ExamError(404, 'Archived seating plan not found.');
+  plan.deletedAt = null;
+  await plan.save();
+  return { restored: true, id: String(plan._id) };
+}

@@ -16,6 +16,7 @@
     "seed:student": "npm run seed:student --workspace college-erp-api",
     "seed:parent": "npm run seed:parent --workspace college-erp-api",
     "seed:exam": "npm run seed:exam --workspace college-erp-api",
+    "seed:realistic": "npm exec --workspace college-erp-api -- tsx ../../scripts/seedRealisticCollege.ts",
     "test:admin": "node --test modules/shivank-admin/backend/test/*.test.mjs",
     "test:admin:http": "npm exec --workspace college-erp-api -- tsx --test test/adminHttp.test.ts",
     "seed:finance": "npm exec --workspace college-erp-api -- tsx ../../modules/yash-finance/backend/demo.ts",

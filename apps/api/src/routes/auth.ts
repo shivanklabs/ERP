@@ -164,9 +164,16 @@ authRouter.post('/login', (req, res, next) => {
 authRouter.get('/me', requireAuthenticated, (req, res) => {
   const actor = res.locals.actor as Actor;
   const accountId = actor.id;
+  const isItCellAdmin = actor.assignments.some((entry) => entry.role === 'IT_CELL_ADMIN');
   void User.findById(accountId).select('mustChangePassword').lean().then((account) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ data: { ...actor, mustChangePassword: account?.mustChangePassword ?? false } });
+    res.json({
+      data: {
+        ...actor,
+        mustChangePassword: account?.mustChangePassword ?? false,
+        ...(isItCellAdmin ? { allowTestHardDelete: process.env.ALLOW_TEST_HARD_DELETE === 'true' } : {}),
+      },
+    });
   }).catch(() => res.status(500).json({ error: 'Could not load account.' }));
 });
 

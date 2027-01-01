@@ -17,6 +17,8 @@ import { deriveActorScope } from './policy.js';
 import { CommServiceError, hydrateActorContext } from './service.js';
 import { emitToUsers } from './wsHub.js';
 
+export const NOTICE_UNDO_WINDOW_MS = 15_000;
+
 function makeCode(): string {
   return `NTC-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
 }
@@ -172,6 +174,7 @@ export async function createSmartNotice(
 
   const finalBody = input.editedFormattedBody?.trim() || formatted.body;
   const now = new Date();
+  const undoWindowUntil = status === 'APPROVED' ? new Date(now.getTime() + NOTICE_UNDO_WINDOW_MS) : null;
   const isManual = Boolean(
     input.manualOverride &&
       (input.manualOverride.courseOfferingIds?.length ||
@@ -220,6 +223,7 @@ export async function createSmartNotice(
     createdByName: ctx.displayName,
     createdByRole: scope.isAdmin ? 'IT_CELL_ADMIN' : scope.isPrincipal ? 'PRINCIPAL' : scope.isHod ? 'HOD' : scope.isExamAdmin ? 'EXAM_ADMIN' : 'FACULTY',
     publishedAt: status === 'APPROVED' ? now : null,
+    undoWindowUntil,
     externalDispatchStatus: status === 'APPROVED' ? 'QUEUED_PROVIDER' : 'NOT_REQUIRED',
   });
 
@@ -287,6 +291,8 @@ export async function createSmartNotice(
               subject: `${created.refNumber ? `[${created.refNumber}] ` : ''}${created.title}`,
               message: `${formatted.renderedText}\n\nView online: ${portalUrl}`,
               preferredChannel: 'email',
+              broadcastId: String(created._id),
+              nextRunAt: undoWindowUntil ?? now,
             }),
           ),
       );
@@ -299,6 +305,7 @@ export async function createSmartNotice(
     refNumber: created.refNumber,
     formatMode: created.formatMode,
     status: created.status,
+    undoWindowUntil: undoWindowUntil ? undoWindowUntil.toISOString() : null,
     recipientsCount: resolution.recipientsCount,
     parentsCount: resolution.parentsCount,
     confidence: resolution.confidence,

@@ -106,3 +106,40 @@
 - Added RBAC-scoped `GET /api/quick-search?q=...` (`apps/api/src/routes/quickSearch.ts`, `limit 5` per category, `.lean()`, `.select()`, zero `passwordHash`, `resolveQuickSearchScope` unit-tested in `coreIntegrity.test.mjs`).
 - Upgraded `DepartmentCatalogPanel.tsx` to compact 5-field `StaffSummaryCard` / `StudentSummaryCard` opening `ProfileDetailDrawer` on click, actionable empty states (`+ Add First Program`, `+ Add First Course / Class`, `Clear Filters`), and `Archiving…` disabled loading state.
 - Added role-based `todays-focus-strip` to Admin (`AdminDashboardView.tsx`), Faculty/HOD/Dean (`FacultyViews.tsx`), and Student (`StudentPortal.tsx`) homes; removed leaked `"Outbox"` (`SmartNoticeComposer.tsx`) and `"ObjectId"` (`HodControlPanel.tsx`) UI text.
+
+## Deterministic IDs & Safe Multi-Disciplinary Realistic Seed (2027-01-01)
+- Added `shared/academics-core/idGenerator.ts` (`formatClassId`, `formatNextStudentId`, `formatNextStaffId`) and replaced random hex fallback in `modules/shivank-admin/backend/src/routes.ts` (`uniqueLoginId`) with DB-queried sequential IDs (`25BCAFSD006`, `FAC-CSE-04`, `STF-003`).
+- Added `scripts/seedRealisticCollege.ts` (`npm run seed:realistic`): **dry-run default**, destructive cleanup strictly gated behind `--apply --confirm-wipe` (and `--allow-prod-reset` when `NODE_ENV=production`), strictly preserves `ADMIN01` and student `dev` (re-anchoring `dev` to `CSE`/`BCA-FSD`/`BCA-FSD-S4-A` without touching `loginId`/`passwordHash`), and seeds 8 departments, 24 programs, 5 buildings, 3 holidays, active term, leadership/faculty (`staffDetails`), courses/bindings/Mon-Sat timetable, 72 students (`StudentProfile`), 24 verified parents (incl. cross-dept multi-child parent), attendance mix, finance invoices, exam/timetable/registrations/admit cards, library books/issues, broadcasts (`PENDING_HOD`), and pending `ProfileChangeRequest`.
+
+
+## Env-Gated Admin Testing User Cascade Delete (2027-01-01)
+- Added `evaluateTestPurgeGuard` & `isProtectedTestPurgeLoginId` in `modules/shivank-admin/backend/src/securityPolicy.ts`.
+- Mounted `testPurgeLimiter` (`15 / 15m` per `userId`) on `DELETE /api/admin/users/:userId/test-purge` in `apps/api/src/server.ts` and exposed `allowTestHardDelete` on `GET /api/auth/me` strictly for `IT_CELL_ADMIN`.
+- Implemented single-user atomic cascade purge (`withTransaction`) across 23 linked collections + `Department.hodUserId` unset + `deleteUserSessions` + `disconnectUserSockets` + `TEST_USER_HARD_DELETED` `AuditLog` + `invalidateHierarchyGraph()` in `modules/shivank-admin/backend/src/routes.ts`.
+- Added `userId` projection on `CatalogStudentItem` (`shared/academics-core/departmentCatalog.ts`) and inline 2-tap **Test Delete User** controls in `AdminPortal.tsx` (`Users` table) and `DepartmentCatalogPanel.tsx` (`ProfileDetailDrawer`).
+- Added `modules/shivank-admin/backend/test/testPurgeGuard.test.mjs`.
+
+
+## Universal Scoped Soft-Delete, Replace & 15s Undo / Recall (2027-01-01)
+- `shared/utils/notificationOutbox.ts`: added `CANCELLED` status, `broadcastId` index, `cancelledAt`, optional `nextRunAt` delay, and `cancelOutboxByBroadcast(broadcastId)`.
+- `modules/communication`: added `DRAFT`/`RECALLED` statuses & `undoWindowUntil`/`recalledAt`/`recalledBy*`/`recallReason` on `CommBroadcast`, `deletedBy*` on `CommMessage`/`CommGroupMessage`, WS `broadcast:recalled`/`message:recalled`/`group:message_recalled`, 15s grace delay on publish, `POST /broadcasts/:id/undo`, `POST /broadcasts/:id/recall`, `POST /broadcasts/:id/attachments/replace`, `DELETE /notices/attachments/:fileId`, `DELETE /threads/:id/messages/:messageId`, `DELETE /groups/:id/messages/:messageId`.
+- Added 15s Undo countdown toast & attachment Replace/Remove in `SmartNoticeComposer.tsx`, 2-tap **Withdraw / Recall** in `GroupsAndNoticesViews.tsx`, and 10s Undo toast in `DepartmentCatalogPanel.tsx`.
+- Added scoped `POST .../restore` endpoints across Admin (`academics`, `timetable`, `programs`), QR (`buildings`, blocking archive during active LIVE/LOCKED QR sessions), Exam (`examinations` draft-only, `timetables`, `notifications`, `seating-plans` draft-only), Library (`books`, `mappings`, `resources`), Faculty (`tasks`, `hod/courses`, `hod/timetable`, `teacher-data/notes`, `teacher-data/assignments`, `announcements`), and Finance (`void/:invoiceNo/restore` unpaid only).
+- Added `modules/communication/backend/test/undoRecall.test.mjs`.
+
+
+## 5-Pass Debug & Security Audit Fixes (2027-01-01)
+- Fixed **cross-dept HOD assignment delete/restore leak** in `modules/shivank-faculty/backend/src/teacherStudentDataRoutes.ts` by resolving `CourseOffering.departmentId` before allowing HOD/Dean actions.
+- Fixed **announcement delete/restore dead owner / null-dept scope check** in `modules/shivank-faculty/backend/src/routes.ts` (`IT_CELL_ADMIN`/`PRINCIPAL` college-wide; `HOD`/`DEAN` strictly within `manifest.departmentIds`).
+- Fixed **immediate external WhatsApp/SMS webhook bypassing 15s Undo window** in `modules/communication/backend/src/groupsBroadcastService.ts` (now deferred `15_000ms` via `.unref()`'d timer re-checking `status: 'APPROVED'`).
+- Fixed **arbitrary `oldFileId` deletion risk** in `modules/communication/backend/src/noticeAttachments.ts` (`handleReplaceBroadcastAttachment` now verifies `oldFileId` belongs to `broadcast.attachments`).
+- Wired live WS `'broadcast:recalled'`, `'message:recalled'`, and `'group:message_recalled'` handlers in `CommunicationPortal.tsx` and `EmbeddedCommDesk.tsx`, plus `isWithdrawn?: boolean` types in `types.ts`.
+- Verified all 23 `test-purge` Mongoose models exist, `npm ci --dry-run --include=dev` passes, and `modules/dev-student/backend/src/` has `0` `.delete(` routes.
+
+
+## Main Sync & 4-Cycle Portal Bug-Fix Pass (2027-01-01)
+- Synced local `new-test-design` with `origin/main` (`2aa2a04`, PR #128) via `git merge --ff-only origin/main` (`0` ahead / `0` behind, zero conflicts, all uncommitted edits preserved).
+- **Cycle 1 (Admin/Auth/Dept):** Fixed `DepartmentCatalogPanel.tsx` purge error hidden behind open drawer backdrop (`purgeError` now displays inline inside `ProfileDetailDrawer`); added `rowBusyId` double-submit guard to `Reset`/`Deactivate`/`Activate` buttons in `AdminPortal.tsx`.
+- **Cycle 2 (Student/Parent/QR):** Improved `StudentQrAttendanceView.tsx` camera error handling to distinguish `NotFoundError` (no camera → PIN hint) and `NotReadableError` (camera busy) from permission denial.
+- **Cycle 3 (Faculty/Comm):** Wired missing **Withdraw** button + italic muted `"Message withdrawn by sender"` styling on group chat bubbles in `GroupsAndNoticesViews.tsx` (with `withdrawingMsgId` double-submit guard).
+- **Cycle 4 (Exam/Library/Finance):** Audited zero `TODO`/`FIXME`/`window.alert`/`window.prompt`, zero mass-assignment/stack leaks, zero hooks-after-return; verified full 7-gate release build & all 11 suites.

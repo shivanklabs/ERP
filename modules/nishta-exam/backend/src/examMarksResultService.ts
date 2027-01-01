@@ -809,7 +809,25 @@ export async function deleteNotification(actor: Actor, id: string) {
   existing.deletedAt = new Date();
   existing.deletedBy = new Types.ObjectId(actor.id);
   await existing.save();
-  return { deleted: true };
+  return { deleted: true, _id: id };
+}
+
+/**
+ * Purpose: Restore a previously archived exam notification (10s Undo support).
+ * Inputs: Actor and notification id string.
+ * Outputs: { restored: true, _id }.
+ * Side Effects: Clears deletedAt/deletedBy on ExamNotification.
+ */
+export async function restoreNotification(actor: Actor, id: string) {
+  if (!isExamAdmin(actor)) {
+    throw new ExamError(403, 'Only Examination Admin can restore notices.');
+  }
+  const existing = await ExamNotification.findOne({ _id: id, deletedAt: { $ne: null } });
+  if (!existing) throw new ExamError(404, 'Archived notification not found.');
+  existing.deletedAt = null;
+  existing.deletedBy = null;
+  await existing.save();
+  return { restored: true, _id: id };
 }
 
 export async function getExamAnalytics(actor: Actor, query: { examinationId?: string; departmentId?: string; semester?: number }) {

@@ -22,6 +22,8 @@ import {
   CourseOffering,
   StudentProfile,
   TimetableSlot,
+  formatNextStaffId,
+  formatNextStudentId,
   getDepartmentCatalogCounts,
   getDepartmentCatalogDetail,
 } from '../../../../shared/academics-core/index.js';
@@ -46,6 +48,7 @@ import {
   canAccessStudentScope,
   canManageTarget as canManageAssignments,
   canPublishAnnouncementScope,
+  evaluateTestPurgeGuard,
   isDeliverableEmailDomain,
   shouldUseNameBasedLoginId,
   studentDetailsAllowedForRole,
@@ -228,14 +231,53 @@ async function audit(actor: Actor, action: string, summary: string, targetId?: s
   await AuditLog.create({ action, actorId: actor.id, actorLabel: actor.loginId, targetId, targetLabel, summary, metadata });
 }
 /**
- * Purpose: Allocate a unique institutional loginId using the person's name for faculty/staff roles (e.g. FAC-RAJESH-KUMAR) with collision numbering and random hex fallback.
- * Inputs: Target UserRole and optional displayName.
- * Outputs: Unique uppercase loginId string.
- * Side Effects: Queries User collection to guarantee uniqueness.
+ * Purpose: Allocate a deterministic sequential institutional loginId from live DB records (zero random hex suffixes).
+ * Students receive <YY><PROGRAM><3-digit-seq> (e.g. 25BCAFSD006); staff/faculty receive <ROLE>-<DEPT>-<2-digit-seq> (e.g. FAC-CSE-04).
+ * Inputs: Target UserRole, optional displayName, optional context ({ departmentId, programCode, admissionYear }).
+ * Outputs: Unique uppercase deterministic loginId string.
+ * Side Effects: Queries Department and User collections to find the highest existing sequence.
  */
-async function uniqueLoginId(role: UserRole, displayName?: string) {
-  const prefix: Record<UserRole, string> = { IT_CELL_ADMIN: 'IT', PRINCIPAL: 'PRI', DEAN: 'DEA', HOD: 'HOD', EXAM_ADMIN: 'EXA', FACULTY: 'FAC', CLASS_MENTOR: 'MEN', STUDENT: 'STU', PARENT: 'PAR', STAFF: 'STF' };
+async function uniqueLoginId(
+  role: UserRole,
+  displayName?: string,
+  context?: { departmentId?: string; programCode?: string; admissionYear?: number },
+): Promise<string> {
+  const prefix: Record<UserRole, string> = {
+    IT_CELL_ADMIN: 'IT',
+    PRINCIPAL: 'PRIN',
+    DEAN: 'DEAN',
+    HOD: 'HOD',
+    EXAM_ADMIN: 'EXAM',
+    FACULTY: 'FAC',
+    CLASS_MENTOR: 'MNT',
+    STUDENT: 'STU',
+    PARENT: 'PAR',
+    STAFF: 'STF',
+  };
   const rolePrefix = prefix[role];
+
+  if (role === 'STUDENT' && context?.programCode) {
+    const year = context.admissionYear ?? new Date().getFullYear();
+    const progCompact = context.programCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const idPrefix = `${String(year).slice(-2)}${progCompact}`;
+    const existing = await User.find({ loginId: { $regex: `^${idPrefix}\\d+$` } }).select('loginId').lean();
+    const candidate = formatNextStudentId(year, context.programCode, existing.map((u) => u.loginId));
+    if (!(await User.exists({ loginId: candidate }))) return candidate;
+  }
+
+  let deptCode = '';
+  if (context?.departmentId && mongoose.isValidObjectId(context.departmentId)) {
+    const dept = await Department.findById(context.departmentId).select('code').lean();
+    deptCode = dept?.code ?? '';
+  }
+
+  if (deptCode && ['DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR', 'STAFF'].includes(role)) {
+    const basePrefix = `${rolePrefix}-${deptCode.toUpperCase().replace(/[^A-Z0-9]/g, '')}-`;
+    const existing = await User.find({ loginId: { $regex: `^${basePrefix}\\d+$` } }).select('loginId').lean();
+    const candidate = formatNextStaffId(rolePrefix, deptCode, existing.map((u) => u.loginId));
+    if (!(await User.exists({ loginId: candidate }))) return candidate;
+  }
+
   if (shouldUseNameBasedLoginId(role)) {
     const slug = buildNameLoginIdSlug(displayName);
     if (slug) {
@@ -247,11 +289,11 @@ async function uniqueLoginId(role: UserRole, displayName?: string) {
       }
     }
   }
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const candidate = `${rolePrefix}-${randomBytes(4).toString('hex').toUpperCase()}`;
-    if (!(await User.exists({ loginId: candidate }))) return candidate;
-  }
-  throw new Error('Could not allocate a unique login ID.');
+
+  const existingRoleIds = await User.find({ loginId: { $regex: `^${rolePrefix}-\\d+$` } }).select('loginId').lean();
+  const fallback = formatNextStaffId(rolePrefix, null, existingRoleIds.map((u) => u.loginId));
+  if (!(await User.exists({ loginId: fallback }))) return fallback;
+  throw new Error('Could not allocate a unique sequential login ID.');
 }
 /**
  * Purpose: Build a MongoDB filter that preserves department scope constraints when querying a specific department ID.
@@ -965,7 +1007,10 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
       }
     }
 
-    const loginId = await uniqueLoginId(input.role, input.displayName);
+    const loginId = await uniqueLoginId(input.role, input.displayName, {
+      departmentId: input.departmentId,
+      programCode: input.studentDetails?.program,
+    });
     const temporaryPassword = generateSixCharPassword();
     const passwordHash = await bcrypt.hash(temporaryPassword, 12);
     const isStudent = input.role === 'STUDENT';
@@ -2000,6 +2045,161 @@ adminRouter.put('/users/:id/details', requireAnyRole(...adminRoles, 'CLASS_MENTO
         email: account.email ?? '',
         avatarUrl: account.avatarUrl ?? '',
         staffDetails: account.staffDetails ?? {},
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Permanently delete a single testing user and all direct linked operational records inside a transaction.
+ * Strictly gated behind ALLOW_TEST_HARD_DELETE === 'true', IT_CELL_ADMIN, CSRF, and rate limit (15/15m per user).
+ * Inputs: userId route param (valid ObjectId).
+ * Outputs: JSON { data: { deleted: true, loginId, displayName, deletedCounts } }.
+ * Side Effects: Revokes sessions/WS, cascades deletion across linked collections, unsets Department.hodUserId (never deletes Department), deletes User, writes TEST_USER_HARD_DELETED AuditLog, and invalidates hierarchy cache.
+ */
+adminRouter.delete('/users/:userId/test-purge', requireAnyRole('IT_CELL_ADMIN'), async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const flagEnabled = process.env.ALLOW_TEST_HARD_DELETE === 'true';
+    if (!flagEnabled) {
+      res.status(403).json({ error: 'Testing hard delete is disabled in this environment.' });
+      return;
+    }
+    if (!idSchema.safeParse(req.params.userId).success) {
+      res.status(400).json({ error: 'Invalid account ID.' });
+      return;
+    }
+    const target = await User.findById(req.params.userId)
+      .select('_id loginId displayName studentId parentProfileId assignments status')
+      .lean();
+    if (!target) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+    const targetRoles = target.assignments.map((entry) => entry.role);
+    const activeItAdminCount = targetRoles.includes('IT_CELL_ADMIN')
+      ? await User.countDocuments({ 'assignments.role': 'IT_CELL_ADMIN', status: 'active', deletedAt: null })
+      : 0;
+    const guard = evaluateTestPurgeGuard({
+      flagEnabled,
+      actorRoles: actor.assignments.map((entry) => entry.role),
+      actorId: String(actor.id),
+      targetId: String(target._id),
+      targetLoginId: target.loginId,
+      targetRoles,
+      activeItAdminCount,
+    });
+    if (!guard.ok) {
+      res.status(guard.status).json({ error: guard.error });
+      return;
+    }
+
+    const targetUserIdStr = String(target._id);
+    const targetOid = new mongoose.Types.ObjectId(targetUserIdStr);
+    const studentIdUpper = target.studentId ? target.studentId.trim().toUpperCase() : null;
+    const parentProfileIdUpper = target.parentProfileId ? target.parentProfileId.trim().toUpperCase() : null;
+
+    await deleteUserSessions(targetUserIdStr);
+    disconnectUserSockets(targetUserIdStr, 'Account removed');
+
+    const deletedCounts: Record<string, number> = {};
+    await withTransaction(async (session) => {
+      const opts = sessionOpt(session);
+      const deleteFromModel = async (modelName: string, filter: Record<string, unknown>) => {
+        const model = mongoose.models[modelName];
+        if (!model) return;
+        const result = await model.deleteMany(filter, opts);
+        if (result.deletedCount > 0) deletedCounts[modelName] = result.deletedCount;
+      };
+
+      const studentProfileClauses: Record<string, unknown>[] = [{ userId: targetOid }];
+      if (studentIdUpper) studentProfileClauses.push({ studentId: studentIdUpper });
+      await deleteFromModel('StudentProfile', { $or: studentProfileClauses });
+
+      if (studentIdUpper) {
+        const studentScopedModels = [
+          'StudentEnrollment',
+          'AttendanceRecord',
+          'QrAttendanceRecord',
+          'ProfileChangeRequest',
+          'AssignmentSubmission',
+          'GatepassRequest',
+          'ExamServiceRequest',
+          'PlacementApplication',
+          'StudentComplaint',
+          'ExamRegistration',
+          'AdmitCard',
+        ];
+        for (const modelName of studentScopedModels) {
+          await deleteFromModel(modelName, { studentId: studentIdUpper });
+        }
+      }
+
+      const parentProfileClauses: Record<string, unknown>[] = [{ userId: targetOid }];
+      if (parentProfileIdUpper) parentProfileClauses.push({ parentProfileId: parentProfileIdUpper });
+      await deleteFromModel('ParentProfile', { $or: parentProfileClauses });
+
+      const guardianClauses: Record<string, unknown>[] = [{ parentUserId: targetOid }];
+      if (parentProfileIdUpper) guardianClauses.push({ parentProfileId: parentProfileIdUpper });
+      if (studentIdUpper) guardianClauses.push({ studentId: studentIdUpper });
+      await deleteFromModel('GuardianStudentLink', { $or: guardianClauses });
+
+      const parentNotifClauses: Record<string, unknown>[] = [];
+      if (parentProfileIdUpper) parentNotifClauses.push({ parentProfileId: parentProfileIdUpper });
+      if (studentIdUpper) parentNotifClauses.push({ studentId: studentIdUpper });
+      if (parentNotifClauses.length > 0) {
+        await deleteFromModel('ParentNotification', { $or: parentNotifClauses });
+      }
+
+      await deleteFromModel('CourseTeachingBinding', { currentFacultyUserId: targetOid });
+      await deleteFromModel('FacultyAppointment', { facultyUserId: targetOid });
+      await deleteFromModel('FacultyTask', { $or: [{ assignedToUserId: targetOid }, { assignedByUserId: targetOid }] });
+
+      const noteClauses: Record<string, unknown>[] = [{ authorUserId: targetOid }];
+      if (studentIdUpper) noteClauses.push({ studentId: studentIdUpper });
+      await deleteFromModel('StudentAcademicNote', { $or: noteClauses });
+
+      const libraryClauses: Record<string, unknown>[] = [{ borrowerUserId: targetOid }];
+      if (studentIdUpper) libraryClauses.push({ borrowerStudentId: studentIdUpper });
+      await deleteFromModel('BookIssue', { $or: libraryClauses });
+      await deleteFromModel('BookRequest', { $or: libraryClauses });
+      await deleteFromModel('LibraryAlert', { recipientUserId: targetOid });
+      await deleteFromModel('UserSessionIndex', { userId: targetOid });
+
+      const deptUpdate = await Department.updateMany({ hodUserId: targetOid }, { $set: { hodUserId: null } }, opts);
+      if (deptUpdate.modifiedCount > 0) deletedCounts.departmentHodUnset = deptUpdate.modifiedCount;
+
+      const userDelete = await User.deleteOne({ _id: targetOid }, opts);
+      deletedCounts.User = userDelete.deletedCount;
+
+      await AuditLog.create(
+        [
+          {
+            action: 'TEST_USER_HARD_DELETED',
+            actorId: actor.id,
+            actorLabel: actor.loginId,
+            targetId: targetUserIdStr,
+            targetLabel: target.loginId,
+            summary: `Purged testing account ${target.displayName} (${target.loginId}) and linked records.`,
+            metadata: {
+              loginId: target.loginId,
+              displayName: target.displayName,
+              roles: targetRoles,
+              deletedCounts,
+            },
+          },
+        ],
+        opts,
+      );
+    });
+
+    invalidateHierarchyGraph();
+    res.json({
+      data: {
+        deleted: true,
+        loginId: target.loginId,
+        displayName: target.displayName,
+        deletedCounts,
       },
     });
   } catch (error) { next(error); }

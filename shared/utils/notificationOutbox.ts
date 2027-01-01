@@ -1,7 +1,7 @@
 import mongoose, { model, Schema, type InferSchemaType } from 'mongoose';
 import { dispatchAccountNotification, type DispatchChannelResult, type NotificationChannel } from './dispatchNotification.js';
 
-export type OutboxStatus = 'PENDING' | 'PROCESSING' | 'SENT' | 'DEAD_LETTER';
+export type OutboxStatus = 'PENDING' | 'PROCESSING' | 'SENT' | 'DEAD_LETTER' | 'CANCELLED';
 
 const notificationOutboxSchema = new Schema({
   recipientName: { type: String, required: true, trim: true, maxlength: 160 },
@@ -10,12 +10,14 @@ const notificationOutboxSchema = new Schema({
   subject: { type: String, required: true, trim: true, maxlength: 200 },
   message: { type: String, required: true, maxlength: 4000 },
   preferredChannel: { type: String, enum: ['email', 'whatsapp', 'sms', 'in_app'], default: 'email' },
-  status: { type: String, enum: ['PENDING', 'PROCESSING', 'SENT', 'DEAD_LETTER'], default: 'PENDING', index: true },
+  broadcastId: { type: Schema.Types.ObjectId, ref: 'CommBroadcast', default: null, index: true },
+  status: { type: String, enum: ['PENDING', 'PROCESSING', 'SENT', 'DEAD_LETTER', 'CANCELLED'], default: 'PENDING', index: true },
   attempts: { type: Number, default: 0, min: 0 },
   maxAttempts: { type: Number, default: 4, min: 1, max: 10 },
   nextRetryAt: { type: Date, default: () => new Date(), index: true },
   lastError: { type: String, default: '', maxlength: 400 },
   sentAt: { type: Date, default: null },
+  cancelledAt: { type: Date, default: null },
 }, { timestamps: true, versionKey: false, collection: 'notificationoutbox' });
 
 notificationOutboxSchema.index({ status: 1, nextRetryAt: 1 });
@@ -49,7 +51,12 @@ export async function enqueueNotificationOutbox(payload: {
   message: string;
   preferredChannel?: NotificationChannel;
   maxAttempts?: number;
+  broadcastId?: string;
+  nextRunAt?: Date;
 }): Promise<{ id: string; status: 'PENDING' }> {
+  const validBroadcastId = payload.broadcastId && mongoose.isValidObjectId(payload.broadcastId)
+    ? new mongoose.Types.ObjectId(payload.broadcastId)
+    : null;
   const created = await NotificationOutbox.create({
     recipientName: payload.recipientName,
     email: payload.email ?? '',
@@ -57,12 +64,28 @@ export async function enqueueNotificationOutbox(payload: {
     subject: payload.subject,
     message: payload.message,
     preferredChannel: payload.preferredChannel ?? 'email',
+    broadcastId: validBroadcastId,
     status: 'PENDING',
     attempts: 0,
     maxAttempts: payload.maxAttempts ?? 4,
-    nextRetryAt: new Date(),
+    nextRetryAt: payload.nextRunAt instanceof Date ? payload.nextRunAt : new Date(),
   });
   return { id: String(created._id), status: 'PENDING' };
+}
+
+/**
+ * Purpose: Cancel all pending outbound NotificationOutbox jobs linked to a broadcast (used by 15s Undo and Recall).
+ * Inputs: broadcastId string (valid ObjectId).
+ * Outputs: Number of PENDING outbox jobs marked CANCELLED.
+ * Side Effects: Updates matching `notificationoutbox` records to status 'CANCELLED'.
+ */
+export async function cancelOutboxByBroadcast(broadcastId: string): Promise<number> {
+  if (!mongoose.isValidObjectId(broadcastId)) return 0;
+  const result = await NotificationOutbox.updateMany(
+    { broadcastId: new mongoose.Types.ObjectId(broadcastId), status: 'PENDING' },
+    { $set: { status: 'CANCELLED', cancelledAt: new Date() } },
+  );
+  return result.modifiedCount ?? 0;
 }
 
 type OutboxSender = (payload: {

@@ -394,6 +394,8 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
           onChanged={afterChange}
           canManagePrograms={assignments.some((entry) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN'].includes(entry.role))}
           canManageCourses={canUseAdminPortal}
+          allowTestHardDelete={Boolean(isItCellAdmin && user.allowTestHardDelete)}
+          actorId={user.id}
         />
       )}
       {(section === 'Users & Roles' || section === 'Students' || section === 'Faculty') && (
@@ -749,6 +751,44 @@ function Users({
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState('');
+  const [confirmPurgeId, setConfirmPurgeId] = useState<string | null>(null);
+  const [purgeBusyId, setPurgeBusyId] = useState<string | null>(null);
+  const [rowBusyId, setRowBusyId] = useState<string | null>(null);
+  const canShowTestPurge = useCallback(
+    (target: UserRecord) => {
+      if (!user.allowTestHardDelete) return false;
+      if (!user.assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')) return false;
+      const loginUpper = target.loginId.trim().toUpperCase();
+      if (loginUpper === 'ADMIN01' || loginUpper === 'DEV') return false;
+      return target._id !== user.id;
+    },
+    [user],
+  );
+
+  /**
+   * Purpose: Execute env-gated single-user cascade delete for a testing account after inline 2-tap confirmation.
+   * Inputs: Target UserRecord.
+   * Outputs: Promise<void>.
+   * Side Effects: Sends DELETE /api/admin/users/:userId/test-purge, flashes toast, clears confirm state, and reloads directory.
+   */
+  async function purgeTestUser(target: UserRecord) {
+    setPurgeBusyId(target._id);
+    setError('');
+    try {
+      const result = await request<{ deleted: boolean; loginId: string; displayName: string }>(
+        `/admin/users/${target._id}/test-purge`,
+        csrf,
+        { method: 'DELETE' },
+      );
+      setConfirmPurgeId(null);
+      await load();
+      onChanged(`Deleted ${result.displayName} (${result.loginId}) and linked records.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to purge test user.');
+    } finally {
+      setPurgeBusyId(null);
+    }
+  }
 
   const load = useCallback(async () => {
     const requestId = ++requestSequence.current;
@@ -994,6 +1034,8 @@ function Users({
   }
 
   async function toggle(item: UserRecord) {
+    if (rowBusyId) return;
+    setRowBusyId(item._id);
     try {
       await request(`/admin/users/${item._id}/status`, csrf, {
         method: 'PATCH',
@@ -1003,11 +1045,15 @@ function Users({
       onChanged('Account status updated.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to update account.');
+    } finally {
+      setRowBusyId(null);
     }
   }
 
   async function reset(item: UserRecord) {
+    if (rowBusyId) return;
     if (!window.confirm(`Generate a one-time temporary password for ${item.displayName}?`)) return;
+    setRowBusyId(item._id);
     try {
       const result = await request<{
         loginId: string;
@@ -1020,6 +1066,8 @@ function Users({
       setCredentials(result);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to reset password.');
+    } finally {
+      setRowBusyId(null);
     }
   }
 
@@ -1201,19 +1249,62 @@ function Users({
                           Details
                         </button>
                       )}
-                      <button type="button" className="table-action" title="Reset password" onClick={() => void reset(item)}>
+                      <button
+                        type="button"
+                        className="table-action"
+                        title="Reset password"
+                        disabled={rowBusyId === item._id}
+                        onClick={() => void reset(item)}
+                      >
                         <SwissIcon name="refresh" size={13} />
-                        Reset
+                        {rowBusyId === item._id ? 'Working…' : 'Reset'}
                       </button>
                       <button
                         type="button"
                         className="table-action"
                         title={item.status === 'active' ? 'Deactivate' : 'Activate'}
+                        disabled={rowBusyId === item._id}
                         onClick={() => void toggle(item)}
                       >
                         <SwissIcon name="power" size={13} />
                         {item.status === 'active' ? 'Deactivate' : 'Activate'}
                       </button>
+                      {canShowTestPurge(item) && (
+                        confirmPurgeId === item._id ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent-red)' }}>
+                              Confirm Purge {item.loginId}?
+                            </span>
+                            <button
+                              type="button"
+                              className="table-action"
+                              style={{ color: '#fff', background: 'var(--accent-red)', borderColor: 'var(--accent-red)' }}
+                              disabled={purgeBusyId === item._id}
+                              onClick={() => void purgeTestUser(item)}
+                            >
+                              {purgeBusyId === item._id ? 'Purging…' : 'Confirm'}
+                            </button>
+                            <button
+                              type="button"
+                              className="table-action"
+                              disabled={purgeBusyId === item._id}
+                              onClick={() => setConfirmPurgeId(null)}
+                            >
+                              Cancel
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="table-action"
+                            style={{ color: 'var(--accent-red)', borderColor: 'rgba(178, 58, 58, 0.35)' }}
+                            title="Permanently delete this test account and linked records"
+                            onClick={() => setConfirmPurgeId(item._id)}
+                          >
+                            Test Delete User
+                          </button>
+                        )
+                      )}
                     </div>
                   </td>
                 </tr>

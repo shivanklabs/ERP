@@ -257,4 +257,17 @@ describe('Batch 1 & Batch 3 Security Regression Guards', () => {
     assert.equal(stuScope.tier, 'student');
     assert.equal(stuScope.studentId, 'STU-2026-001');
   });
+
+  it('generates deterministic sequential Student, Staff, and Class IDs with zero randomness', async () => {
+    const { formatClassId, formatNextStaffId, formatNextStudentId } = await import('../idGenerator.ts');
+    assert.equal(formatClassId('bca-fsd', 4, 'a'), 'BCA-FSD-S4-A');
+    assert.equal(formatClassId('BTECH-AIML', 2, 'B'), 'BTECH-AIML-S2-B');
+
+    assert.equal(formatNextStudentId(2025, 'BCA-FSD', []), '25BCAFSD001');
+    assert.equal(formatNextStudentId(2025, 'BCA-FSD', ['25BCAFSD001', '25BCAFSD005', '25BCACS099']), '25BCAFSD006');
+
+    assert.equal(formatNextStaffId('FAC', 'CSE', []), 'FAC-CSE-01');
+    assert.equal(formatNextStaffId('FAC', 'CSE', ['FAC-CSE-01', 'FAC-CSE-03', 'FAC-LAW-09']), 'FAC-CSE-04');
+    assert.equal(formatNextStaffId('STF', null, ['STF-002']), 'STF-003');
+  });
 });

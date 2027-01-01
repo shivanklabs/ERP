@@ -16,6 +16,8 @@ const commMessageSchema = new Schema(
     statusFrom: { type: String, trim: true, maxlength: 24, default: null },
     statusTo: { type: String, trim: true, maxlength: 24, default: null },
     deletedAt: { type: Date, default: null, index: true },
+    deletedById: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    deletedByName: { type: String, trim: true, maxlength: 120, default: '' },
   },
   { timestamps: { createdAt: true, updatedAt: false }, versionKey: false },
 );

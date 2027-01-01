@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { getAccessibleClassKeys, getHierarchySnapshot, matchesStudentGroupKeys } from '../../../../shared/auth/backend/hierarchyGraph.js';
 import { resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
-import { enqueueNotificationOutbox } from '../../../../shared/utils/notificationOutbox.js';
+import { cancelOutboxByBroadcast, enqueueNotificationOutbox } from '../../../../shared/utils/notificationOutbox.js';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { Department } from '../../../shivank-admin/database/models/Department.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
@@ -542,7 +542,7 @@ export async function getGroupDetail(actor: Actor, groupId: string) {
 
   const rawJoinRequests = Array.isArray(group.joinRequests) ? group.joinRequests : [];
   const [messages, dept, memberUsers, allDepts] = await Promise.all([
-    CommGroupMessage.find({ groupId: group._id, deletedAt: null }).sort({ createdAt: 1 }).limit(300).lean(),
+    CommGroupMessage.find({ groupId: group._id }).sort({ createdAt: 1 }).limit(300).lean(),
     Department.findOne({ _id: group.departmentId }).select('code name').lean(),
     User.find({ _id: { $in: group.memberIds }, deletedAt: null })
       .select('_id loginId displayName assignments')
@@ -612,7 +612,8 @@ export async function getGroupDetail(actor: Actor, groupId: string) {
       senderLoginId: m.senderLoginId,
       senderName: m.senderName,
       senderRole: m.senderRole,
-      body: m.body,
+      body: m.deletedAt ? 'Message withdrawn by sender' : m.body,
+      isWithdrawn: Boolean(m.deletedAt),
       isAnnouncement: m.isAnnouncement,
       createdAt: m.createdAt,
     })),
@@ -723,6 +724,16 @@ export async function listBroadcasts(
   if (filters.status) query.status = filters.status;
   if (filters.category) query.category = filters.category;
 
+  const isLeadershipOrFaculty =
+    scope.isAdmin ||
+    scope.isPrincipal ||
+    scope.isInstitutionalDean ||
+    scope.isHod ||
+    scope.isDean ||
+    scope.isFaculty ||
+    scope.isExamAdmin ||
+    scope.isFinanceStaff;
+
   if (!scope.isAdmin && !scope.isPrincipal && !scope.isInstitutionalDean) {
     const deptSet = Array.from(
       new Set([
@@ -736,7 +747,6 @@ export async function listBroadcasts(
       query.departmentId = { $in: deptSet.map((id) => new Types.ObjectId(id)) };
     }
     // Strict approval gate + recipient isolation: students only see APPROVED notices targeted to them or untargeted dept-wide notices.
-    const isLeadershipOrFaculty = scope.isHod || scope.isDean || scope.isFaculty || scope.isExamAdmin || scope.isFinanceStaff;
     if (!isLeadershipOrFaculty) {
       query.status = 'APPROVED';
       query.$or = [
@@ -744,7 +754,11 @@ export async function listBroadcasts(
         { 'targetScope.resolvedUserIds': { $size: 0 } },
         { targetScope: { $exists: false } },
       ];
+    } else if (!filters.status) {
+      query.status = { $nin: ['DRAFT', 'RECALLED'] };
     }
+  } else if (!filters.status) {
+    query.status = { $nin: ['DRAFT'] };
   }
 
   const [items, departments] = await Promise.all([
@@ -755,6 +769,18 @@ export async function listBroadcasts(
 
   return items.map((b) => {
     const deptId = String(b.departmentId);
+    const isCreator = String(b.createdById) === ctx.id;
+    const canUndo =
+      b.status === 'APPROVED' &&
+      Boolean(b.undoWindowUntil && new Date(b.undoWindowUntil).getTime() >= Date.now()) &&
+      (isCreator || scope.isAdmin);
+    const canRecall =
+      b.status === 'APPROVED' &&
+      (scope.isAdmin ||
+        scope.isPrincipal ||
+        deanCoversDepartment(scope, deptId) ||
+        (scope.isHod && scope.hodDepartmentIds.includes(deptId)) ||
+        isCreator);
     return {
       id: String(b._id),
       broadcastCode: b.broadcastCode,
@@ -769,15 +795,21 @@ export async function listBroadcasts(
       department: deptMap.get(deptId) ?? null,
       targetAudience: b.targetAudience,
       attachments: Array.isArray(b.attachments) ? b.attachments : [],
+      createdById: String(b.createdById),
       createdByName: b.createdByName,
       createdByRole: b.createdByRole,
       reviewedByName: b.reviewedByName,
       reviewNote: b.reviewNote,
       publishedAt: b.publishedAt,
+      undoWindowUntil: b.undoWindowUntil ?? null,
+      recalledAt: b.recalledAt ?? null,
+      recallReason: b.recallReason ?? '',
       externalDispatchStatus: b.externalDispatchStatus,
       acknowledgedCount: b.acknowledgedByIds.length,
       acknowledgedByMe: b.acknowledgedByIds.some((id) => String(id) === ctx.id),
       canReview: b.status === 'PENDING_HOD' && canApproveDepartmentBroadcast(scope, deptId),
+      canUndo,
+      canRecall,
       createdAt: b.createdAt,
     };
   });
@@ -823,6 +855,7 @@ export async function createBroadcast(
   const autoApprove = canApproveDepartmentBroadcast(scope, input.departmentId);
   const status: BroadcastStatus = autoApprove ? 'APPROVED' : 'PENDING_HOD';
   const now = new Date();
+  const undoWindowUntil = autoApprove ? new Date(now.getTime() + 15_000) : null;
   const needsExternalAlert =
     autoApprove &&
     (input.priority === 'URGENT' || input.priority === 'HIGH') &&
@@ -844,6 +877,7 @@ export async function createBroadcast(
     reviewedById: autoApprove ? new Types.ObjectId(ctx.id) : null,
     reviewedByName: autoApprove ? ctx.displayName : '',
     publishedAt: autoApprove ? now : null,
+    undoWindowUntil,
     externalDispatchStatus: needsExternalAlert ? 'QUEUED_PROVIDER' : 'NOT_REQUIRED',
   });
 
@@ -857,21 +891,39 @@ export async function createBroadcast(
   );
 
   if (autoApprove) {
-    const dispatchResult = await dispatchHighPriorityNotice({
-      broadcastId: String(broadcast._id),
-      broadcastCode: broadcast.broadcastCode,
-      title: broadcast.title,
-      body: broadcast.body,
-      category: broadcast.category,
-      priority: broadcast.priority,
-      departmentCode: department.code,
-      targetAudience: input.targetAudience,
-    });
-    if (dispatchResult.status !== broadcast.externalDispatchStatus) {
-      broadcast.externalDispatchStatus = dispatchResult.status;
-      await broadcast.save();
+    // Defer external WhatsApp/SMS webhook dispatch until the 15s Undo grace window expires.
+    if (needsExternalAlert) {
+      const deferredId = broadcast._id;
+      const deferredCode = broadcast.broadcastCode;
+      const deferredTitle = broadcast.title;
+      const deferredBody = broadcast.body;
+      const deferredCategory = broadcast.category;
+      const deferredPriority = broadcast.priority;
+      const deferredDeptCode = department.code;
+      const deferredAudience = input.targetAudience;
+      const timer = setTimeout(() => {
+        void (async () => {
+          const live = await CommBroadcast.findOne({ _id: deferredId, status: 'APPROVED', deletedAt: null });
+          if (!live) return;
+          const dispatchResult = await dispatchHighPriorityNotice({
+            broadcastId: String(deferredId),
+            broadcastCode: deferredCode,
+            title: deferredTitle,
+            body: deferredBody,
+            category: deferredCategory,
+            priority: deferredPriority,
+            departmentCode: deferredDeptCode,
+            targetAudience: deferredAudience,
+          });
+          if (dispatchResult.status !== live.externalDispatchStatus) {
+            live.externalDispatchStatus = dispatchResult.status;
+            await live.save();
+          }
+        })().catch(() => undefined);
+      }, 15_000);
+      timer.unref?.();
     }
-    await notifyBroadcastAudience(broadcast._id, broadcast.broadcastCode, broadcast.title, broadcast.category, broadcast.priority, input.departmentId, input.targetAudience, input.targetGroupId ?? null, now);
+    await notifyBroadcastAudience(broadcast._id, broadcast.broadcastCode, broadcast.title, broadcast.category, broadcast.priority, input.departmentId, input.targetAudience, input.targetGroupId ?? null, now, undoWindowUntil);
   } else if (department.hodUserId) {
     emitToUsers([String(department.hodUserId)], {
       event: 'broadcast:pending',
@@ -887,6 +939,7 @@ export async function createBroadcast(
     id: String(broadcast._id),
     broadcastCode: broadcast.broadcastCode,
     status: broadcast.status,
+    undoWindowUntil: undoWindowUntil ? undoWindowUntil.toISOString() : null,
     externalDispatchStatus: broadcast.externalDispatchStatus,
   };
 }
@@ -919,6 +972,7 @@ export async function reviewBroadcast(
   broadcast.reviewNote = input.reviewNote;
   if (input.status === 'APPROVED') {
     broadcast.publishedAt = now;
+    broadcast.undoWindowUntil = new Date(now.getTime() + 15_000);
     if (
       (broadcast.priority === 'URGENT' || broadcast.priority === 'HIGH') &&
       ['DATESHEET', 'LOW_ATTENDANCE', 'FINE_ALERT', 'URGENT_CIRCULAR'].includes(broadcast.category)
@@ -939,19 +993,37 @@ export async function reviewBroadcast(
 
   if (input.status === 'APPROVED') {
     const dept = await Department.findOne({ _id: broadcast.departmentId }).select('code').lean();
-    const dispatchResult = await dispatchHighPriorityNotice({
-      broadcastId: String(broadcast._id),
-      broadcastCode: broadcast.broadcastCode,
-      title: broadcast.title,
-      body: broadcast.body,
-      category: broadcast.category,
-      priority: broadcast.priority,
-      departmentCode: dept?.code ?? 'DEPT',
-      targetAudience: broadcast.targetAudience,
-    });
-    if (dispatchResult.status !== broadcast.externalDispatchStatus) {
-      broadcast.externalDispatchStatus = dispatchResult.status;
-      await broadcast.save();
+    // Defer external WhatsApp/SMS webhook dispatch until the 15s Undo grace window expires.
+    if (broadcast.externalDispatchStatus === 'QUEUED_PROVIDER') {
+      const deferredId = broadcast._id;
+      const deferredCode = broadcast.broadcastCode;
+      const deferredTitle = broadcast.title;
+      const deferredBody = broadcast.body;
+      const deferredCategory = broadcast.category;
+      const deferredPriority = broadcast.priority;
+      const deferredDeptCode = dept?.code ?? 'DEPT';
+      const deferredAudience = broadcast.targetAudience;
+      const timer = setTimeout(() => {
+        void (async () => {
+          const live = await CommBroadcast.findOne({ _id: deferredId, status: 'APPROVED', deletedAt: null });
+          if (!live) return;
+          const dispatchResult = await dispatchHighPriorityNotice({
+            broadcastId: String(deferredId),
+            broadcastCode: deferredCode,
+            title: deferredTitle,
+            body: deferredBody,
+            category: deferredCategory,
+            priority: deferredPriority,
+            departmentCode: deferredDeptCode,
+            targetAudience: deferredAudience,
+          });
+          if (dispatchResult.status !== live.externalDispatchStatus) {
+            live.externalDispatchStatus = dispatchResult.status;
+            await live.save();
+          }
+        })().catch(() => undefined);
+      }, 15_000);
+      timer.unref?.();
     }
     await notifyBroadcastAudience(
       broadcast._id,
@@ -963,6 +1035,7 @@ export async function reviewBroadcast(
       broadcast.targetAudience,
       broadcast.targetGroupId ? String(broadcast.targetGroupId) : null,
       now,
+      broadcast.undoWindowUntil ?? null,
     );
   }
 
@@ -1008,6 +1081,7 @@ async function notifyBroadcastAudience(
   targetAudience: string,
   targetGroupId: string | null,
   now: Date,
+  undoWindowUntil: Date | null = null,
 ): Promise<void> {
   let users: Array<{ _id: unknown; displayName?: string; email?: string | null }> = [];
   if (targetAudience === 'GROUP' && targetGroupId) {
@@ -1072,6 +1146,8 @@ async function notifyBroadcastAudience(
               `Open ${portalUrl} to read the full notice and acknowledge it.`,
             ].join('\n'),
             preferredChannel: 'email',
+            broadcastId: String(broadcastId),
+            nextRunAt: undoWindowUntil ?? now,
           }),
         ),
       );
@@ -1221,4 +1297,183 @@ export async function reviewGroupJoinRequest(
     groupId: String(group._id),
     userId: targetUserId,
   };
+}
+
+/**
+ * Purpose: Instantly undo a newly published notice within its 15-second grace window (cancelling pending external outbox jobs).
+ * Inputs: Actor and broadcastId string.
+ * Outputs: Original draft payload so SmartNoticeComposer can re-open pre-filled, plus cancelledOutboxCount.
+ * Side Effects: Marks NotificationOutbox jobs CANCELLED, reverts CommBroadcast to DRAFT, emits WS broadcast:recalled, writes AuditLog.
+ */
+export async function undoBroadcast(actor: Actor, broadcastId: string) {
+  const ctx = await hydrateActorContext(actor);
+  const scope = deriveActorScope(ctx);
+  if (isStudentOnly(scope)) {
+    throw new CommServiceError(403, 'Students cannot undo institutional notices.');
+  }
+  const broadcast = await CommBroadcast.findOne({ _id: broadcastId, deletedAt: null });
+  if (!broadcast) throw new CommServiceError(404, 'Notice not found.');
+
+  const isCreator = String(broadcast.createdById) === ctx.id;
+  if (!isCreator && !scope.isAdmin) {
+    throw new CommServiceError(403, 'Only the original sender or IT Cell Admin can undo this notice.');
+  }
+  if (!broadcast.undoWindowUntil || Date.now() > new Date(broadcast.undoWindowUntil).getTime()) {
+    throw new CommServiceError(400, 'The 15-second undo window has expired. Use Withdraw / Recall instead.');
+  }
+
+  const cancelledOutboxCount = await cancelOutboxByBroadcast(String(broadcast._id));
+  const now = new Date();
+  broadcast.status = 'DRAFT';
+  broadcast.undoneAt = now;
+  broadcast.publishedAt = null;
+  broadcast.undoWindowUntil = null;
+  broadcast.externalDispatchStatus = 'NOT_REQUIRED';
+  await broadcast.save();
+
+  await logGovernance(
+    ctx.id,
+    ctx.loginId,
+    'COMM_BROADCAST_UNDONE',
+    String(broadcast._id),
+    broadcast.broadcastCode,
+    `Undid notice ${broadcast.broadcastCode} within 15s grace window (${cancelledOutboxCount} outbox job(s) cancelled).`,
+  );
+
+  const notifyIds = (broadcast.targetScope?.resolvedUserIds ?? []).map((id) => String(id));
+  emitToUsers(notifyIds.length > 0 ? notifyIds : [ctx.id], {
+    event: 'broadcast:recalled',
+    broadcastId: String(broadcast._id),
+    broadcastCode: broadcast.broadcastCode,
+    reason: 'Undone by sender',
+    timestamp: now.toISOString(),
+  });
+
+  return {
+    id: String(broadcast._id),
+    status: broadcast.status,
+    cancelledOutboxCount,
+    draft: {
+      title: broadcast.title,
+      body: broadcast.body,
+      category: broadcast.category,
+      priority: broadcast.priority,
+      formatMode: broadcast.formatMode ?? 'FORMAL',
+      attachments: Array.isArray(broadcast.attachments) ? broadcast.attachments : [],
+      includeParents: Boolean(broadcast.targetScope?.includeParents),
+    },
+  };
+}
+
+/**
+ * Purpose: Withdraw/recall a published notice after the 15-second undo window (hides from Student/Parent feeds & blocks attachment downloads).
+ * Inputs: Actor, broadcastId string, optional recallReason string.
+ * Outputs: Recall confirmation DTO with cancelledOutboxCount.
+ * Side Effects: Cancels any pending outbox jobs, sets status RECALLED + recalledAt/recalledBy, emits WS broadcast:recalled, writes AuditLog.
+ */
+export async function recallBroadcast(actor: Actor, broadcastId: string, reason = '') {
+  const ctx = await hydrateActorContext(actor);
+  const scope = deriveActorScope(ctx);
+  if (isStudentOnly(scope)) {
+    throw new CommServiceError(403, 'Students cannot recall institutional notices.');
+  }
+  const broadcast = await CommBroadcast.findOne({ _id: broadcastId, deletedAt: null });
+  if (!broadcast) throw new CommServiceError(404, 'Notice not found.');
+
+  const deptId = String(broadcast.departmentId);
+  const isCreator = String(broadcast.createdById) === ctx.id;
+  const authorized =
+    scope.isAdmin ||
+    scope.isPrincipal ||
+    deanCoversDepartment(scope, deptId) ||
+    (scope.isHod && scope.hodDepartmentIds.includes(deptId)) ||
+    isCreator;
+  if (!authorized) {
+    throw new CommServiceError(403, 'You do not have permission to recall this notice.');
+  }
+
+  const cancelledOutboxCount = await cancelOutboxByBroadcast(String(broadcast._id));
+  const now = new Date();
+  const cleanReason = reason.trim().slice(0, 300);
+  broadcast.status = 'RECALLED';
+  broadcast.recalledAt = now;
+  broadcast.recalledById = new Types.ObjectId(ctx.id);
+  broadcast.recalledByName = ctx.displayName;
+  broadcast.recallReason = cleanReason;
+  broadcast.undoWindowUntil = null;
+  await broadcast.save();
+
+  await logGovernance(
+    ctx.id,
+    ctx.loginId,
+    'COMM_BROADCAST_RECALLED',
+    String(broadcast._id),
+    broadcast.broadcastCode,
+    `Recalled notice ${broadcast.broadcastCode}${cleanReason ? `: ${cleanReason}` : ''}`,
+  );
+
+  const notifyIds = (broadcast.targetScope?.resolvedUserIds ?? []).map((id) => String(id));
+  if (notifyIds.length > 0) {
+    emitToUsers(notifyIds, {
+      event: 'broadcast:recalled',
+      broadcastId: String(broadcast._id),
+      broadcastCode: broadcast.broadcastCode,
+      reason: cleanReason || 'Notice withdrawn',
+      timestamp: now.toISOString(),
+    });
+  }
+
+  return {
+    id: String(broadcast._id),
+    status: broadcast.status,
+    recalledAt: now.toISOString(),
+    cancelledOutboxCount,
+  };
+}
+
+/**
+ * Purpose: Soft-delete/withdraw a group message while preserving thread order ("Message withdrawn by sender").
+ * Inputs: Actor, groupId, and messageId.
+ * Outputs: Withdrawal confirmation DTO.
+ * Side Effects: Sets deletedAt/deletedById/deletedByName on CommGroupMessage and emits WS group:message_recalled.
+ */
+export async function recallGroupMessage(actor: Actor, groupId: string, messageId: string) {
+  const ctx = await hydrateActorContext(actor);
+  const scope = deriveActorScope(ctx);
+  const [group, msg] = await Promise.all([
+    CommGroup.findOne({ _id: groupId, deletedAt: null }).select('departmentId memberIds adminIds').lean(),
+    CommGroupMessage.findOne({ _id: messageId, groupId, deletedAt: null }),
+  ]);
+  if (!group || !msg) throw new CommServiceError(404, 'Message not found.');
+
+  const deptId = String(group.departmentId);
+  const isOwner = String(msg.senderId) === ctx.id;
+  const isModerator =
+    scope.isAdmin ||
+    scope.isPrincipal ||
+    deanCoversDepartment(scope, deptId) ||
+    (scope.isHod && scope.hodDepartmentIds.includes(deptId)) ||
+    group.adminIds.some((id) => String(id) === ctx.id);
+
+  if (!isOwner && !isModerator) {
+    throw new CommServiceError(403, 'You can only withdraw your own messages.');
+  }
+
+  const now = new Date();
+  msg.deletedAt = now;
+  msg.deletedById = new Types.ObjectId(ctx.id);
+  msg.deletedByName = ctx.displayName;
+  await msg.save();
+
+  emitToUsers(
+    group.memberIds.map((id) => String(id)),
+    {
+      event: 'group:message_recalled',
+      groupId,
+      messageId: String(msg._id),
+      timestamp: now.toISOString(),
+    },
+  );
+
+  return { id: String(msg._id), withdrawn: true };
 }

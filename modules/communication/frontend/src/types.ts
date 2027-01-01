@@ -90,6 +90,7 @@ export interface CommMessageItem {
   body: string;
   statusFrom: string | null;
   statusTo: string | null;
+  isWithdrawn?: boolean;
   createdAt: string;
 }
 
@@ -143,6 +144,9 @@ export type CommWsIncoming =
   | { event: 'group:message'; groupId: string; message: CommGroupMessageItem; timestamp: string }
   | { event: 'broadcast:pending'; broadcastId: string; broadcastCode: string; title: string; category: string; timestamp: string }
   | { event: 'broadcast:published'; broadcastId: string; broadcastCode: string; title: string; category: string; priority: string; timestamp: string }
+  | { event: 'broadcast:recalled'; broadcastId: string; broadcastCode: string; reason?: string; timestamp: string }
+  | { event: 'message:recalled'; threadId: string; messageId: string; timestamp: string }
+  | { event: 'group:message_recalled'; groupId: string; messageId: string; timestamp: string }
   | {
       event: 'communicator:ping';
       pingId: string;
@@ -207,6 +211,7 @@ export interface CommGroupMessageItem {
   senderRole: string;
   body: string;
   isAnnouncement: boolean;
+  isWithdrawn?: boolean;
   createdAt: string;
 }
 
@@ -262,19 +267,25 @@ export interface CommBroadcastItem {
   body: string;
   category: BroadcastCategory;
   priority: 'NORMAL' | 'HIGH' | 'URGENT';
-  status: 'PENDING_HOD' | 'APPROVED' | 'REJECTED';
+  status: 'DRAFT' | 'PENDING_HOD' | 'APPROVED' | 'REJECTED' | 'RECALLED';
   departmentId: string;
   department: { code: string; name: string } | null;
   targetAudience: 'ALL_DEPT' | 'STUDENTS' | 'FACULTY' | 'GROUP';
   attachments?: CommBroadcastAttachment[];
+  createdById?: string;
   createdByName: string;
   createdByRole: string;
   reviewedByName: string;
   reviewNote: string;
   publishedAt: string | null;
+  undoWindowUntil?: string | null;
+  recalledAt?: string | null;
+  recallReason?: string;
   externalDispatchStatus: 'NOT_REQUIRED' | 'QUEUED_PROVIDER' | 'SENT';
   acknowledgedCount: number;
   acknowledgedByMe: boolean;
   canReview: boolean;
+  canUndo?: boolean;
+  canRecall?: boolean;
   createdAt: string;
 }

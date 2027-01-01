@@ -331,8 +331,15 @@ export function StudentQrAttendanceView({
           await videoRef.current.play().catch(() => undefined);
         }
         scheduleNext(150);
-      } catch {
-        setCameraError('Camera permission denied. Allow camera access to scan live classroom QR codes.');
+      } catch (err) {
+        const name = err instanceof Error ? err.name : '';
+        if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+          setCameraError('No camera detected on this device. Use the 6-digit PIN option instead.');
+        } else if (name === 'NotReadableError') {
+          setCameraError('Camera is busy in another app. Close it and retry, or use the 6-digit PIN.');
+        } else {
+          setCameraError('Camera permission denied. Allow camera access to scan live classroom QR codes.');
+        }
       }
     };
 

@@ -157,6 +157,98 @@ export function SmartNoticeComposer({
   const [privacyWarningMsg, setPrivacyWarningMsg] = useState('');
   const [privacyConfirmed, setPrivacyConfirmed] = useState(false);
   const [busyUpload, setBusyUpload] = useState(false);
+  const [busyRemoveAttachment, setBusyRemoveAttachment] = useState(false);
+
+  // 15-second Gmail-style post-send Undo bar state
+  const [pendingUndo, setPendingUndo] = useState<{
+    id: string;
+    refNumber: string;
+    recipientsCount: number;
+    expiresAt: number;
+  } | null>(null);
+  const [undoSecondsLeft, setUndoSecondsLeft] = useState(0);
+  const [busyUndo, setBusyUndo] = useState(false);
+
+  useEffect(() => {
+    if (!pendingUndo) {
+      setUndoSecondsLeft(0);
+      return undefined;
+    }
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((pendingUndo.expiresAt - Date.now()) / 1000));
+      setUndoSecondsLeft(left);
+      if (left <= 0) setPendingUndo(null);
+    };
+    tick();
+    const timer = window.setInterval(tick, 500);
+    return () => window.clearInterval(timer);
+  }, [pendingUndo]);
+
+  /**
+   * Purpose: Cancel a newly published notice within its 15-second grace window and restore the draft back into the composer.
+   * Inputs: None (uses pendingUndo state).
+   * Outputs: Promise<void>.
+   * Side Effects: Calls POST /comm/broadcasts/:id/undo, restores form fields, and refreshes notice feed.
+   */
+  async function handleUndoSend() {
+    if (!pendingUndo || busyUndo) return;
+    setBusyUndo(true);
+    onError('');
+    try {
+      const res = await apiFetch<{
+        cancelledOutboxCount: number;
+        draft: {
+          title: string;
+          body: string;
+          category: BroadcastCategory;
+          priority: CommPriority;
+          formatMode: FormatMode;
+          attachments: AttachmentMeta[];
+          includeParents: boolean;
+        };
+      }>(`/comm/broadcasts/${pendingUndo.id}/undo`, csrf, { method: 'POST', body: '{}' });
+      setPendingUndo(null);
+      setTitle(res.draft.title);
+      setRawBody(res.draft.body);
+      setCategory(res.draft.category);
+      setPriority(res.draft.priority);
+      setFormatMode(res.draft.formatMode);
+      setIncludeParents(res.draft.includeParents);
+      if (res.draft.attachments[0]) setUploadedAttachment(res.draft.attachments[0]);
+      setActiveTab('write');
+      onNotice(`Notice undone (${res.cancelledOutboxCount} queued alert(s) cancelled). Draft restored below.`);
+      onCreated();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Could not undo notice.');
+    } finally {
+      setBusyUndo(false);
+    }
+  }
+
+  /**
+   * Purpose: Remove an un-sent uploaded attachment and delete its orphaned temp GridFS file.
+   * Inputs: None (reads uploadedAttachment state).
+   * Outputs: Promise<void>.
+   * Side Effects: Calls DELETE /comm/notices/attachments/:fileId and clears local attachment state.
+   */
+  async function handleRemoveAttachment() {
+    if (!uploadedAttachment || busyRemoveAttachment) return;
+    setBusyRemoveAttachment(true);
+    onError('');
+    try {
+      await apiFetch(`/comm/notices/attachments/${uploadedAttachment.fileId}`, csrf, { method: 'DELETE' });
+      setUploadedAttachment(null);
+      setExtractedPreview('');
+      setPrivacyWarning(false);
+      setPrivacyWarningMsg('');
+      setPrivacyConfirmed(false);
+      onNotice('Attachment removed.');
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Could not remove attachment.');
+    } finally {
+      setBusyRemoveAttachment(false);
+    }
+  }
 
   // ERP Generator state (Exam Cell)
   const [exams, setExams] = useState<ExamSummary[]>([]);
@@ -315,8 +407,10 @@ export function SmartNoticeComposer({
           : undefined;
 
       const res = await apiFetch<{
+        id: string;
         refNumber: string;
         status: string;
+        undoWindowUntil?: string | null;
         recipientsCount: number;
       }>('/comm/notices/smart', csrf, {
         method: 'POST',
@@ -334,10 +428,19 @@ export function SmartNoticeComposer({
         }),
       });
 
+      if (res.status === 'APPROVED' && res.id) {
+        const expiresAt = res.undoWindowUntil ? new Date(res.undoWindowUntil).getTime() : Date.now() + 15_000;
+        setPendingUndo({
+          id: res.id,
+          refNumber: res.refNumber || '',
+          recipientsCount: res.recipientsCount,
+          expiresAt,
+        });
+      }
       onNotice(
         res.status === 'PENDING_HOD'
           ? `Submitted for HOD approval (${res.refNumber || 'Pending'}).`
-          : `Sent${res.refNumber ? ` (${res.refNumber})` : ''} to ${res.recipientsCount} recipient(s) · alerts queued.`,
+          : `Sent${res.refNumber ? ` (${res.refNumber})` : ''} to ${res.recipientsCount} recipient(s) · alerts wait 15s for Undo.`,
       );
       setTitle('');
       setRawBody('');
@@ -380,6 +483,7 @@ export function SmartNoticeComposer({
     setPrivacyConfirmed(false);
     onError('');
     try {
+      const previousFileId = uploadedAttachment?.fileId ?? null;
       const dataBase64 = await fileToBase64(file);
       const res = await apiFetch<{
         attachment: AttachmentMeta;
@@ -397,6 +501,9 @@ export function SmartNoticeComposer({
           category: uploadCategory,
         }),
       });
+      if (previousFileId && previousFileId !== res.attachment.fileId) {
+        void apiFetch(`/comm/notices/attachments/${previousFileId}`, csrf, { method: 'DELETE' }).catch(() => undefined);
+      }
       setUploadedAttachment(res.attachment);
       setExtractedPreview(res.extractedTextPreview);
       setPrivacyWarning(res.privacyWarning);
@@ -978,9 +1085,30 @@ export function SmartNoticeComposer({
                   <span style={{ fontSize: '13px' }}>
                     <strong>{uploadedAttachment.filename}</strong> ({uploadedAttachment.kind}, {Math.ceil(uploadedAttachment.sizeBytes / 1024)} KB)
                   </span>
-                  <button type="button" className="btn btn-sm" onClick={() => setActiveTab('write')}>
-                    Edit Full Circular
-                  </button>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <button type="button" className="btn btn-sm" onClick={() => setActiveTab('write')}>
+                      Edit Full Circular
+                    </button>
+                    <label className="btn btn-sm" style={{ cursor: busyUpload ? 'wait' : 'pointer' }}>
+                      {busyUpload ? 'Replacing…' : 'Replace File'}
+                      <input
+                        type="file"
+                        accept=".jpg,.jpeg,.png,.webp,.pdf"
+                        disabled={busyUpload}
+                        onChange={(e) => void handleFileSelect(e)}
+                        style={{ display: 'none' }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ color: 'var(--accent-red)', borderColor: 'rgba(178, 58, 58, 0.35)' }}
+                      disabled={busyRemoveAttachment}
+                      onClick={() => void handleRemoveAttachment()}
+                    >
+                      {busyRemoveAttachment ? 'Removing…' : 'Remove'}
+                    </button>
+                  </div>
                 </div>
 
                 {extractedPreview && (
@@ -1021,6 +1149,41 @@ export function SmartNoticeComposer({
           </div>
         )}
       </div>
+
+      {pendingUndo && undoSecondsLeft > 0 && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            top: 18,
+            right: 18,
+            zIndex: 90,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            padding: '10px 14px',
+            background: 'var(--ink-primary)',
+            color: '#fff',
+            borderRadius: 'var(--radius-xs)',
+            boxShadow: 'var(--shadow-soft)',
+            fontSize: 13,
+          }}
+        >
+          <span>
+            Notice sent{pendingUndo.refNumber ? ` (${pendingUndo.refNumber})` : ''}
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ background: '#fff', color: 'var(--ink-primary)', fontWeight: 700 }}
+            disabled={busyUndo}
+            onClick={() => void handleUndoSend()}
+          >
+            {busyUndo ? 'Undoing…' : `Undo (${undoSecondsLeft}s)`}
+          </button>
+        </div>
+      )}
 
       {viewRecipientsOpen && resolution && (
         <DialogModal title={`Matched Recipients (${resolution.recipientsCount})`} onClose={() => setViewRecipientsOpen(false)}>

@@ -6,6 +6,7 @@ import { FACULTY_PORTAL_ROLES } from '../../../shivank-faculty/shared/contracts.
 import {
   createCampusBuilding,
   deleteCampusBuilding,
+  restoreCampusBuilding,
   getActiveSessionForTeacher,
   getActiveSessionsForStudent,
   getSessionDetailForTeacher,
@@ -173,7 +174,17 @@ qrAttendanceRouter.delete('/buildings/:id', requireAnyRole('IT_CELL_ADMIN', 'PRI
   try {
     const id = objectIdSchema.parse(req.params.id);
     await deleteCampusBuilding(actorFrom(res), id);
-    res.json({ data: { deleted: true } });
+    res.json({ data: { deleted: true, id } });
+  } catch (error) {
+    handleRouteError(error, res, next);
+  }
+});
+
+qrAttendanceRouter.post('/buildings/:id/restore', requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN'), async (req, res, next) => {
+  try {
+    const id = objectIdSchema.parse(req.params.id);
+    const data = await restoreCampusBuilding(actorFrom(res), id);
+    res.json({ data });
   } catch (error) {
     handleRouteError(error, res, next);
   }

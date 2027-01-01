@@ -39,3 +39,9 @@ export {
   type CatalogFacultyItem,
   type DepartmentCatalogDetail,
 } from './departmentCatalog.js';
+export {
+  compactCodeToken,
+  formatClassId,
+  formatNextStudentId,
+  formatNextStaffId,
+} from './idGenerator.js';

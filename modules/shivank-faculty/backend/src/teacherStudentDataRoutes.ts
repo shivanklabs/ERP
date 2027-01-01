@@ -259,7 +259,44 @@ teacherStudentDataRouter.delete('/notes/:noteId', async (req, res, next) => {
       summary: `Deleted note "${note.title}" for ${note.studentId}.`,
     });
 
-    res.json({ data: { deleted: true } });
+    res.json({ data: { deleted: true, id: String(note._id) } });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+/**
+ * Purpose: Restore a previously soft-deleted academic note (10s Undo support).
+ * Inputs: Path param noteId.
+ * Outputs: JSON { data: { restored: true, id } }.
+ * Side Effects: Clears deletedAt on StudentAcademicNote and writes AuditLog.
+ */
+teacherStudentDataRouter.post('/notes/:noteId/restore', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    if (!mongoose.isValidObjectId(req.params.noteId)) { res.status(400).json({ error: 'Invalid note ID.' }); return; }
+    const note = await StudentAcademicNote.findOne({ _id: req.params.noteId, deletedAt: { $ne: null } });
+    if (!note) { res.status(404).json({ error: 'Deleted note not found.' }); return; }
+    const isOwner = String(note.authorUserId) === actor.id;
+    const isSupervisor =
+      isCollegeWideActor(actor) ||
+      (['HOD', 'DEAN'].includes(manifest.highestRole) && manifest.departmentIds.includes(String(note.departmentId)));
+    if (!isOwner && !isSupervisor) {
+      res.status(403).json({ error: 'Only the note author or department HOD/Dean can restore this note.' }); return;
+    }
+    note.deletedAt = null;
+    await note.save();
+    await AuditLog.create({
+      action: 'TEACHER_STUDENT_NOTE_RESTORED',
+      actorId: actor.id,
+      actorLabel: actor.loginId,
+      targetId: String(note._id),
+      targetLabel: note.studentId,
+      summary: `Restored note "${note.title}" for ${note.studentId}.`,
+    });
+    res.json({ data: { restored: true, id: String(note._id) } });
   } catch (error) {
     if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
     next(error);
@@ -306,6 +343,100 @@ teacherStudentDataRouter.patch('/assignments/:assignmentId', async (req, res, ne
     });
 
     res.json({ data: { id: String(assignment._id) } });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+/**
+ * Purpose: Soft-delete a student assignment owned by the faculty member or department HOD/Dean.
+ * Inputs: Path param assignmentId.
+ * Outputs: JSON { data: { deleted: true, id } }.
+ * Side Effects: Sets deletedAt on StudentAssignment and writes AuditLog.
+ */
+teacherStudentDataRouter.delete('/assignments/:assignmentId', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    if (!mongoose.isValidObjectId(req.params.assignmentId)) { res.status(400).json({ error: 'Invalid assignment ID.' }); return; }
+    const assignment = await StudentAssignment.findOne({ _id: req.params.assignmentId, deletedAt: null });
+    if (!assignment) { res.status(404).json({ error: 'Assignment not found.' }); return; }
+    // Verify assignment's class/course belongs to the actor's department for non-college-wide roles.
+    let inDeptScope = isCollegeWideActor(actor);
+    if (!inDeptScope && ['HOD', 'DEAN'].includes(manifest.highestRole)) {
+      const { CourseOffering } = await import('../../../../shared/academics-core/index.js');
+      const matched = await CourseOffering.findOne({
+        classId: assignment.classId,
+        courseCode: assignment.courseCode,
+        deletedAt: null,
+      }).select('departmentId').lean();
+      inDeptScope = Boolean(matched?.departmentId && manifest.departmentIds.includes(String(matched.departmentId)));
+    }
+    if (!inDeptScope && !manifest.capabilities.assignments.write) {
+      res.status(403).json({ error: 'Only authorized department faculty or HOD/Dean can remove this assignment.' }); return;
+    }
+    if (!inDeptScope && ['HOD', 'DEAN'].includes(manifest.highestRole)) {
+      res.status(403).json({ error: 'You cannot remove an assignment from another department.' }); return;
+    }
+    assignment.deletedAt = new Date();
+    await assignment.save();
+    await AuditLog.create({
+      action: 'TEACHER_ASSIGNMENT_DELETED',
+      actorId: actor.id,
+      actorLabel: actor.loginId,
+      targetId: String(assignment._id),
+      targetLabel: assignment.courseCode,
+      summary: `Archived assignment "${assignment.title}".`,
+    });
+    res.json({ data: { deleted: true, id: String(assignment._id) } });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+/**
+ * Purpose: Restore a previously archived student assignment (10s Undo support).
+ * Inputs: Path param assignmentId.
+ * Outputs: JSON { data: { restored: true, id } }.
+ * Side Effects: Clears deletedAt on StudentAssignment and writes AuditLog.
+ */
+teacherStudentDataRouter.post('/assignments/:assignmentId/restore', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    if (!mongoose.isValidObjectId(req.params.assignmentId)) { res.status(400).json({ error: 'Invalid assignment ID.' }); return; }
+    const assignment = await StudentAssignment.findOne({ _id: req.params.assignmentId, deletedAt: { $ne: null } });
+    if (!assignment) { res.status(404).json({ error: 'Archived assignment not found.' }); return; }
+    // Verify assignment's class/course belongs to the actor's department for non-college-wide roles.
+    let inDeptScope = isCollegeWideActor(actor);
+    if (!inDeptScope && ['HOD', 'DEAN'].includes(manifest.highestRole)) {
+      const { CourseOffering } = await import('../../../../shared/academics-core/index.js');
+      const matched = await CourseOffering.findOne({
+        classId: assignment.classId,
+        courseCode: assignment.courseCode,
+        deletedAt: null,
+      }).select('departmentId').lean();
+      inDeptScope = Boolean(matched?.departmentId && manifest.departmentIds.includes(String(matched.departmentId)));
+    }
+    if (!inDeptScope && !manifest.capabilities.assignments.write) {
+      res.status(403).json({ error: 'Only authorized department faculty or HOD/Dean can restore this assignment.' }); return;
+    }
+    if (!inDeptScope && ['HOD', 'DEAN'].includes(manifest.highestRole)) {
+      res.status(403).json({ error: 'You cannot restore an assignment from another department.' }); return;
+    }
+    assignment.deletedAt = null;
+    await assignment.save();
+    await AuditLog.create({
+      action: 'TEACHER_ASSIGNMENT_RESTORED',
+      actorId: actor.id,
+      actorLabel: actor.loginId,
+      targetId: String(assignment._id),
+      targetLabel: assignment.courseCode,
+      summary: `Restored assignment "${assignment.title}".`,
+    });
+    res.json({ data: { restored: true, id: String(assignment._id) } });
   } catch (error) {
     if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
     next(error);

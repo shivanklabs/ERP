@@ -140,7 +140,35 @@ academicStructureRouter.delete('/programs/:id', requireAnyRole('IT_CELL_ADMIN', 
       targetLabel: archived.code,
       summary: `Archived program ${archived.code}.`,
     });
-    res.json({ data: { deleted: true } });
+    res.json({ data: { deleted: true, id: String(archived._id) } });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Restore a previously archived Program (10s Undo support).
+ * Inputs: Program ObjectId param.
+ * Outputs: JSON { data: { restored: true, id, code } }.
+ * Side Effects: Clears deletedAt, reactivates isActive on Program, and writes PROGRAM_RESTORED to AuditLog.
+ */
+academicStructureRouter.post('/programs/:id/restore', requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL'), async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const id = objectIdSchema.parse(req.params.id);
+    const restored = await Program.findOneAndUpdate(
+      { _id: id, deletedAt: { $ne: null } },
+      { $set: { deletedAt: null, isActive: true } },
+      { new: true },
+    ).lean();
+    if (!restored) { res.status(404).json({ error: 'Archived program not found.' }); return; }
+    await AuditLog.create({
+      action: 'PROGRAM_RESTORED',
+      actorId: actor.id,
+      actorLabel: actor.loginId,
+      targetId: String(restored._id),
+      targetLabel: restored.code,
+      summary: `Restored program ${restored.code}.`,
+    });
+    res.json({ data: { restored: true, id: String(restored._id), code: restored.code } });
   } catch (error) { next(error); }
 });
 
