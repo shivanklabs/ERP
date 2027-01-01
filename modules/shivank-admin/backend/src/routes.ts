@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { actorFrom, requireAnyRole, requireAuthenticated, requireStepUpAuth, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
+import { actorFrom, deleteUserSessions, requireAnyRole, requireAuthenticated, requireStepUpAuth, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { sessionOpt, withTransaction } from '../../../../shared/auth/backend/transaction.js';
 import { AdminSetting } from '../../database/models/AdminSetting.js';
 import { academicAdminRouter } from './academicAdminRoutes.js';
@@ -972,7 +972,7 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
           studentId: normalizedStudentId,
           passwordHash,
           status: 'active',
-          mustChangePassword: !isStudent,
+          mustChangePassword: true,
           assignments: [{
             role: input.role,
             departmentId: department ? new mongoose.Types.ObjectId(String(department._id)) : undefined,
@@ -1418,15 +1418,16 @@ adminRouter.post('/users/:id/reset-password', requireAnyRole(...adminRoles, 'CLA
     const temporaryPassword = generateSixCharPassword();
     const isStudent = account.assignments.some((entry) => entry.role === 'STUDENT');
     account.passwordHash = await bcrypt.hash(temporaryPassword, 12);
-    account.mustChangePassword = !isStudent;
+    // Force every reset account (including students) to replace the temporary password on next sign-in.
+    account.mustChangePassword = true;
     await account.save();
+    await deleteUserSessions(String(account._id));
+    disconnectUserSockets(String(account._id), 'Password reset');
     try {
       await audit(
         actor,
         'PASSWORD_RESET',
-        isStudent
-          ? 'Generated a 6-character permanent password for student. Active session preserved.'
-          : 'Generated a 6-character temporary password (no time expiry until login and change). Active session preserved.',
+        'Generated a 10-character temporary password. Active sessions invalidated; must change password on next sign-in.',
         String(account._id),
         account.loginId,
       );
@@ -1450,9 +1451,7 @@ adminRouter.post('/users/:id/reset-password', requireAnyRole(...adminRoles, 'CLA
       `Login URL: ${loginUrl}`,
       `Login ID: ${account.loginId}`,
       `Temporary Password: ${temporaryPassword}`,
-      isStudent
-        ? `Please keep your credentials secure.`
-        : `Please sign in and update your temporary password. It remains valid until you change it.`,
+      `Please sign in and update your temporary password. It remains valid until you change it.`,
     ].join('\n');
 
     const queued = await enqueueNotificationOutbox({

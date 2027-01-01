@@ -293,6 +293,22 @@ export function StudentQrAttendanceView({
         </div>
       )}
 
+      {sessions.length === 0 && !confirmation && (
+        <div className="qr-student-banner done" style={{ marginBottom: 0 }}>
+          <div>
+            <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#52524E' }}>
+              Live QR / PIN Attendance
+            </div>
+            <div style={{ fontSize: 13, color: '#52524E', marginTop: 2 }}>
+              No live lecture QR or 6-digit PIN is open right now. When your teacher starts attendance on the smart screen, tap <strong>Mark Attendance</strong> here.
+            </div>
+          </div>
+          <button type="button" className="btn btn-sm" onClick={() => void loadActive()}>
+            Check Now
+          </button>
+        </div>
+      )}
+
       {sessions.map((s) => {
         const isDone =
           s.myRecord?.status === 'PRESENT' && (s.scanMode !== 'DUAL_SCAN' || Boolean(s.myRecord.checkOutAt));

@@ -62,3 +62,7 @@
 - All 8 portals (`Admin`, `Faculty`, `Student`, `Library`, `Parent`, `Exam`, `Finance`, `Communication`): switched sign-out from `location.assign` / `location.href =` to `window.location.replace('/erp')` (and cleared session hints) so Back can never resurrect prior logged-in portal states.
 - `modules/shivank-parent/frontend/src/ParentPortal.tsx`: Guarded fallback `"Admin Console"` button strictly to `IT_CELL_ADMIN` / `PRINCIPAL`.
 - Added automated regression guard in `shared/academics-core/test/coreIntegrity.test.mjs`.
+
+## Temp Password Reset Gate & Student QR Visibility Fixes (2027-01-01)
+- `modules/shivank-admin/backend/src/routes.ts`: Fixed `POST /users` and `POST /users/:id/reset-password` which previously saved `mustChangePassword: !isStudent` (letting reset students bypass `<StudentPasswordChange />`). Now sets `mustChangePassword: true` for ALL roles (including students) and invalidates active sessions + WebSockets on password reset.
+- `modules/dev-student/frontend/src/StudentPortal.tsx` & `modules/qr-attendance/frontend/src/StudentQrAttendanceView.tsx`: Surfaced lazy-loaded `StudentQrAttendanceView` (live camera QR + 6-digit PIN) directly on the Student Dashboard with a primary **Scan QR / Mark Attendance** button and an always-visible compact status bar when no lecture QR is open.
