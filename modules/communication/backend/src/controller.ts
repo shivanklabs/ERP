@@ -1,5 +1,9 @@
 import type { NextFunction, Request, Response } from 'express';
+import { z } from 'zod';
 import { actorFrom } from '../../../../shared/auth/backend/sessionAuth.js';
+import { BROADCAST_CATEGORIES, BROADCAST_PRIORITIES, NOTICE_FORMAT_MODES } from '../../database/models/CommBroadcast.js';
+import { resolveNoticeAudience } from './audienceScopeService.js';
+import { createSmartNotice, previewNoticeFormat } from './smartNoticeService.js';
 import {
   CommServiceError,
   createThread,
@@ -345,6 +349,98 @@ export async function handleAcknowledgeBroadcast(req: Request, res: Response, ne
     const { id } = threadIdParamsSchema.parse(req.params);
     const result = await acknowledgeBroadcast(actorFrom(res), id);
     res.json({ data: result });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+const manualOverrideSchema = z.object({
+  courseOfferingIds: z.array(z.string().regex(/^[a-f\d]{24}$/i)).max(50).optional(),
+  semester: z.coerce.number().int().min(1).max(12).nullable().optional(),
+  section: z.string().trim().max(8).optional(),
+  studentUserIds: z.array(z.string().regex(/^[a-f\d]{24}$/i)).max(300).optional(),
+  includeParents: z.boolean().optional(),
+}).strict();
+
+const resolveAudienceBodySchema = z.object({
+  title: z.string().trim().max(160).optional().default(''),
+  body: z.string().trim().min(1).max(2500),
+  category: z.enum(BROADCAST_CATEGORIES).optional(),
+  includeParents: z.boolean().optional(),
+  manualOverride: manualOverrideSchema.optional(),
+}).strict();
+
+const previewFormatBodySchema = z.object({
+  title: z.string().trim().max(160).default(''),
+  body: z.string().trim().min(1).max(2500),
+  category: z.enum(BROADCAST_CATEGORIES).default('GENERAL_NOTICE'),
+  formatMode: z.enum(NOTICE_FORMAT_MODES).default('FORMAL'),
+}).strict();
+
+const attachmentSchema = z.object({
+  fileId: z.string().trim().min(1).max(120),
+  filename: z.string().trim().min(1).max(180),
+  mimeType: z.string().trim().min(3).max(100),
+  sizeBytes: z.coerce.number().int().min(1).max(10_000_000),
+  kind: z.enum(['IMAGE', 'PDF']),
+}).strict();
+
+const createSmartNoticeBodySchema = z.object({
+  title: z.string().trim().min(2).max(160),
+  body: z.string().trim().min(3).max(2500),
+  editedFormattedBody: z.string().trim().max(4000).optional(),
+  category: z.enum(BROADCAST_CATEGORIES).default('GENERAL_NOTICE'),
+  priority: z.enum(BROADCAST_PRIORITIES).default('NORMAL'),
+  formatMode: z.enum(NOTICE_FORMAT_MODES).default('FORMAL'),
+  includeParents: z.boolean().optional(),
+  manualOverride: manualOverrideSchema.optional(),
+  requestCommonPortalPush: z.boolean().optional().default(false),
+  attachments: z.array(attachmentSchema).max(5).optional(),
+}).strict();
+
+/**
+ * Purpose: Deterministically resolve the scope-isolated target audience from text signals or manual selection.
+ * Inputs: Express Request with { title, body, category, includeParents, manualOverride }.
+ * Outputs: 200 JSON with confidence, counts, sampleRecipients, out-of-scope block summary, and selectableManualOptions.
+ * Side Effects: Read-only queries against shared/academics-core.
+ */
+export async function handleResolveNoticeAudience(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const input = resolveAudienceBodySchema.parse(req.body ?? {});
+    const data = await resolveNoticeAudience(actorFrom(res), input);
+    res.json({ data });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Generate a live editable formal or informal circular preview.
+ * Inputs: Express Request with { title, body, category, formatMode }.
+ * Outputs: 200 JSON FormattedNoticePayload.
+ * Side Effects: Read-only department/sequence lookup.
+ */
+export async function handlePreviewNoticeFormat(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const input = previewFormatBodySchema.parse(req.body ?? {});
+    const data = await previewNoticeFormat(actorFrom(res), input);
+    res.json({ data });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Publish (or route to PENDING_HOD) a Scope-Isolated Smart Notice via CommBroadcast + NotificationOutbox.
+ * Inputs: Express Request with validated Smart Notice payload.
+ * Outputs: 201 JSON created notice summary.
+ * Side Effects: Persists CommBroadcast, optional AuditLog, WS emit, and async NotificationOutbox jobs.
+ */
+export async function handleCreateSmartNotice(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const input = createSmartNoticeBodySchema.parse(req.body ?? {});
+    const data = await createSmartNotice(actorFrom(res), input);
+    res.status(201).json({ data });
   } catch (error) {
     handleError(error, res, next);
   }

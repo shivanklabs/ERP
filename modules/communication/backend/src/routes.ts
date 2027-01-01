@@ -4,6 +4,7 @@ import {
   handleAcknowledgeBroadcast,
   handleCreateBroadcast,
   handleCreateGroup,
+  handleCreateSmartNotice,
   handleCreateThread,
   handleGetDirectory,
   handleGetGroupDetail,
@@ -12,7 +13,9 @@ import {
   handleListBroadcasts,
   handleListGroups,
   handleListThreads,
+  handlePreviewNoticeFormat,
   handleRequestJoinGroup,
+  handleResolveNoticeAudience,
   handleReviewBroadcast,
   handleReviewGroupJoinRequest,
   handleSendCommunicatorPing,
@@ -20,6 +23,10 @@ import {
   handleSendMessage,
   handleUpdateStatus,
 } from './controller.js';
+import {
+  handleDownloadNoticeAttachment,
+  handleUploadNoticeAttachment,
+} from './noticeAttachments.js';
 
 /**
  * Purpose: Create the /api/comm Express router with authentication, CSRF protection, no-store headers, and injected rate limiting.
@@ -76,6 +83,15 @@ export function createCommunicationRouter(writeLimiter?: RequestHandler): Router
   router.post('/broadcasts', limitMiddleware, handleCreateBroadcast);
   router.patch('/broadcasts/:id/review', limitMiddleware, handleReviewBroadcast);
   router.post('/broadcasts/:id/ack', limitMiddleware, handleAcknowledgeBroadcast);
+
+  // Phase 1 Smart Notice Studio: scope-isolated auto-audience resolver, formalizer preview & send
+  router.post('/notices/resolve-audience', limitMiddleware, handleResolveNoticeAudience);
+  router.post('/notices/preview-format', limitMiddleware, handlePreviewNoticeFormat);
+  router.post('/notices/smart', limitMiddleware, handleCreateSmartNotice);
+
+  // Phase 2 Notice Photo/PDF Attachments (GridFS 3MB max, magic-byte check, recipient-only streaming)
+  router.post('/notices/attachments', limitMiddleware, handleUploadNoticeAttachment);
+  router.get('/notices/attachments/:fileId', handleDownloadNoticeAttachment);
 
   return router;
 }

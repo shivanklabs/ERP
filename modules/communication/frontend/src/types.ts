@@ -245,9 +245,19 @@ export type BroadcastCategory =
   | 'GENERAL_NOTICE'
   | 'URGENT_CIRCULAR';
 
+export interface CommBroadcastAttachment {
+  fileId: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  kind: 'IMAGE' | 'PDF';
+}
+
 export interface CommBroadcastItem {
   id: string;
   broadcastCode: string;
+  refNumber?: string;
+  formatMode?: 'FORMAL' | 'INFORMAL';
   title: string;
   body: string;
   category: BroadcastCategory;
@@ -256,6 +266,7 @@ export interface CommBroadcastItem {
   departmentId: string;
   department: { code: string; name: string } | null;
   targetAudience: 'ALL_DEPT' | 'STUDENTS' | 'FACULTY' | 'GROUP';
+  attachments?: CommBroadcastAttachment[];
   createdByName: string;
   createdByRole: string;
   reviewedByName: string;

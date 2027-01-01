@@ -735,10 +735,15 @@ export async function listBroadcasts(
     if (deptSet.length > 0) {
       query.departmentId = { $in: deptSet.map((id) => new Types.ObjectId(id)) };
     }
-    // Strict approval gate: students only ever see APPROVED official notices/datesheets.
+    // Strict approval gate + recipient isolation: students only see APPROVED notices targeted to them or untargeted dept-wide notices.
     const isLeadershipOrFaculty = scope.isHod || scope.isDean || scope.isFaculty || scope.isExamAdmin || scope.isFinanceStaff;
     if (!isLeadershipOrFaculty) {
       query.status = 'APPROVED';
+      query.$or = [
+        { 'targetScope.resolvedUserIds': new Types.ObjectId(ctx.id) },
+        { 'targetScope.resolvedUserIds': { $size: 0 } },
+        { targetScope: { $exists: false } },
+      ];
     }
   }
 
@@ -753,6 +758,8 @@ export async function listBroadcasts(
     return {
       id: String(b._id),
       broadcastCode: b.broadcastCode,
+      refNumber: b.refNumber ?? '',
+      formatMode: b.formatMode ?? 'FORMAL',
       title: b.title,
       body: b.body,
       category: b.category,
@@ -761,6 +768,7 @@ export async function listBroadcasts(
       departmentId: deptId,
       department: deptMap.get(deptId) ?? null,
       targetAudience: b.targetAudience,
+      attachments: Array.isArray(b.attachments) ? b.attachments : [],
       createdByName: b.createdByName,
       createdByRole: b.createdByRole,
       reviewedByName: b.reviewedByName,
