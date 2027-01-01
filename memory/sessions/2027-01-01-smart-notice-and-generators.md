@@ -49,3 +49,6 @@
 - `apps/web/src/main.tsx`: Removed stale `sessionStorage` jump-to-`/admin` shortcut and dead route helpers; `RootGateway` delegates directly to `<App initialPortal initialRoles />` at `/erp`.
 - `modules/dev-student/frontend/src/StudentPortal.tsx`: Keeps tab navigation purely in React state (no `/student/...` URL push).
 - `modules/yash-finance/frontend/src/FinancePortal.tsx`: Logout redirects to `/erp` instead of `/finance`.
+
+## Rulebook Update — Mandatory Pre-Merge Release Gate (2027-01-01)
+- Updated `AGENTS.md` **Zero-Bug Policy & Pre-Merge Build Gate** to require all 7 gates before merging any PR into `main`: `npm ci --dry-run --include=dev`, `npm run lint:boundaries`, `npm run build`, compiled `apps/api/dist/` relative-import check, all 11 test suites, Auth/RBAC check, and post-merge live `/api/health` confirmation.

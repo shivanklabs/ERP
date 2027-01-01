@@ -46,9 +46,15 @@
 ## Zero-Bug Policy & Pre-Merge Build Gate (Mandatory)
 
 - **Zero-bug standard:** Every AI agent and contributor must treat production stability as non-negotiable. Do not open, push as ready, or merge any PR with known compile errors, failing tests, runtime crashes, broken auth/CSRF flows, or unverified UI changes.
-- **Mandatory pre-merge build gate:** Before merging any PR into `main`, verify that both workspaces pass cleanly with zero errors:
-  - `npm run build` (`college-erp-web` `tsc --noEmit && vite build` AND `college-erp-api` `tsc`)
-  - All relevant module tests (`test:admin`, `test:parent`, `test:faculty`, `test:exam`, `test:comm`, `test:finance`)
+- **Mandatory pre-merge release gate (NO EXCEPTIONS before opening/merging ANY PR into `main`):** Every PR must pass ALL checks below cleanly with **zero errors** so production deploys never break on Render:
+  1. `npm ci --dry-run --include=dev` — confirms root `package.json` (including all `workspaces`) and `package-lock.json` are 100% in sync (prevents Render `EUSAGE` deploy failures!).
+  2. `npm run lint:boundaries` — confirms `0` cross-module import violations across `modules/`, `shared/`, and `apps/`.
+  3. `npm run build` (`college-erp-web` `tsc --noEmit && vite build` AND `college-erp-api` `tsc`).
+  4. Verify compiled `apps/api/dist/` has `0` unresolved relative `.js` imports (prevents runtime `ERR_MODULE_NOT_FOUND` crashes on start).
+  5. **All 11 test suites** (`test:admin`, `test:qr`, `test:comm`, `test:parent`, `test:faculty`, `test:exam`, `test:finance`, `test:student`, `test:library`, `test:core`, `test:hierarchy`) — `0` failures.
+  6. **Auth/RBAC & stealth check:** No route missing server-side `requireAuthenticated` / `requireAnyRole` / `CSRF`, and no unauthorized direct URL access or account enumeration introduced.
+  7. **Post-merge Render verification:** After merging into `main`, verify live `GET /api/health` returns `HTTP 200` with `db: "connected"` before considering the release complete.
+  - **Hard rule:** Never merge a PR blindly or on "looks fine". If ANY gate fails or is unverified, **STOP — do NOT merge** until the root cause is fixed and re-verified.
 - **React Rules of Hooks:** Always declare hooks (`useState`, `useEffect`, `useMemo`, `useCallback`, `useRef`) unconditionally at the top of every component — **never** after an early `return` or inside a conditional branch (prevents `Minified React error #310` post-login crashes).
 - **Auth, CSRF & Shared UI Contract Checks:**
   - Verify props against actual component signatures in `shared/components/src/` before rendering (`SwissAuthCard`, `StatusBadge`, `EmptyState`, `InlineNotice`, `DialogModal`, `SectionBlock`, `LoadingState`).
