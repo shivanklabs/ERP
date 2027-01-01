@@ -744,13 +744,16 @@ describe('Admin & Auth HTTP integration (MongoDB-backed)', () => {
     assert.ok((deptA.classCount ?? 0) >= 1);
 
     const overview = await admin.request<{
+      leadership: { hod: { loginId: string; staffDetails?: { designation?: string } } | null; deans: Array<{ loginId: string }> };
       counts: { programs: number; courses: number; classes: number; timetableSlots: number };
       programs: Array<{ code: string; description: string; highlights: string[]; totalSeats: number; courseCount: number }>;
       courses: Array<{ courseCode: string; programCode: string; section: string; description: string }>;
       classes: Array<{ classId: string; courseCount: number; timetableCount: number }>;
+      students: Array<{ studentId: string; admissionBatch: string; attendancePercent: number | null; guardianPhone: string }>;
       timetable: Array<{ courseCode: string; classId: string }>;
     }>(`/api/admin/departments/${deptAId}/overview`);
     assert.equal(overview.status, 200);
+    assert.ok(overview.body.data?.leadership);
     assert.ok((overview.body.data?.counts.programs ?? 0) >= 1);
     assert.ok((overview.body.data?.counts.courses ?? 0) >= 1);
     assert.ok((overview.body.data?.counts.classes ?? 0) >= 1);

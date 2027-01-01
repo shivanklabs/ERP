@@ -453,38 +453,83 @@ export default function HodControlPanel({
           {depts.length === 0 ? (
             <EmptyState message="No departments assigned yet." />
           ) : (
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead><tr><th>Code</th><th>Department</th><th>Current HOD</th><th>Programs</th><th>Courses</th><th>Classes</th><th>Students</th><th>Faculty</th><th>Action</th></tr></thead>
-                <tbody>
-                  {depts.map((d) => (
-                    <tr key={d.id}>
-                      <td className="tabular-nums"><strong>{d.code}</strong></td>
-                      <td>{d.name}</td>
-                      <td>{d.hodName ? `${d.hodName} (${d.hodLoginId ?? ''})` : 'Not assigned'}</td>
-                      <td className="tabular-nums">{d.programCount ?? 0}</td>
-                      <td className="tabular-nums">{d.courseCount ?? 0}</td>
-                      <td className="tabular-nums">{d.classCount ?? 0}</td>
-                      <td className="tabular-nums">{d.studentCount}</td>
-                      <td className="tabular-nums">{d.facultyCount}</td>
-                      <td>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                          <button type="button" className="btn btn-sm btn-primary" onClick={() => setExploreDept(d)}>
-                            Explore
-                          </button>
-                          <button
-                            type="button"
-                            className="table-action"
-                            onClick={() => { setSelectedDeptId(d.id); setTab('defaulters'); }}
-                          >
-                            Defaulters
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div style={{ display: 'grid' }}>
+              {depts.map((d) => (
+                <div
+                  key={d.id}
+                  style={{
+                    padding: '14px 16px',
+                    borderBottom: '1px solid var(--border-grid)',
+                    display: 'grid',
+                    gap: 8,
+                    background: 'var(--bg-surface)',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => setExploreDept(d)}
+                        style={{
+                          background: 'none',
+                          border: 0,
+                          padding: 0,
+                          cursor: 'pointer',
+                          fontSize: 16,
+                          fontWeight: 700,
+                          color: 'var(--ink-black)',
+                          textAlign: 'left',
+                        }}
+                      >
+                        {d.name}
+                      </button>
+                      <span
+                        className="tabular-nums"
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          padding: '2px 9px',
+                          borderRadius: 'var(--radius-pill)',
+                          border: '1px solid var(--border-grid)',
+                          background: 'var(--bg-paper)',
+                          color: 'var(--ink-secondary)',
+                        }}
+                      >
+                        {d.code}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => setExploreDept(d)}>
+                        Open Department
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => { setSelectedDeptId(d.id); setTab('defaulters'); }}
+                      >
+                        Defaulters
+                      </button>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', fontSize: 13 }}>
+                    <div>
+                      <span className="secondary-text">HOD: </span>
+                      <strong>{d.hodName ? `${d.hodName} (${d.hodLoginId ?? ''})` : 'Not assigned'}</strong>
+                    </div>
+                    <div className="secondary-text tabular-nums" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <span>{d.programCount ?? 0} Programs</span>
+                      <span>·</span>
+                      <span>{d.courseCount ?? 0} Courses</span>
+                      <span>·</span>
+                      <span>{d.classCount ?? 0} Classes</span>
+                      <span>·</span>
+                      <span>{d.studentCount} Students</span>
+                      <span>·</span>
+                      <span>{d.facultyCount} Faculty</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </SectionBlock>

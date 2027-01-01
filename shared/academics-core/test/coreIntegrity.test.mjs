@@ -190,4 +190,27 @@ describe('Batch 1 & Batch 3 Security Regression Guards', () => {
     assert.match(qrView, /campusos:qr-feature-hint-seen:v1/);
     assert.match(qrView, /Refresh Live Sessions/);
   });
+
+  it('returns full department profile cards (leadership, staffDetails, student contact/guardian/attendance) without clipped directory tables', () => {
+    const catalogSrc = readFileSync(new URL('../departmentCatalog.ts', import.meta.url), 'utf8');
+    const adminRoutes = readFileSync(new URL('../../../modules/shivank-admin/backend/src/routes.ts', import.meta.url), 'utf8');
+    const hodRoutes = readFileSync(new URL('../../../modules/shivank-faculty/backend/src/hodManagementRoutes.ts', import.meta.url), 'utf8');
+    const adminDepts = readFileSync(new URL('../../../modules/shivank-admin/frontend/src/admin/AdminDepartmentsView.tsx', import.meta.url), 'utf8');
+    const catalogUi = readFileSync(new URL('../../../modules/shivank-admin/frontend/src/admin/DepartmentCatalogPanel.tsx', import.meta.url), 'utf8');
+
+    assert.match(catalogSrc, /leadership:\s*\{\s*hod,\s*deans\s*\}/);
+    assert.match(catalogSrc, /AttendanceRecord\.aggregate/);
+    assert.match(catalogSrc, /guardianContactName/);
+    assert.match(catalogSrc, /guardianPhone/);
+    assert.match(catalogSrc, /currentAddress/);
+    assert.match(adminRoutes, /\.select\('_id loginId displayName email avatarUrl status assignments staffDetails'\)/);
+    assert.match(hodRoutes, /\.select\('_id loginId displayName email avatarUrl status assignments staffDetails'\)/);
+    assert.doesNotMatch(hodRoutes, /\.select\([^)]*passwordHash/);
+    assert.match(adminDepts, /Open Department/);
+    assert.doesNotMatch(adminDepts, /<th>Programs<\/th>/);
+    assert.match(catalogUi, /StaffProfileCard/);
+    assert.match(catalogUi, /StudentProfileCard/);
+    assert.match(catalogUi, /1\. Department Leadership/);
+    assert.match(catalogUi, /6\. Students — Full Details/);
+  });
 });

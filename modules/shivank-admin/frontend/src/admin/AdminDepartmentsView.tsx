@@ -377,90 +377,124 @@ export function Departments({
           }
         />
 
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Department</th>
-                <th>Code</th>
-                <th>HOD &amp; Dean</th>
-                <th>Programs</th>
-                <th>Courses</th>
-                <th>Classes</th>
-                <th>Students</th>
-                <th>Faculty</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((item) => (
-                <tr key={item._id}>
-                  <td>
-                    <div className="primary-text">{item.name}</div>
-                    <div className="secondary-text">{item.description || '—'}</div>
-                  </td>
-                  <td className="tabular-nums">{item.code}</td>
-                  <td>
-                    <div>
-                      <span>{item.hodName || 'Not assigned'} </span>
-                      <button type="button" className="table-action" title="Assign HOD" onClick={() => void assignHod(item)}>
-                        {item.hodName ? 'Change' : 'Assign'}
-                      </button>
-                      {item.hodName && (
-                        <>
-                          {' '}
-                          <button
-                            type="button"
-                            className="table-action"
-                            style={{ color: '#B83232' }}
-                            title="Remove HOD"
-                            onClick={() => void removeHod(item)}
-                          >
-                            Remove
-                          </button>
-                        </>
-                      )}
-                    </div>
-                    {Array.isArray(item.deanNames) && item.deanNames.length > 0 && (
-                      <div className="secondary-text" style={{ fontSize: 11 }}>Dean: {item.deanNames.join(', ')}</div>
-                    )}
-                  </td>
-                  <td className="tabular-nums">{item.programCount ?? 0}</td>
-                  <td className="tabular-nums">{item.courseCount ?? 0}</td>
-                  <td className="tabular-nums">{item.classCount ?? 0}</td>
-                  <td className="tabular-nums">{item.studentCount ?? 0}</td>
-                  <td className="tabular-nums">
-                    <span>{item.facultyCount ?? 0} </span>
+        <div style={{ display: 'grid' }}>
+          {shown.map((item) => (
+            <div
+              key={item._id}
+              style={{
+                padding: '16px 20px',
+                borderBottom: '1px solid var(--border-grid)',
+                display: 'grid',
+                gap: 10,
+                background: 'var(--bg-surface)',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+                <div style={{ minWidth: 0, flex: '1 1 280px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <button
                       type="button"
-                      className="table-action"
-                      title="View or manage faculty in this department"
-                      onClick={() => void openFacultyManager(item)}
+                      onClick={() => openDepartmentOverview(item)}
+                      style={{
+                        background: 'none',
+                        border: 0,
+                        padding: 0,
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        fontSize: 17,
+                        fontWeight: 700,
+                        color: 'var(--ink-black)',
+                      }}
                     >
-                      Manage
+                      {item.name}
                     </button>
-                  </td>
-                  <td><StatusBadge status={item.status} /></td>
-                  <td>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      <button type="button" className="btn btn-sm btn-primary" onClick={() => openDepartmentOverview(item)}>Explore</button>
-                      <button type="button" className="btn btn-sm" onClick={() => open(item)}>Edit</button>
-                      <button
-                        type="button"
-                        className="table-action"
-                        title={item.status === 'active' ? 'Deactivate' : 'Activate'}
-                        onClick={() => void toggle(item)}
-                      >
-                        <SwissIcon name="power" size={13} />
-                        {item.status === 'active' ? 'Deactivate' : 'Activate'}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                    <span
+                      className="tabular-nums"
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 700,
+                        padding: '2px 9px',
+                        borderRadius: 'var(--radius-pill)',
+                        border: '1px solid var(--border-grid)',
+                        background: 'var(--bg-paper)',
+                        color: 'var(--ink-secondary)',
+                      }}
+                    >
+                      {item.code}
+                    </span>
+                    <StatusBadge status={item.status} />
+                  </div>
+                  {item.description && (
+                    <div className="secondary-text" style={{ marginTop: 4, fontSize: 13 }}>{item.description}</div>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button type="button" className="btn btn-sm btn-primary" onClick={() => openDepartmentOverview(item)}>
+                    Open Department
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => open(item)}>Edit</button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    title={item.status === 'active' ? 'Deactivate' : 'Activate'}
+                    onClick={() => void toggle(item)}
+                  >
+                    <SwissIcon name="power" size={13} />
+                    {item.status === 'active' ? 'Deactivate' : 'Activate'}
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 13 }}>
+                <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <div>
+                    <span className="secondary-text">HOD: </span>
+                    <strong>{item.hodName || 'Not assigned'}</strong>{' '}
+                    <button type="button" className="table-action" title="Assign HOD" onClick={() => void assignHod(item)}>
+                      {item.hodName ? 'Change' : 'Assign'}
+                    </button>
+                    {item.hodName && (
+                      <>
+                        {' '}
+                        <button
+                          type="button"
+                          className="table-action"
+                          style={{ color: 'var(--accent-academic)' }}
+                          title="Remove HOD"
+                          onClick={() => void removeHod(item)}
+                        >
+                          Remove
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  <div>
+                    <span className="secondary-text">Dean: </span>
+                    <strong>{Array.isArray(item.deanNames) && item.deanNames.length > 0 ? item.deanNames.join(', ') : '—'}</strong>
+                  </div>
+                </div>
+                <div className="secondary-text tabular-nums" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span>{item.programCount ?? 0} Programs</span>
+                  <span>·</span>
+                  <span>{item.courseCount ?? 0} Courses</span>
+                  <span>·</span>
+                  <span>{item.classCount ?? 0} Classes</span>
+                  <span>·</span>
+                  <span>{item.studentCount ?? 0} Students</span>
+                  <span>·</span>
+                  <span>{item.facultyCount ?? 0} Faculty</span>
+                  <button
+                    type="button"
+                    className="table-action"
+                    title="View or manage faculty in this department"
+                    onClick={() => void openFacultyManager(item)}
+                  >
+                    Manage Faculty
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
           {loading && <EmptyState message="Loading departments…" />}
           {!loading && !shown.length && <EmptyState message="No departments match this search." />}
         </div>

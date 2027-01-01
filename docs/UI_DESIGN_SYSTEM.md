@@ -56,10 +56,11 @@ All portals must reference centralized CSS variables defined in `apps/web/src/st
   - **Body / Table Text:** `13px–14px`, weight `400` (`500` for primary cell identifiers), line-height `1.5`.
   - **Table Headers:** `11px`, uppercase, weight `600`, letter-spacing `0.06em`, color `#76756F`.
 
-### Geometry & Elevation
-- **Radius:** Sharp institutional precision — `2px` on inputs/buttons/badges, `4px` max on panels/dialogs (never `12px–16px` bubbly cards).
-- **Borders:** `1px solid var(--border-grid)` (`#D9D8D2`).
-- **Shadows:** Flat by default; modals use at most a crisp `1px solid #171717` or `0 12px 32px rgba(23, 23, 23, 0.12)` backdrop separation.
+### Geometry & Elevation (Updated 2027-01-01 — Soft Swiss Paper)
+- **Radius:** Refined Soft Swiss precision — `8px` (`--radius-xs`) on controls/inputs/buttons/avatars/nav items, `12px` (`--radius-sm`) on panels/cards/modals, `999px` (`--radius-pill`) on status pills & quick-jump tags.
+- **Borders:** Soft hairline `1px solid var(--border-grid)` (`#E5E3DC`).
+- **Shadows:** Gentle paper lift (`--shadow-soft: 0 1px 2px rgba(23, 23, 23, 0.04), 0 4px 12px rgba(23, 23, 23, 0.025)`) on panels/active nav; modals use `--shadow-modal`.
+- **Scrollbars & Rhythm:** Slim `6px` transparent-track scrollbars (`scrollbar-width: thin`). Unified `36px` standard control height (`30px` compact).
 
 ---
 

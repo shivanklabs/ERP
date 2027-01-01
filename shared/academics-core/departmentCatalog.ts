@@ -1,19 +1,34 @@
 import mongoose from 'mongoose';
 import { Department } from '../../modules/shivank-admin/database/models/Department.js';
 import { Program } from '../../modules/shivank-admin/database/models/Program.js';
+import { AttendanceRecord } from './models/AttendanceRecord.js';
 import { CourseOffering } from './models/CourseOffering.js';
 import { StudentEnrollment } from './models/StudentEnrollment.js';
 import { StudentProfile } from './models/StudentProfile.js';
 import { TimetableSlot, WEEK_DAYS } from './models/TimetableSlot.js';
+
+export interface CatalogStaffDetails {
+  employeeCode: string;
+  designation: string;
+  qualification: string;
+  specialization: string;
+  experienceYears: number;
+  joiningDate: string;
+  phone: string;
+  alternateEmail: string;
+  currentAddress: string;
+}
 
 export interface CatalogFacultyRef {
   _id: string;
   loginId: string;
   displayName: string;
   email: string;
+  avatarUrl?: string;
   status: string;
   roles: string[];
   classIds: string[];
+  staffDetails?: Partial<CatalogStaffDetails>;
 }
 
 export interface CatalogBindingRef {
@@ -90,6 +105,18 @@ export interface CatalogStudentItem {
   semester: number;
   program: string;
   programId: string | null;
+  academicYear: string;
+  admissionBatch: string;
+  mentorName: string;
+  collegeEmail: string;
+  phone: string;
+  alternateEmail: string;
+  guardianContactName: string;
+  guardianPhone: string;
+  currentAddress: string;
+  attendedClasses: number;
+  totalClasses: number;
+  attendancePercent: number | null;
   status: string;
 }
 
@@ -101,7 +128,7 @@ export interface CatalogClassItem {
   studentCount: number;
   courseCount: number;
   timetableCount: number;
-  mentors: Array<{ id: string; loginId: string; displayName: string; email: string }>;
+  mentors: Array<{ id: string; loginId: string; displayName: string; email: string; phone: string; designation: string }>;
   faculty: Array<{ id: string; loginId: string; displayName: string; email: string; courses: string[] }>;
   courseCodes: string[];
   students: CatalogStudentItem[];
@@ -109,11 +136,16 @@ export interface CatalogClassItem {
 }
 
 export interface CatalogFacultyItem extends CatalogFacultyRef {
+  staffDetails: CatalogStaffDetails;
   assignedCourses: Array<{ id: string; courseCode: string; title: string; classId: string; section: string }>;
 }
 
 export interface DepartmentCatalogDetail {
   department: { _id: string; code: string; name: string; description: string; status: string };
+  leadership: {
+    hod: CatalogFacultyItem | null;
+    deans: CatalogFacultyItem[];
+  };
   counts: {
     programs: number;
     courses: number;
@@ -194,10 +226,30 @@ export async function getDepartmentCatalogCounts(
 }
 
 /**
- * Purpose: Build the full top-down Department -> Program -> Course -> Class/Section catalog including students, faculty, mentors, and fixed timetable matching.
+ * Purpose: Normalize partial Mongoose staffDetails subdocument into safe explicit strings/numbers.
+ * Inputs: Optional partial CatalogStaffDetails object.
+ * Outputs: Complete CatalogStaffDetails object with empty defaults.
+ * Side Effects: None.
+ */
+function normalizeStaffDetails(raw?: Partial<CatalogStaffDetails>): CatalogStaffDetails {
+  return {
+    employeeCode: raw?.employeeCode ?? '',
+    designation: raw?.designation ?? '',
+    qualification: raw?.qualification ?? '',
+    specialization: raw?.specialization ?? '',
+    experienceYears: typeof raw?.experienceYears === 'number' ? raw.experienceYears : 0,
+    joiningDate: raw?.joiningDate ?? '',
+    phone: raw?.phone ?? '',
+    alternateEmail: raw?.alternateEmail ?? '',
+    currentAddress: raw?.currentAddress ?? '',
+  };
+}
+
+/**
+ * Purpose: Build the full top-down Department -> Program -> Course -> Class/Section catalog including leadership, full staff/student profile cards, attendance %, mentors, and fixed timetable matching.
  * Inputs: Target departmentId string plus pre-loaded authorized faculty/mentor user refs and course teaching bindings.
  * Outputs: DepartmentCatalogDetail object, or null if the department does not exist.
- * Side Effects: Executes parallel read-only queries on Department, Program, CourseOffering, StudentProfile, StudentEnrollment, and TimetableSlot.
+ * Side Effects: Executes parallel read-only queries on Department, Program, CourseOffering, StudentProfile, StudentEnrollment, AttendanceRecord, and TimetableSlot.
  */
 export async function getDepartmentCatalogDetail(
   departmentId: string,
@@ -209,7 +261,7 @@ export async function getDepartmentCatalogDetail(
   if (!mongoose.isValidObjectId(departmentId)) return null;
   const deptId = new mongoose.Types.ObjectId(departmentId);
   const department = await Department.findOne({ _id: deptId, deletedAt: null })
-    .select('_id code name description status')
+    .select('_id code name description status hodUserId')
     .lean();
   if (!department) return null;
 
@@ -224,13 +276,16 @@ export async function getDepartmentCatalogDetail(
       .limit(300)
       .lean(),
     StudentProfile.find({ departmentId: deptId, deletedAt: null })
-      .select('studentId rollNumber fullName classId semester program programId status')
+      .select(
+        'studentId rollNumber fullName classId semester program programId academicYear admissionBatch mentorName collegeEmail phone alternateEmail guardianContactName guardianPhone currentAddress status',
+      )
       .sort({ classId: 1, rollNumber: 1 })
       .limit(600)
       .lean(),
   ]);
 
   const courseIds = courses.map((c) => c._id);
+  const studentIds = students.map((s) => s.studentId);
   const classIdSet = new Set<string>();
   const courseCodeSet = new Set<string>();
   for (const c of courses) {
@@ -248,7 +303,7 @@ export async function getDepartmentCatalogDetail(
   if (allClassIds.length) timetableOr.push({ classId: { $in: allClassIds } });
   if (allCourseCodes.length) timetableOr.push({ courseCode: { $in: allCourseCodes } });
 
-  const [enrollmentCounts, rawTimetable] = await Promise.all([
+  const [enrollmentCounts, rawTimetable, attendanceAgg] = await Promise.all([
     courseIds.length
       ? StudentEnrollment.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
           { $match: { courseOfferingId: { $in: courseIds }, status: 'enrolled', deletedAt: null } },
@@ -260,6 +315,12 @@ export async function getDepartmentCatalogDetail(
           .select('dayOfWeek startTime endTime courseCode courseTitle classId semester room slotType facultyName')
           .limit(400)
           .lean()
+      : Promise.resolve([]),
+    studentIds.length
+      ? AttendanceRecord.aggregate<{ _id: string; attended: number; total: number }>([
+          { $match: { studentId: { $in: studentIds }, deletedAt: null } },
+          { $group: { _id: '$studentId', attended: { $sum: '$attendedClasses' }, total: { $sum: '$totalClasses' } } },
+        ])
       : Promise.resolve([]),
   ]);
 
@@ -295,30 +356,50 @@ export async function getDepartmentCatalogDetail(
     bindingsByCourse.set(b.courseOfferingId, list);
   }
 
-  const mentorsByClass = new Map<string, Array<{ id: string; loginId: string; displayName: string; email: string }>>();
+  const attendanceMap = new Map(attendanceAgg.map((a) => [a._id, { attended: a.attended, total: a.total }]));
+  const mentorsByClass = new Map<
+    string,
+    Array<{ id: string; loginId: string; displayName: string; email: string; phone: string; designation: string }>
+  >();
   for (const u of options.facultyUsers) {
     if (!u.roles.includes('CLASS_MENTOR')) continue;
+    const sd = normalizeStaffDetails(u.staffDetails);
     for (const cls of u.classIds) {
       const norm = cls.trim().toUpperCase();
       if (!norm) continue;
       const list = mentorsByClass.get(norm) ?? [];
       if (!list.some((m) => m.id === u._id)) {
-        list.push({ id: u._id, loginId: u.loginId, displayName: u.displayName, email: u.email });
+        list.push({ id: u._id, loginId: u.loginId, displayName: u.displayName, email: u.email, phone: sd.phone, designation: sd.designation });
       }
       mentorsByClass.set(norm, list);
     }
   }
 
-  const mappedStudents: CatalogStudentItem[] = students.map((s) => ({
-    studentId: s.studentId,
-    rollNumber: s.rollNumber,
-    fullName: s.fullName,
-    classId: s.classId.toUpperCase(),
-    semester: s.semester,
-    program: s.program ?? '',
-    programId: s.programId ? String(s.programId) : null,
-    status: s.status,
-  }));
+  const mappedStudents: CatalogStudentItem[] = students.map((s) => {
+    const att = attendanceMap.get(s.studentId) ?? { attended: 0, total: 0 };
+    return {
+      studentId: s.studentId,
+      rollNumber: s.rollNumber,
+      fullName: s.fullName,
+      classId: s.classId.toUpperCase(),
+      semester: s.semester,
+      program: s.program ?? '',
+      programId: s.programId ? String(s.programId) : null,
+      academicYear: s.academicYear ?? '',
+      admissionBatch: s.admissionBatch ?? '',
+      mentorName: s.mentorName ?? '',
+      collegeEmail: s.collegeEmail ?? '',
+      phone: s.phone ?? '',
+      alternateEmail: s.alternateEmail ?? '',
+      guardianContactName: s.guardianContactName ?? '',
+      guardianPhone: s.guardianPhone ?? '',
+      currentAddress: s.currentAddress ?? '',
+      attendedClasses: att.attended,
+      totalClasses: att.total,
+      attendancePercent: att.total > 0 ? Math.round((att.attended / att.total) * 1000) / 10 : null,
+      status: s.status,
+    };
+  });
 
   const mappedCourses: CatalogCourseItem[] = courses.map((c) => {
     const cid = String(c._id);
@@ -396,8 +477,16 @@ export async function getDepartmentCatalogDetail(
 
   const mappedFaculty: CatalogFacultyItem[] = options.facultyUsers.map((u) => ({
     ...u,
+    staffDetails: normalizeStaffDetails(u.staffDetails),
     assignedCourses: facultyCoursesMap.get(u._id) ?? [],
   }));
+
+  const hodIdStr = department.hodUserId ? String(department.hodUserId) : '';
+  const hod =
+    mappedFaculty.find((u) => hodIdStr && u._id === hodIdStr) ??
+    mappedFaculty.find((u) => u.roles.includes('HOD')) ??
+    null;
+  const deans = mappedFaculty.filter((u) => u.roles.includes('DEAN'));
 
   const classes: CatalogClassItem[] = allClassIds.map((cls) => {
     const clsCourses = mappedCourses.filter((c) => c.classId === cls);
@@ -447,6 +536,7 @@ export async function getDepartmentCatalogDetail(
       description: department.description ?? '',
       status: department.status,
     },
+    leadership: { hod, deans },
     counts: {
       programs: mappedPrograms.length,
       courses: mappedCourses.length,

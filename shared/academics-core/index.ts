@@ -27,6 +27,7 @@ export { updateStudentDisplayPreferences } from './studentCore.js';
 export {
   getDepartmentCatalogCounts,
   getDepartmentCatalogDetail,
+  type CatalogStaffDetails,
   type CatalogFacultyRef,
   type CatalogBindingRef,
   type DepartmentCatalogCounts,

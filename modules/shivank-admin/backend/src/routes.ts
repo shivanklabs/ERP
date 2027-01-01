@@ -662,7 +662,7 @@ adminRouter.get('/departments/:id/overview', requireAnyRole(...adminRoles), asyn
         deletedAt: null,
         assignments: { $elemMatch: { role: { $in: ['DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR'] }, departmentId: deptId } },
       })
-        .select('_id loginId displayName email status assignments')
+        .select('_id loginId displayName email avatarUrl status assignments staffDetails')
         .sort({ displayName: 1 })
         .limit(250)
         .lean(),
@@ -698,11 +698,13 @@ adminRouter.get('/departments/:id/overview', requireAnyRole(...adminRoles), asyn
           loginId: u.loginId,
           displayName: u.displayName,
           email: u.email ?? '',
+          avatarUrl: u.avatarUrl ?? '',
           status: u.status,
           roles: Array.from(new Set(deptAssignments.map((a) => a.role))),
           classIds: deptAssignments
             .filter((a) => a.role === 'CLASS_MENTOR' && typeof a.classId === 'string' && a.classId.trim())
             .map((a) => a.classId!.trim().toUpperCase()),
+          staffDetails: u.staffDetails ?? {},
         };
       }),
       bindings: bindingRows.map((b) => {

@@ -163,7 +163,7 @@ hodManagementRouter.get('/departments/:departmentId/catalog', async (req, res, n
         deletedAt: null,
         assignments: { $elemMatch: { role: { $in: ['DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR'] }, departmentId: deptOid } },
       })
-        .select('_id loginId displayName email status assignments')
+        .select('_id loginId displayName email avatarUrl status assignments staffDetails')
         .sort({ displayName: 1 })
         .limit(250)
         .lean(),
@@ -197,11 +197,13 @@ hodManagementRouter.get('/departments/:departmentId/catalog', async (req, res, n
           loginId: u.loginId,
           displayName: u.displayName,
           email: u.email ?? '',
+          avatarUrl: u.avatarUrl ?? '',
           status: u.status,
           roles: Array.from(new Set(deptAssignments.map((a) => a.role))),
           classIds: deptAssignments
             .filter((a) => a.role === 'CLASS_MENTOR' && typeof a.classId === 'string' && a.classId.trim())
             .map((a) => a.classId!.trim().toUpperCase()),
+          staffDetails: u.staffDetails ?? {},
         };
       }),
       bindings: bindingRows.map((b) => {

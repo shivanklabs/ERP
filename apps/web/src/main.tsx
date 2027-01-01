@@ -221,6 +221,7 @@ function RootGateway({ onBackToWebsite }: { onRoute?: (path: string) => void; on
             className="input"
             id="root-loginId"
             autoComplete="username"
+            placeholder="e.g. STU-2026-001 or FAC-NAME"
             value={loginId}
             onChange={(e) => setLoginId(e.target.value)}
             required
@@ -233,6 +234,7 @@ function RootGateway({ onBackToWebsite }: { onRoute?: (path: string) => void; on
             id="root-password"
             type="password"
             autoComplete="current-password"
+            placeholder="Enter your password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
@@ -255,20 +257,30 @@ function RootGateway({ onBackToWebsite }: { onRoute?: (path: string) => void; on
         <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>
           Only for Faculty &amp; Academic Staff. Student &amp; Parent accounts are issued by the college.
         </div>
-        <button
-          type="button"
-          className="btn btn-sm"
-          style={{ width: '100%', marginTop: 8 }}
-          onClick={() => setShowForgot(true)}
-        >
-          Forgot Login ID / Password?
-        </button>
+        <div style={{ textAlign: 'center', marginTop: 10 }}>
+          <button
+            type="button"
+            onClick={() => setShowForgot(true)}
+            style={{
+              background: 'none',
+              border: 0,
+              padding: '4px 6px',
+              color: 'var(--accent-red)',
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            Forgot Login ID / Password?
+          </button>
+        </div>
       </div>
       {onBackToWebsite && (
         <div className="helper" style={{ marginTop: 10 }}>
           <button
             type="button"
             className="btn btn-sm"
+            style={{ width: '100%' }}
             onClick={onBackToWebsite}
           >
             Back to DPG Degree College Website

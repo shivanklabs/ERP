@@ -2,12 +2,10 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import {
   DialogModal,
   EmptyState,
-  FilterToolbar,
   FormField,
   InlineNotice,
   PageHeader,
   SectionBlock,
-  StatStrip,
   StatusBadge,
   SwissIcon,
 } from '../../../../../shared/components/src';
@@ -20,6 +18,18 @@ export interface CatalogDepartmentSummary {
   description?: string;
   hodName?: string | null;
   deanNames?: string[];
+}
+
+interface CatalogStaffDetails {
+  employeeCode: string;
+  designation: string;
+  qualification: string;
+  specialization: string;
+  experienceYears: number;
+  joiningDate: string;
+  phone: string;
+  alternateEmail: string;
+  currentAddress: string;
 }
 
 interface CatalogProgram {
@@ -42,6 +52,8 @@ interface CatalogPerson {
   loginId: string;
   displayName: string;
   email: string;
+  phone?: string;
+  designation?: string;
 }
 
 interface CatalogCourse {
@@ -72,6 +84,18 @@ interface CatalogStudent {
   semester: number;
   program: string;
   programId: string | null;
+  academicYear: string;
+  admissionBatch: string;
+  mentorName: string;
+  collegeEmail: string;
+  phone: string;
+  alternateEmail: string;
+  guardianContactName: string;
+  guardianPhone: string;
+  currentAddress: string;
+  attendedClasses: number;
+  totalClasses: number;
+  attendancePercent: number | null;
   status: string;
 }
 
@@ -109,13 +133,19 @@ interface CatalogFaculty {
   loginId: string;
   displayName: string;
   email: string;
+  avatarUrl?: string;
   status: string;
   roles: string[];
+  staffDetails: CatalogStaffDetails;
   assignedCourses: Array<{ id: string; courseCode: string; title: string; classId: string; section: string }>;
 }
 
 interface DepartmentCatalogPayload {
   department: { _id: string; code: string; name: string; description: string; status: string };
+  leadership: {
+    hod: CatalogFaculty | null;
+    deans: CatalogFaculty[];
+  };
   counts: {
     programs: number;
     courses: number;
@@ -131,8 +161,6 @@ interface DepartmentCatalogPayload {
   students: CatalogStudent[];
   timetable: CatalogTimetable[];
 }
-
-type CatalogTab = 'programs' | 'courses' | 'classes' | 'faculty' | 'timetable';
 
 /**
  * Purpose: Parse comma- or newline-separated highlight bullets into a clean trimmed array (max 10 items).
@@ -150,11 +178,211 @@ function parseHighlights(raw: string): string[] {
 }
 
 /**
- * Purpose: Full-width inline Department -> Program -> Course -> Class/Section drill-down shared by Admin and Dean/HOD portals.
- * Displays live counts, course offerings/highlights, assigned faculty, class mentors, students, and weekly timetable,
- * plus inline Create/Edit dialogs for Programs and Courses/Classes within the actor's permission scope.
+ * Purpose: Derive 1–2 uppercase initials for clean monochrome profile card avatars.
+ * Inputs: Person display name.
+ * Outputs: Uppercase initials string.
+ * Side Effects: None.
+ */
+function cardInitials(name: string): string {
+  return (name || '?')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('');
+}
+
+/**
+ * Purpose: Render a consistent Swiss Academic key-value metadata item inside a profile card.
+ * Inputs: Label string and value string (falls back to em-dash when empty).
+ * Outputs: Metadata cell JSX element.
+ * Side Effects: None.
+ */
+function DetailField({ label, value, mono }: { label: string; value?: string | number | null; mono?: boolean }) {
+  const display = value === null || value === undefined || value === '' ? '—' : String(value);
+  return (
+    <div style={{ minWidth: 0 }}>
+      <div style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--ink-muted)' }}>
+        {label}
+      </div>
+      <div
+        className={mono ? 'tabular-nums' : undefined}
+        style={{ fontSize: 13, color: display === '—' ? 'var(--ink-muted)' : 'var(--ink-primary)', overflowWrap: 'anywhere', marginTop: 1 }}
+      >
+        {display}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Purpose: Render a complete staff/leadership profile card displaying role, login ID, contact info, designation, qualification, experience, address, and assigned courses.
+ * Inputs: CatalogFaculty object and optional roleOverride eyebrow string (e.g. 'HEAD OF DEPARTMENT').
+ * Outputs: Swiss Academic profile card JSX element.
+ * Side Effects: None.
+ */
+function StaffProfileCard({ person, roleLabel }: { person: CatalogFaculty; roleLabel?: string }) {
+  const sd = person.staffDetails;
+  const hasPhoto = Boolean(person.avatarUrl && (person.avatarUrl.startsWith('data:image/') || person.avatarUrl.startsWith('https://')));
+  return (
+    <div
+      style={{
+        border: '1px solid var(--border-grid)',
+        borderRadius: 'var(--radius-sm)',
+        boxShadow: 'var(--shadow-soft)',
+        background: 'var(--bg-surface)',
+        padding: 18,
+        display: 'grid',
+        gap: 12,
+      }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+          {hasPhoto ? (
+            <img
+              src={person.avatarUrl}
+              alt={person.displayName}
+              style={{ width: 42, height: 42, objectFit: 'cover', borderRadius: 'var(--radius-xs)', border: '1px solid var(--border-grid)', flexShrink: 0 }}
+            />
+          ) : (
+            <div
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 'var(--radius-xs)',
+                border: '1px solid var(--border-grid)',
+                background: 'var(--bg-paper)',
+                display: 'grid',
+                placeItems: 'center',
+                fontSize: 13,
+                fontWeight: 700,
+                color: 'var(--ink-black)',
+                flexShrink: 0,
+              }}
+            >
+              {cardInitials(person.displayName)}
+            </div>
+          )}
+          <div style={{ minWidth: 0 }}>
+            {roleLabel && (
+              <div style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--accent-academic)', marginBottom: 2 }}>
+                {roleLabel}
+              </div>
+            )}
+            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink-black)' }}>{person.displayName}</div>
+            <div className="secondary-text tabular-nums" style={{ fontSize: 12 }}>
+              {person.loginId} · {person.roles.join(', ')}
+            </div>
+          </div>
+        </div>
+        <StatusBadge status={person.status} />
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px 14px', paddingTop: 10, borderTop: '1px solid var(--border-grid)' }}>
+        <DetailField label="Designation" value={sd.designation} />
+        <DetailField label="Employee Code" value={sd.employeeCode} mono />
+        <DetailField label="Email" value={person.email} />
+        <DetailField label="Phone" value={sd.phone} mono />
+        <DetailField label="Qualification" value={sd.qualification} />
+        <DetailField label="Specialization" value={sd.specialization} />
+        <DetailField label="Experience" value={sd.experienceYears > 0 ? `${sd.experienceYears} year(s)` : ''} />
+        <DetailField label="Joining Date" value={sd.joiningDate} mono />
+        <DetailField label="Alternate Email" value={sd.alternateEmail} />
+        <DetailField label="Current Address" value={sd.currentAddress} />
+      </div>
+
+      {person.assignedCourses.length > 0 && (
+        <div style={{ paddingTop: 10, borderTop: '1px solid var(--border-grid)', fontSize: 12 }}>
+          <span style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--ink-muted)', fontSize: 10, marginRight: 8 }}>
+            Assigned Courses:
+          </span>
+          {person.assignedCourses.map((ac) => `${ac.courseCode} — ${ac.title} (${ac.classId})`).join(' · ')}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Purpose: Render a complete student profile card displaying academic info, live attendance %, contact info, guardian details, mentor, and current address.
+ * Inputs: CatalogStudent object.
+ * Outputs: Swiss Academic student profile card JSX element.
+ * Side Effects: None.
+ */
+function StudentProfileCard({ student }: { student: CatalogStudent }) {
+  const attTone =
+    student.attendancePercent === null
+      ? 'neutral'
+      : student.attendancePercent < 75
+        ? 'bad'
+        : 'ok';
+  return (
+    <div
+      style={{
+        border: '1px solid var(--border-grid)',
+        borderRadius: 'var(--radius-sm)',
+        boxShadow: 'var(--shadow-soft)',
+        background: 'var(--bg-surface)',
+        padding: 18,
+        display: 'grid',
+        gap: 12,
+      }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+          <div
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 'var(--radius-xs)',
+              border: '1px solid var(--border-grid)',
+              background: 'var(--bg-paper)',
+              display: 'grid',
+              placeItems: 'center',
+              fontSize: 12,
+              fontWeight: 700,
+              color: 'var(--ink-black)',
+              flexShrink: 0,
+            }}
+          >
+            {cardInitials(student.fullName)}
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink-black)' }}>{student.fullName}</div>
+            <div className="secondary-text tabular-nums" style={{ fontSize: 12 }}>
+              Roll {student.rollNumber} · {student.studentId} · {student.classId} (Sem {student.semester})
+            </div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <StatusBadge tone={attTone}>
+            {student.attendancePercent === null ? 'No Attendance Yet' : `${student.attendancePercent}% (${student.attendedClasses}/${student.totalClasses})`}
+          </StatusBadge>
+          <StatusBadge status={student.status} />
+        </div>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px 14px', paddingTop: 10, borderTop: '1px solid var(--border-grid)' }}>
+        <DetailField label="Program" value={student.program} />
+        <DetailField label="Batch / Year" value={[student.admissionBatch, student.academicYear].filter(Boolean).join(' · ')} mono />
+        <DetailField label="Class Mentor" value={student.mentorName} />
+        <DetailField label="College Email" value={student.collegeEmail} />
+        <DetailField label="Phone" value={student.phone} mono />
+        <DetailField label="Alternate Email" value={student.alternateEmail} />
+        <DetailField label="Guardian Name" value={student.guardianContactName} />
+        <DetailField label="Guardian Phone" value={student.guardianPhone} mono />
+        <DetailField label="Current Address" value={student.currentAddress} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Purpose: Full-width vertical headed Department Detail page shared by Admin and Dean/HOD portals.
+ * Displays complete structured Profile Cards for Leadership (HOD/Dean), Faculty & Staff, Students, and Class Mentors,
+ * alongside Programs, Courses ("what college offers"), Classes & Sections, and Weekly Timetable with zero horizontal overflow.
  * Inputs: Target department summary, mode ('admin' | 'hod'), CSRF token, permission flags, onBack, onChanged callbacks.
- * Outputs: Swiss Academic full-width drill-down panel JSX element.
+ * Outputs: Swiss Academic full-width department detail JSX element.
  * Side Effects: Fetches and mutates department catalog records via /api/admin/* or /api/faculty/hod/*.
  */
 export function DepartmentCatalogPanel({
@@ -177,15 +405,15 @@ export function DepartmentCatalogPanel({
   const [data, setData] = useState<DepartmentCatalogPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<CatalogTab>('courses');
-  const [search, setSearch] = useState('');
-  const [dayFilter, setDayFilter] = useState('');
-  const [classFilter, setClassFilter] = useState('');
 
-  // Detail inspection modals
-  const [selectedCourse, setSelectedCourse] = useState<CatalogCourse | null>(null);
-  const [selectedClass, setSelectedClass] = useState<CatalogClass | null>(null);
-  const [detailStudentSearch, setDetailStudentSearch] = useState('');
+  // Filters & collapsible state for large sections (all hooks unconditionally at top)
+  const [facultySearch, setFacultySearch] = useState('');
+  const [studentSearch, setStudentSearch] = useState('');
+  const [studentClassFilter, setStudentClassFilter] = useState('');
+  const [studentsExpanded, setStudentsExpanded] = useState<boolean | null>(null);
+  const [timetableDayFilter, setTimetableDayFilter] = useState('');
+  const [timetableClassFilter, setTimetableClassFilter] = useState('');
+  const [timetableExpanded, setTimetableExpanded] = useState<boolean | null>(null);
 
   // Program create/edit modal state
   const [programModalOpen, setProgramModalOpen] = useState(false);
@@ -230,7 +458,7 @@ export function DepartmentCatalogPanel({
       const payload = await request<DepartmentCatalogPayload>(catalogEndpoint, csrf);
       setData(payload);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to load department catalog.');
+      setError(cause instanceof Error ? cause.message : 'Unable to load department details.');
     } finally {
       setLoading(false);
     }
@@ -240,49 +468,57 @@ export function DepartmentCatalogPanel({
     void load();
   }, [load]);
 
-  const q = search.trim().toLowerCase();
-
-  const filteredPrograms = useMemo(() => {
-    const list = data?.programs ?? [];
-    if (!q) return list;
-    return list.filter((p) => `${p.code} ${p.name} ${p.degreeType} ${p.description}`.toLowerCase().includes(q));
-  }, [data?.programs, q]);
-
-  const filteredCourses = useMemo(() => {
-    const list = data?.courses ?? [];
-    if (!q) return list;
-    return list.filter((c) =>
-      `${c.courseCode} ${c.title} ${c.classId} ${c.section} ${c.programCode} ${c.facultyName} ${c.description}`
-        .toLowerCase()
-        .includes(q),
-    );
-  }, [data?.courses, q]);
-
-  const filteredClasses = useMemo(() => {
-    const list = data?.classes ?? [];
-    if (!q) return list;
-    return list.filter((cl) =>
-      `${cl.classId} ${cl.programCode} ${cl.mentors.map((m) => m.displayName).join(' ')} ${cl.courseCodes.join(' ')}`
-        .toLowerCase()
-        .includes(q),
-    );
-  }, [data?.classes, q]);
-
   const filteredFaculty = useMemo(() => {
     const list = data?.faculty ?? [];
+    const q = facultySearch.trim().toLowerCase();
     if (!q) return list;
-    return list.filter((f) => `${f.displayName} ${f.loginId} ${f.email} ${f.roles.join(' ')}`.toLowerCase().includes(q));
-  }, [data?.faculty, q]);
+    return list.filter((f) =>
+      `${f.displayName} ${f.loginId} ${f.email} ${f.roles.join(' ')} ${f.staffDetails.designation} ${f.staffDetails.specialization} ${f.staffDetails.phone}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [data?.faculty, facultySearch]);
+
+  const filteredStudents = useMemo(() => {
+    const list = data?.students ?? [];
+    const q = studentSearch.trim().toLowerCase();
+    return list.filter((s) => {
+      if (studentClassFilter && s.classId !== studentClassFilter) return false;
+      if (q && !`${s.fullName} ${s.rollNumber} ${s.studentId} ${s.classId} ${s.collegeEmail} ${s.phone} ${s.guardianContactName} ${s.guardianPhone} ${s.mentorName}`.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [data?.students, studentSearch, studentClassFilter]);
 
   const filteredTimetable = useMemo(() => {
     const list = data?.timetable ?? [];
     return list.filter((t) => {
-      if (dayFilter && t.dayOfWeek !== dayFilter) return false;
-      if (classFilter && t.classId !== classFilter) return false;
-      if (q && !`${t.courseCode} ${t.courseTitle} ${t.classId} ${t.room} ${t.facultyName}`.toLowerCase().includes(q)) return false;
+      if (timetableDayFilter && t.dayOfWeek !== timetableDayFilter) return false;
+      if (timetableClassFilter && t.classId !== timetableClassFilter) return false;
       return true;
     });
-  }, [data?.timetable, dayFilter, classFilter, q]);
+  }, [data?.timetable, timetableDayFilter, timetableClassFilter]);
+
+  const facultyNameOptions = useMemo(() => (data?.faculty ?? []).map((f) => f.displayName), [data?.faculty]);
+
+  const showStudents =
+    studentsExpanded !== null
+      ? studentsExpanded
+      : Boolean(studentSearch.trim() || studentClassFilter || (data?.students.length ?? 0) <= 30);
+
+  const showTimetable =
+    timetableExpanded !== null
+      ? timetableExpanded
+      : Boolean(timetableDayFilter || timetableClassFilter || (data?.timetable.length ?? 0) <= 30);
+
+  function jumpToSection(id: string) {
+    if (id === 'dept-students') setStudentsExpanded(true);
+    if (id === 'dept-timetable') setTimetableExpanded(true);
+    window.setTimeout(() => {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 30);
+  }
 
   function openProgramModal(prog?: CatalogProgram) {
     setPError('');
@@ -439,45 +675,14 @@ export function DepartmentCatalogPanel({
     }
   }
 
-  const courseModalStudents = useMemo(() => {
-    if (!selectedCourse || !data) return [];
-    const sq = detailStudentSearch.trim().toLowerCase();
-    return data.students.filter(
-      (s) =>
-        s.classId === selectedCourse.classId &&
-        (!sq || `${s.fullName} ${s.rollNumber} ${s.studentId}`.toLowerCase().includes(sq)),
-    );
-  }, [selectedCourse, data, detailStudentSearch]);
-
-  const courseModalTimetable = useMemo(() => {
-    if (!selectedCourse || !data) return [];
-    return data.timetable.filter(
-      (t) => t.classId === selectedCourse.classId && t.courseCode.toUpperCase() === selectedCourse.courseCode.toUpperCase(),
-    );
-  }, [selectedCourse, data]);
-
-  const classModalStudents = useMemo(() => {
-    if (!selectedClass) return [];
-    const sq = detailStudentSearch.trim().toLowerCase();
-    return selectedClass.students.filter(
-      (s) => !sq || `${s.fullName} ${s.rollNumber} ${s.studentId}`.toLowerCase().includes(sq),
-    );
-  }, [selectedClass, detailStudentSearch]);
-
   const counts = data?.counts;
-  const facultyNameOptions = useMemo(() => (data?.faculty ?? []).map((f) => f.displayName), [data?.faculty]);
 
   return (
-    <>
+    <div style={{ display: 'grid', gap: 18 }}>
       <PageHeader
-        eyebrow={`DEPARTMENT CATALOG · ${department.code}`}
+        eyebrow={`DEPARTMENT PROFILE · ${department.code}`}
         title={department.name}
-        subtitle={[
-          department.description || data?.department.description || 'Programs, courses, classes/sections, mentors, faculty, and timetable.',
-          department.hodName ? `HOD: ${department.hodName}` : '',
-        ]
-          .filter(Boolean)
-          .join(' · ')}
+        subtitle={department.description || data?.department.description || 'Complete department leadership, programs, courses, classes, faculty, students, and timetable.'}
         actions={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="btn" onClick={onBack}>
@@ -501,592 +706,405 @@ export function DepartmentCatalogPanel({
 
       {error && <InlineNotice tone="error">{error}</InlineNotice>}
 
-      <StatStrip
-        items={[
-          { label: 'Programs', value: String(counts?.programs ?? 0), note: 'Degrees & tracks' },
-          { label: 'Courses', value: String(counts?.courses ?? 0), note: 'Active offerings' },
-          { label: 'Classes / Sections', value: String(counts?.classes ?? 0), note: 'Distinct class IDs' },
-          { label: 'Students', value: String(counts?.students ?? 0), note: 'Enrolled roster' },
-          { label: 'Faculty & Mentors', value: String(counts?.faculty ?? 0), note: 'Assigned staff' },
-        ]}
-      />
-
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
+      {/* Quick-jump navigation bar */}
+      <div
+        style={{
+          display: 'flex',
+          gap: 6,
+          flexWrap: 'wrap',
+          padding: '10px 12px',
+          border: '1px solid var(--border-grid)',
+          borderRadius: 'var(--radius-sm)',
+          boxShadow: 'var(--shadow-soft)',
+          background: 'var(--bg-surface)',
+        }}
+      >
         {([
-          ['programs', `Programs (${counts?.programs ?? 0})`],
-          ['courses', `Courses (${counts?.courses ?? 0})`],
-          ['classes', `Classes & Sections (${counts?.classes ?? 0})`],
-          ['faculty', `Faculty (${counts?.faculty ?? 0})`],
-          ['timetable', `Timetable (${counts?.timetableSlots ?? 0})`],
-        ] as const).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            className={`btn btn-sm${tab === key ? ' btn-primary' : ''}`}
-            onClick={() => {
-              setTab(key);
-              setSearch('');
-            }}
-          >
+          ['dept-leadership', 'Leadership'],
+          ['dept-programs', `Programs (${counts?.programs ?? 0})`],
+          ['dept-courses', `Courses (${counts?.courses ?? 0})`],
+          ['dept-classes', `Classes (${counts?.classes ?? 0})`],
+          ['dept-faculty', `Faculty (${counts?.faculty ?? 0})`],
+          ['dept-students', `Students (${counts?.students ?? 0})`],
+          ['dept-timetable', `Timetable (${counts?.timetableSlots ?? 0})`],
+        ] as const).map(([id, label]) => (
+          <button key={id} type="button" className="btn btn-sm" onClick={() => jumpToSection(id)}>
             {label}
           </button>
         ))}
       </div>
 
       {loading ? (
-        <SectionBlock title="Loading department catalog" caption="Fetching live academic records">
-          <EmptyState message="Loading programs, courses, classes, faculty, and timetable…" />
+        <SectionBlock title="Loading department profile" caption="Fetching complete records">
+          <EmptyState message="Loading leadership, programs, courses, classes, faculty profiles, student profiles, and timetable…" />
         </SectionBlock>
-      ) : tab === 'programs' ? (
-        <SectionBlock title="Programs & Degrees Offered" caption="Degree overview, eligibility, seats, and key highlights" flushBody>
-          <FilterToolbar
-            left={
-              <input
-                className="input"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search program code, name, or description…"
-                style={{ minWidth: 260 }}
-              />
-            }
-            right={<span className="secondary-text tabular-nums">{filteredPrograms.length} program(s)</span>}
-          />
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Program</th>
-                  <th>Degree & Duration</th>
-                  <th>What College Offers</th>
-                  <th>Seats</th>
-                  <th>Courses / Students</th>
-                  {canManagePrograms && <th>Actions</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {filteredPrograms.map((p) => (
-                  <tr key={p._id}>
-                    <td>
-                      <div className="primary-text">{p.code}</div>
-                      <div className="secondary-text">{p.name}</div>
-                    </td>
-                    <td>
-                      <StatusBadge status={p.degreeType} tone="neutral" />
-                      <div className="secondary-text tabular-nums">{p.durationSemesters} semesters</div>
-                    </td>
-                    <td style={{ maxWidth: 340 }}>
-                      <div>{p.description || <span className="secondary-text">No overview added yet.</span>}</div>
-                      {p.eligibility && <div className="secondary-text" style={{ fontSize: 12 }}>Eligibility: {p.eligibility}</div>}
+      ) : (
+        <>
+          {/* 1. Department Leadership */}
+          <div id="dept-leadership">
+            <SectionBlock title="1. Department Leadership" caption="Head of Department (HOD) and assigned Dean(s)">
+              {!data?.leadership.hod && !(data?.leadership.deans.length) ? (
+                <EmptyState message="No HOD or Dean assigned to this department yet." />
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 12 }}>
+                  {data?.leadership.hod && (
+                    <StaffProfileCard person={data.leadership.hod} roleLabel="Head of Department (HOD)" />
+                  )}
+                  {(data?.leadership.deans ?? [])
+                    .filter((d) => d._id !== data?.leadership.hod?._id)
+                    .map((dean) => (
+                      <StaffProfileCard key={dean._id} person={dean} roleLabel="Dean" />
+                    ))}
+                </div>
+              )}
+            </SectionBlock>
+          </div>
+
+          {/* 2. Programs & Degrees Offered */}
+          <div id="dept-programs">
+            <SectionBlock
+              title="2. Programs & Degrees Offered"
+              caption={`${counts?.programs ?? 0} program(s) · Overview, eligibility, intake seats & highlights`}
+              action={
+                canManagePrograms ? (
+                  <button type="button" className="btn btn-sm" onClick={() => openProgramModal()}>
+                    + Add Program
+                  </button>
+                ) : undefined
+              }
+            >
+              {(data?.programs ?? []).length === 0 ? (
+                <EmptyState message={canManagePrograms ? 'No programs added yet. Use Add Program to define what this department offers.' : 'No programs defined yet.'} />
+              ) : (
+                <div style={{ display: 'grid', gap: 12 }}>
+                  {(data?.programs ?? []).map((p) => (
+                    <div key={p._id} style={{ border: '1px solid var(--border-grid)', borderRadius: 'var(--radius-sm)', padding: 16, display: 'grid', gap: 10 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                        <div>
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: 16, color: 'var(--ink-black)' }}>{p.name}</strong>
+                            <span className="tabular-nums" style={{ fontSize: 11, fontWeight: 700, padding: '2px 6px', border: '1px solid var(--border-grid)', background: 'var(--bg-paper)' }}>
+                              {p.code}
+                            </span>
+                            <StatusBadge status={p.degreeType} tone="neutral" />
+                          </div>
+                          <div className="secondary-text tabular-nums" style={{ fontSize: 12, marginTop: 3 }}>
+                            {p.durationSemesters} semesters · {p.totalSeats ? `${p.totalSeats} seats` : 'Seats not set'} · {p.courseCount} courses · {p.studentCount} students
+                          </div>
+                        </div>
+                        {canManagePrograms && (
+                          <button type="button" className="btn btn-sm" onClick={() => openProgramModal(p)}>
+                            Edit
+                          </button>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 13.5, color: 'var(--ink-primary)' }}>
+                        {p.description || <span className="secondary-text">No overview added yet.</span>}
+                      </div>
+                      {p.eligibility && <DetailField label="Eligibility" value={p.eligibility} />}
                       {p.highlights.length > 0 && (
-                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           {p.highlights.map((h) => (
-                            <span key={h} className="secondary-text" style={{ border: '1px solid var(--border-grid)', padding: '1px 6px', fontSize: 11 }}>
+                            <span key={h} style={{ fontSize: 12, padding: '2px 8px', border: '1px solid var(--border-grid)', background: 'var(--bg-paper)' }}>
                               {h}
                             </span>
                           ))}
                         </div>
                       )}
-                    </td>
-                    <td className="tabular-nums">{p.totalSeats || '—'}</td>
-                    <td className="tabular-nums">
-                      {p.courseCount} courses · {p.studentCount} students
-                    </td>
-                    {canManagePrograms && (
-                      <td>
-                        <button type="button" className="table-action" onClick={() => openProgramModal(p)}>
-                          Edit
-                        </button>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!filteredPrograms.length && (
-              <EmptyState message={canManagePrograms ? 'No programs added yet. Use Add Program to define what this department offers.' : 'No programs defined yet.'} />
-            )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </SectionBlock>
           </div>
-        </SectionBlock>
-      ) : tab === 'courses' ? (
-        <SectionBlock title="Course Offerings" caption="Click Details to inspect syllabus, what the course offers, faculty, class mentor, students & timetable" flushBody>
-          <FilterToolbar
-            left={
-              <input
-                className="input"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search code, title, class, faculty…"
-                style={{ minWidth: 260 }}
-              />
-            }
-            right={<span className="secondary-text tabular-nums">{filteredCourses.length} course(s)</span>}
-          />
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Course</th>
-                  <th>Program</th>
-                  <th>Class / Section</th>
-                  <th>Faculty</th>
-                  <th>Class Mentor</th>
-                  <th>Enrolled</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredCourses.map((c) => (
-                  <tr key={c._id}>
-                    <td>
-                      <div className="primary-text tabular-nums">{c.courseCode} · {c.credits} cr</div>
-                      <div className="secondary-text">{c.title}</div>
-                    </td>
-                    <td>{c.programCode || <span className="secondary-text">—</span>}</td>
-                    <td className="tabular-nums">
-                      <div className="primary-text">{c.classId}</div>
-                      <div className="secondary-text">Sec {c.section} · Sem {c.semester}</div>
-                    </td>
-                    <td>
-                      <div>{c.assignedFaculty[0]?.displayName || c.facultyName || '—'}</div>
-                      {c.assignedFaculty[0]?.loginId && (
-                        <div className="secondary-text tabular-nums" style={{ fontSize: 11 }}>{c.assignedFaculty[0].loginId}</div>
-                      )}
-                    </td>
-                    <td>
-                      {c.classMentors.length > 0 ? (
-                        c.classMentors.map((m) => m.displayName).join(', ')
-                      ) : (
-                        <span className="secondary-text">Not assigned</span>
-                      )}
-                    </td>
-                    <td className="tabular-nums">{c.enrolledCount}</td>
-                    <td>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-primary"
-                          onClick={() => {
-                            setDetailStudentSearch('');
-                            setSelectedCourse(c);
-                          }}
-                        >
-                          Details
-                        </button>
-                        {canManageCourses && (
-                          <>
-                            <button type="button" className="table-action" onClick={() => openCourseModal(c)}>Edit</button>
-                            <button type="button" className="table-action" style={{ color: 'var(--accent-academic)' }} onClick={() => void archiveCourse(c)}>Archive</button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!filteredCourses.length && (
-              <EmptyState message={canManageCourses ? 'No courses in this department yet. Use Add Course / Class to create one.' : 'No courses found.'} />
-            )}
-          </div>
-        </SectionBlock>
-      ) : tab === 'classes' ? (
-        <SectionBlock title="Classes & Sections" caption="Live grouping of every class ID with mentor, faculty, students, and weekly timetable" flushBody>
-          <FilterToolbar
-            left={
-              <input
-                className="input"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search class ID, program, mentor…"
-                style={{ minWidth: 260 }}
-              />
-            }
-            right={<span className="secondary-text tabular-nums">{filteredClasses.length} class(es)</span>}
-          />
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Class ID</th>
-                  <th>Program & Sem</th>
-                  <th>Class Mentor</th>
-                  <th>Students</th>
-                  <th>Courses</th>
-                  <th>Timetable</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredClasses.map((cl) => (
-                  <tr key={cl.classId}>
-                    <td className="primary-text tabular-nums">{cl.classId}</td>
-                    <td>
-                      <div>{cl.programCode || '—'}</div>
-                      <div className="secondary-text tabular-nums">Sem {cl.semester}</div>
-                    </td>
-                    <td>
-                      {cl.mentors.length > 0 ? (
-                        cl.mentors.map((m) => (
-                          <div key={m.id}>
-                            <strong>{m.displayName}</strong>
-                            <div className="secondary-text tabular-nums" style={{ fontSize: 11 }}>{m.loginId}</div>
+
+          {/* 3. Courses Offered */}
+          <div id="dept-courses">
+            <SectionBlock
+              title="3. Courses Offered"
+              caption={`${counts?.courses ?? 0} active course(s) · Syllabus, outcomes, faculty & class mentor`}
+              action={
+                canManageCourses ? (
+                  <button type="button" className="btn btn-sm btn-primary" onClick={() => openCourseModal()}>
+                    + Add Course / Class
+                  </button>
+                ) : undefined
+              }
+            >
+              {(data?.courses ?? []).length === 0 ? (
+                <EmptyState message={canManageCourses ? 'No courses in this department yet. Use Add Course / Class to create one.' : 'No courses found.'} />
+              ) : (
+                <div style={{ display: 'grid', gap: 12 }}>
+                  {(data?.courses ?? []).map((c) => (
+                    <div key={c._id} style={{ border: '1px solid var(--border-grid)', borderRadius: 'var(--radius-sm)', padding: 16, display: 'grid', gap: 10 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                        <div>
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: 15, color: 'var(--ink-black)' }}>{c.courseCode} — {c.title}</strong>
+                            <span className="tabular-nums" style={{ fontSize: 11, padding: '2px 6px', border: '1px solid var(--border-grid)', background: 'var(--bg-paper)' }}>
+                              {c.credits} credits
+                            </span>
+                            {c.programCode && <StatusBadge status={c.programCode} tone="neutral" />}
                           </div>
-                        ))
-                      ) : (
-                        <span className="secondary-text">Not assigned</span>
-                      )}
-                    </td>
-                    <td className="tabular-nums">{cl.studentCount}</td>
-                    <td className="tabular-nums">
-                      <div>{cl.courseCount} course(s)</div>
-                      <div className="secondary-text" style={{ fontSize: 11 }}>{cl.courseCodes.slice(0, 4).join(', ')}{cl.courseCodes.length > 4 ? '…' : ''}</div>
-                    </td>
-                    <td className="tabular-nums">{cl.timetableCount} slot(s)</td>
-                    <td>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-primary"
-                          onClick={() => {
-                            setDetailStudentSearch('');
-                            setSelectedClass(cl);
-                          }}
-                        >
-                          Inspect Class
-                        </button>
+                          <div className="secondary-text tabular-nums" style={{ fontSize: 12, marginTop: 3 }}>
+                            Class {c.classId} · Section {c.section} · Semester {c.semester} · {c.enrolledCount} enrolled student(s)
+                          </div>
+                        </div>
                         {canManageCourses && (
-                          <button type="button" className="table-action" onClick={() => openCourseModal(undefined, cl.classId)}>
-                            + Add Course
-                          </button>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button type="button" className="btn btn-sm" onClick={() => openCourseModal(c)}>Edit</button>
+                            <button type="button" className="btn btn-sm" style={{ color: 'var(--accent-academic)' }} onClick={() => void archiveCourse(c)}>Archive</button>
+                          </div>
                         )}
                       </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!filteredClasses.length && <EmptyState message="No classes found yet. Add a course with a new Class ID to create one." />}
+                      {c.description && <div style={{ fontSize: 13.5, color: 'var(--ink-primary)' }}>{c.description}</div>}
+                      {c.highlights.length > 0 && (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {c.highlights.map((h) => (
+                            <span key={h} style={{ fontSize: 12, padding: '2px 8px', border: '1px solid var(--border-grid)', background: 'var(--bg-paper)' }}>
+                              {h}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px 14px', paddingTop: 10, borderTop: '1px solid var(--border-grid)' }}>
+                        <DetailField
+                          label="Assigned Faculty"
+                          value={
+                            c.assignedFaculty.length > 0
+                              ? c.assignedFaculty.map((f) => `${f.displayName} (${f.loginId})`).join(', ')
+                              : c.facultyName
+                          }
+                        />
+                        <DetailField
+                          label="Class Mentor"
+                          value={
+                            c.classMentors.length > 0
+                              ? c.classMentors.map((m) => `${m.displayName} (${m.loginId})`).join(', ')
+                              : 'Not assigned'
+                          }
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--ink-muted)' }}>
+                            Syllabus
+                          </div>
+                          {c.syllabusUrl ? (
+                            <a href={c.syllabusUrl} target="_blank" rel="noreferrer" className="table-action">
+                              Open Syllabus Link
+                            </a>
+                          ) : (
+                            <span className="secondary-text" style={{ fontSize: 13 }}>—</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </SectionBlock>
           </div>
-        </SectionBlock>
-      ) : tab === 'faculty' ? (
-        <SectionBlock title="Faculty & Class Mentors" caption="Staff assigned to this department and the courses they teach" flushBody>
-          <FilterToolbar
-            left={
+
+          {/* 4. Classes & Sections */}
+          <div id="dept-classes">
+            <SectionBlock title="4. Classes & Sections" caption={`${counts?.classes ?? 0} class(es) · Class Mentor, teaching faculty, timetable & student count`}>
+              {(data?.classes ?? []).length === 0 ? (
+                <EmptyState message="No classes created yet. Add a course with a new Class ID to create one." />
+              ) : (
+                <div style={{ display: 'grid', gap: 12 }}>
+                  {(data?.classes ?? []).map((cl) => (
+                    <div key={cl.classId} style={{ border: '1px solid var(--border-grid)', borderRadius: 'var(--radius-sm)', padding: 16, display: 'grid', gap: 10 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                        <div>
+                          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--ink-black)' }}>
+                            {cl.classId}
+                          </div>
+                          <div className="secondary-text tabular-nums" style={{ fontSize: 12 }}>
+                            {cl.programCode || 'Department Class'} · Semester {cl.semester} · {cl.studentCount} students · {cl.courseCount} courses · {cl.timetableCount} timetable slot(s)
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => {
+                              setStudentClassFilter(cl.classId);
+                              setStudentsExpanded(true);
+                              jumpToSection('dept-students');
+                            }}
+                          >
+                            View Students ({cl.studentCount})
+                          </button>
+                          {canManageCourses && (
+                            <button type="button" className="btn btn-sm" onClick={() => openCourseModal(undefined, cl.classId)}>
+                              + Add Course
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px 14px', paddingTop: 10, borderTop: '1px solid var(--border-grid)' }}>
+                        <DetailField
+                          label="Class Mentor(s)"
+                          value={
+                            cl.mentors.length > 0
+                              ? cl.mentors.map((m) => `${m.displayName} (${m.loginId}${m.phone ? ` · ${m.phone}` : ''})`).join(', ')
+                              : 'Not assigned'
+                          }
+                        />
+                        <DetailField
+                          label="Teaching Faculty"
+                          value={
+                            cl.faculty.length > 0
+                              ? cl.faculty.map((f) => `${f.displayName} [${f.courses.join(', ')}]`).join(' · ')
+                              : 'Not assigned'
+                          }
+                        />
+                        <DetailField label="Courses" value={cl.courseCodes.join(', ')} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </SectionBlock>
+          </div>
+
+          {/* 5. Faculty & Staff Profile Cards */}
+          <div id="dept-faculty">
+            <SectionBlock title="5. Faculty & Staff — Full Details" caption={`${filteredFaculty.length} of ${counts?.faculty ?? 0} assigned staff member(s)`}>
               <input
                 className="input"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search faculty name, login ID, role…"
-                style={{ minWidth: 260 }}
+                value={facultySearch}
+                onChange={(e) => setFacultySearch(e.target.value)}
+                placeholder="Search faculty by name, login ID, role, designation, phone, or email…"
+                style={{ marginBottom: 12 }}
               />
-            }
-            right={<span className="secondary-text tabular-nums">{filteredFaculty.length} staff</span>}
-          />
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Login ID</th>
-                  <th>Role(s)</th>
-                  <th>Assigned Courses</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredFaculty.map((f) => (
-                  <tr key={f._id}>
-                    <td>
-                      <div className="primary-text">{f.displayName}</div>
-                      <div className="secondary-text">{f.email || '—'}</div>
-                    </td>
-                    <td className="tabular-nums">{f.loginId}</td>
-                    <td>{f.roles.join(', ')}</td>
-                    <td>
-                      {f.assignedCourses.length > 0 ? (
-                        f.assignedCourses.map((ac) => `${ac.courseCode} (${ac.classId})`).join(', ')
-                      ) : (
-                        <span className="secondary-text">—</span>
-                      )}
-                    </td>
-                    <td><StatusBadge status={f.status} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!filteredFaculty.length && <EmptyState message="No faculty assigned to this department yet." />}
+              {filteredFaculty.length === 0 ? (
+                <EmptyState message="No faculty members match your filter." />
+              ) : (
+                <div style={{ display: 'grid', gap: 12 }}>
+                  {filteredFaculty.map((f) => (
+                    <StaffProfileCard key={f._id} person={f} />
+                  ))}
+                </div>
+              )}
+            </SectionBlock>
           </div>
-        </SectionBlock>
-      ) : (
-        <SectionBlock title="Department Timetable" caption="Matched across all classes and course codes in this department" flushBody>
-          <FilterToolbar
-            left={
-              <>
-                <select className="input select-input" value={classFilter} onChange={(e) => setClassFilter(e.target.value)} aria-label="Filter timetable by class">
+
+          {/* 6. Students Profile Cards */}
+          <div id="dept-students">
+            <SectionBlock
+              title="6. Students — Full Details"
+              caption={`${filteredStudents.length} of ${counts?.students ?? 0} student(s) · Profile, contact, guardian, mentor & live attendance`}
+              action={
+                <button type="button" className="btn btn-sm" onClick={() => setStudentsExpanded(!showStudents)}>
+                  {showStudents ? 'Collapse' : `Show All (${filteredStudents.length})`}
+                </button>
+              }
+            >
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+                <input
+                  className="input"
+                  style={{ flex: '1 1 260px' }}
+                  value={studentSearch}
+                  onChange={(e) => setStudentSearch(e.target.value)}
+                  placeholder="Search student by name, roll no, ID, phone, email, guardian, or mentor…"
+                />
+                <select
+                  className="input select-input"
+                  value={studentClassFilter}
+                  onChange={(e) => setStudentClassFilter(e.target.value)}
+                  aria-label="Filter students by class"
+                >
+                  <option value="">All classes</option>
+                  {(data?.classes ?? []).map((cl) => (
+                    <option key={cl.classId} value={cl.classId}>{cl.classId} ({cl.studentCount})</option>
+                  ))}
+                </select>
+              </div>
+              {!showStudents ? (
+                <div className="secondary-text" style={{ fontSize: 13 }}>
+                  {filteredStudents.length} student profile card(s) ready. Click <strong>Show All</strong> or start typing above to inspect full details.
+                </div>
+              ) : filteredStudents.length === 0 ? (
+                <EmptyState message="No students match your filter." />
+              ) : (
+                <div style={{ display: 'grid', gap: 12 }}>
+                  {filteredStudents.map((s) => (
+                    <StudentProfileCard key={s.studentId} student={s} />
+                  ))}
+                </div>
+              )}
+            </SectionBlock>
+          </div>
+
+          {/* 7. Weekly Timetable */}
+          <div id="dept-timetable">
+            <SectionBlock
+              title="7. Weekly Timetable"
+              caption={`${filteredTimetable.length} of ${counts?.timetableSlots ?? 0} scheduled slot(s)`}
+              action={
+                <button type="button" className="btn btn-sm" onClick={() => setTimetableExpanded(!showTimetable)}>
+                  {showTimetable ? 'Collapse' : `Show Schedule (${filteredTimetable.length})`}
+                </button>
+              }
+            >
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+                <select className="input select-input" value={timetableClassFilter} onChange={(e) => setTimetableClassFilter(e.target.value)} aria-label="Filter timetable by class">
                   <option value="">All classes</option>
                   {(data?.classes ?? []).map((cl) => (
                     <option key={cl.classId} value={cl.classId}>{cl.classId}</option>
                   ))}
                 </select>
-                <select className="input select-input" value={dayFilter} onChange={(e) => setDayFilter(e.target.value)} aria-label="Filter timetable by day">
+                <select className="input select-input" value={timetableDayFilter} onChange={(e) => setTimetableDayFilter(e.target.value)} aria-label="Filter timetable by day">
                   <option value="">All days</option>
                   {['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map((d) => (
                     <option key={d} value={d}>{d}</option>
                   ))}
                 </select>
-              </>
-            }
-            right={<span className="secondary-text tabular-nums">{filteredTimetable.length} slot(s)</span>}
-          />
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Day</th>
-                  <th>Time</th>
-                  <th>Class</th>
-                  <th>Course</th>
-                  <th>Room & Type</th>
-                  <th>Faculty</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredTimetable.map((t) => (
-                  <tr key={t._id}>
-                    <td><strong>{t.dayOfWeek}</strong></td>
-                    <td className="tabular-nums">{t.startTime}–{t.endTime}</td>
-                    <td className="tabular-nums">{t.classId}</td>
-                    <td><strong>{t.courseCode}</strong> {t.courseTitle}</td>
-                    <td>{t.room} · <StatusBadge status={t.slotType} tone="neutral" /></td>
-                    <td>{t.facultyName || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!filteredTimetable.length && <EmptyState message="No timetable slots match this filter." />}
-          </div>
-        </SectionBlock>
-      )}
-
-      {selectedCourse && (
-        <DialogModal
-          title={`${selectedCourse.courseCode} — ${selectedCourse.title}`}
-          subtitle={`${selectedCourse.classId} (Sec ${selectedCourse.section}) · Sem ${selectedCourse.semester} · ${selectedCourse.credits} credits`}
-          onClose={() => setSelectedCourse(null)}
-        >
-          <div style={{ display: 'grid', gap: 14 }}>
-            <div style={{ padding: 12, border: '1px solid var(--border-grid)', background: 'var(--bg-paper)' }}>
-              <div className="secondary-text" style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 4 }}>
-                About This Course &amp; What College Offers
               </div>
-              <div>{selectedCourse.description || 'No description added yet. Use Edit to add course overview and outcomes.'}</div>
-              {selectedCourse.programName && (
-                <div className="secondary-text" style={{ marginTop: 6, fontSize: 12 }}>
-                  Program: <strong>{selectedCourse.programCode}</strong> — {selectedCourse.programName}
+              {!showTimetable ? (
+                <div className="secondary-text" style={{ fontSize: 13 }}>
+                  {filteredTimetable.length} timetable slot(s) ready. Click <strong>Show Schedule</strong> to view.
                 </div>
-              )}
-              {selectedCourse.highlights.length > 0 && (
-                <ul style={{ margin: '8px 0 0 18px', padding: 0, fontSize: 13 }}>
-                  {selectedCourse.highlights.map((h) => (
-                    <li key={h}>{h}</li>
-                  ))}
-                </ul>
-              )}
-              {selectedCourse.syllabusUrl && (
-                <div style={{ marginTop: 8 }}>
-                  <a href={selectedCourse.syllabusUrl} target="_blank" rel="noreferrer" className="table-action">
-                    Open Syllabus PDF / Link
-                  </a>
-                </div>
-              )}
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
-              <div style={{ padding: 10, border: '1px solid var(--border-grid)' }}>
-                <div className="secondary-text" style={{ fontSize: 11, textTransform: 'uppercase', marginBottom: 4 }}>Assigned Faculty</div>
-                {selectedCourse.assignedFaculty.length > 0 ? (
-                  selectedCourse.assignedFaculty.map((f) => (
-                    <div key={f.id}>
-                      <strong>{f.displayName}</strong> <span className="secondary-text tabular-nums">({f.loginId})</span>
-                    </div>
-                  ))
-                ) : (
-                  <div>{selectedCourse.facultyName || 'Not assigned'}</div>
-                )}
-              </div>
-              <div style={{ padding: 10, border: '1px solid var(--border-grid)' }}>
-                <div className="secondary-text" style={{ fontSize: 11, textTransform: 'uppercase', marginBottom: 4 }}>Class Mentor ({selectedCourse.classId})</div>
-                {selectedCourse.classMentors.length > 0 ? (
-                  selectedCourse.classMentors.map((m) => (
-                    <div key={m.id}>
-                      <strong>{m.displayName}</strong> <span className="secondary-text tabular-nums">({m.loginId})</span>
-                    </div>
-                  ))
-                ) : (
-                  <div className="secondary-text">No mentor assigned to this class</div>
-                )}
-              </div>
-            </div>
-
-            <div>
-              <strong style={{ fontSize: 13, display: 'block', marginBottom: 6 }}>
-                Class Timetable ({courseModalTimetable.length} slot(s))
-              </strong>
-              {courseModalTimetable.length === 0 ? (
-                <div className="secondary-text">No weekly timetable slots scheduled for this course yet.</div>
+              ) : filteredTimetable.length === 0 ? (
+                <EmptyState message="No timetable slots match this filter." />
               ) : (
-                <div className="table-wrap">
-                  <table className="data-table">
-                    <thead><tr><th>Day</th><th>Time</th><th>Room</th><th>Type</th></tr></thead>
-                    <tbody>
-                      {courseModalTimetable.map((t) => (
-                        <tr key={t._id}>
-                          <td>{t.dayOfWeek}</td>
-                          <td className="tabular-nums">{t.startTime}–{t.endTime}</td>
-                          <td>{t.room}</td>
-                          <td><StatusBadge status={t.slotType} tone="neutral" /></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {filteredTimetable.map((t) => (
+                    <div
+                      key={t._id}
+                      style={{
+                        border: '1px solid var(--border-grid)',
+                        borderRadius: 'var(--radius-xs)',
+                        padding: '10px 14px',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                        fontSize: 13,
+                      }}
+                    >
+                      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <strong style={{ minWidth: 38 }}>{t.dayOfWeek}</strong>
+                        <span className="tabular-nums secondary-text">{t.startTime}–{t.endTime}</span>
+                        <strong>{t.courseCode}</strong>
+                        <span>{t.courseTitle}</span>
+                      </div>
+                      <div className="secondary-text" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span className="tabular-nums">{t.classId}</span>
+                        <span>·</span>
+                        <span>{t.room}</span>
+                        <span>·</span>
+                        <span>{t.facultyName || '—'}</span>
+                        <StatusBadge status={t.slotType} tone="neutral" />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
-            </div>
-
-            <div>
-              <strong style={{ fontSize: 13, display: 'block', marginBottom: 6 }}>
-                Students in {selectedCourse.classId} ({courseModalStudents.length})
-              </strong>
-              <input
-                className="input"
-                value={detailStudentSearch}
-                onChange={(e) => setDetailStudentSearch(e.target.value)}
-                placeholder="Filter by name, roll number, or Student ID…"
-                style={{ marginBottom: 8 }}
-              />
-              <div className="table-wrap" style={{ maxHeight: 220, overflowY: 'auto' }}>
-                <table className="data-table">
-                  <thead><tr><th>Roll</th><th>Student ID</th><th>Name</th><th>Status</th></tr></thead>
-                  <tbody>
-                    {courseModalStudents.length === 0 ? (
-                      <tr><td colSpan={4} style={{ textAlign: 'center', padding: 12 }}>No students matched.</td></tr>
-                    ) : (
-                      courseModalStudents.map((s) => (
-                        <tr key={s.studentId}>
-                          <td className="tabular-nums">{s.rollNumber}</td>
-                          <td className="tabular-nums">{s.studentId}</td>
-                          <td>{s.fullName}</td>
-                          <td><StatusBadge status={s.status} /></td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="modal-actions">
-              <button type="button" className="btn" onClick={() => setSelectedCourse(null)}>Close</button>
-            </div>
+            </SectionBlock>
           </div>
-        </DialogModal>
-      )}
-
-      {selectedClass && (
-        <DialogModal
-          title={`Class ${selectedClass.classId}`}
-          subtitle={`${selectedClass.programCode || 'Department Class'} · Sem ${selectedClass.semester} · ${selectedClass.studentCount} students · ${selectedClass.courseCount} courses`}
-          onClose={() => setSelectedClass(null)}
-        >
-          <div style={{ display: 'grid', gap: 14 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
-              <div style={{ padding: 10, border: '1px solid var(--border-grid)' }}>
-                <div className="secondary-text" style={{ fontSize: 11, textTransform: 'uppercase', marginBottom: 4 }}>Class Mentor(s)</div>
-                {selectedClass.mentors.length > 0 ? (
-                  selectedClass.mentors.map((m) => (
-                    <div key={m.id}><strong>{m.displayName}</strong> <span className="secondary-text tabular-nums">({m.loginId})</span></div>
-                  ))
-                ) : (
-                  <div className="secondary-text">No mentor assigned</div>
-                )}
-              </div>
-              <div style={{ padding: 10, border: '1px solid var(--border-grid)' }}>
-                <div className="secondary-text" style={{ fontSize: 11, textTransform: 'uppercase', marginBottom: 4 }}>Teaching Faculty</div>
-                {selectedClass.faculty.length > 0 ? (
-                  selectedClass.faculty.map((f) => (
-                    <div key={f.id}>
-                      <strong>{f.displayName}</strong> <span className="secondary-text">({f.courses.join(', ')})</span>
-                    </div>
-                  ))
-                ) : (
-                  <div className="secondary-text">No faculty mapped yet</div>
-                )}
-              </div>
-            </div>
-
-            <div>
-              <strong style={{ fontSize: 13, display: 'block', marginBottom: 6 }}>
-                Weekly Timetable ({selectedClass.timetableSlots.length} slot(s))
-              </strong>
-              <div className="table-wrap" style={{ maxHeight: 200, overflowY: 'auto' }}>
-                <table className="data-table">
-                  <thead><tr><th>Day</th><th>Time</th><th>Course</th><th>Room</th><th>Faculty</th></tr></thead>
-                  <tbody>
-                    {selectedClass.timetableSlots.length === 0 ? (
-                      <tr><td colSpan={5} style={{ textAlign: 'center', padding: 12 }}>No timetable slots scheduled.</td></tr>
-                    ) : (
-                      selectedClass.timetableSlots.map((t) => (
-                        <tr key={t._id}>
-                          <td>{t.dayOfWeek}</td>
-                          <td className="tabular-nums">{t.startTime}–{t.endTime}</td>
-                          <td><strong>{t.courseCode}</strong> {t.courseTitle}</td>
-                          <td>{t.room}</td>
-                          <td>{t.facultyName}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div>
-              <strong style={{ fontSize: 13, display: 'block', marginBottom: 6 }}>
-                Student Roster ({classModalStudents.length})
-              </strong>
-              <input
-                className="input"
-                value={detailStudentSearch}
-                onChange={(e) => setDetailStudentSearch(e.target.value)}
-                placeholder="Filter by name, roll number, or Student ID…"
-                style={{ marginBottom: 8 }}
-              />
-              <div className="table-wrap" style={{ maxHeight: 220, overflowY: 'auto' }}>
-                <table className="data-table">
-                  <thead><tr><th>Roll</th><th>Student ID</th><th>Name</th><th>Status</th></tr></thead>
-                  <tbody>
-                    {classModalStudents.length === 0 ? (
-                      <tr><td colSpan={4} style={{ textAlign: 'center', padding: 12 }}>No students in this class.</td></tr>
-                    ) : (
-                      classModalStudents.map((s) => (
-                        <tr key={s.studentId}>
-                          <td className="tabular-nums">{s.rollNumber}</td>
-                          <td className="tabular-nums">{s.studentId}</td>
-                          <td>{s.fullName}</td>
-                          <td><StatusBadge status={s.status} /></td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="modal-actions">
-              <button type="button" className="btn" onClick={() => setSelectedClass(null)}>Close</button>
-            </div>
-          </div>
-        </DialogModal>
+        </>
       )}
 
       {programModalOpen && (
@@ -1208,6 +1226,6 @@ export function DepartmentCatalogPanel({
           </form>
         </DialogModal>
       )}
-    </>
+    </div>
   );
 }

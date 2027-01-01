@@ -12,3 +12,4 @@
 ## Department Catalog Drill-Down & Program Management (2027-01-01)
 - `hodManagementRoutes.ts`: `GET /hod/departments` adds `programCount`/`courseCount`/`classCount`/`studentCount`; added scoped `GET /hod/departments/:departmentId/catalog` (reusing `shared/academics-core/departmentCatalog.ts`), Dean/Principal/IT-Cell-only `POST/PATCH /hod/programs`, and optional `programId`/`section`/`description`/`highlights` on `POST/PATCH /hod/courses`.
 - `HodControlPanel.tsx` & `FacultyPortal.tsx`: Enabled `Departments` tab for single-department HODs too, shows live counts, and opens the shared full-width `DepartmentCatalogPanel` (`mode="hod"`).
+- **Zero-Overflow Directory & Full Profile Cards (2027-01-01):** Replaced the 9-column Departments table in `HodControlPanel.tsx` with stacked rows (**Open Department**) and projected `staffDetails` in `GET /hod/departments/:departmentId/catalog` for full leadership/faculty profile cards.
