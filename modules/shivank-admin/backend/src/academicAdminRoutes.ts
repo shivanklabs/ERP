@@ -2,7 +2,7 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { actorFrom, requireAnyRole, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
-import { AttendanceRecord } from '../../../../shared/academics-core/index.js';
+import { AttendanceRecord, Program } from '../../../../shared/academics-core/index.js';
 import { computeCanonicalAttendanceSummary, CourseOffering, TimetableSlot, WEEK_DAYS } from '../../../../shared/academics-core/index.js';
 import { sessionOpt, withTransaction } from '../../../../shared/db/withTransaction.js';
 import { StudentEnrollment } from '../../../../shared/academics-core/index.js';
@@ -31,9 +31,13 @@ const courseOfferingCreateSchema = z
     title: z.string().trim().min(2).max(160),
     credits: z.coerce.number().int().min(1).max(10),
     departmentId: idSchema,
+    programId: idSchema.nullable().optional(),
     classId: z.string().trim().toUpperCase().min(1).max(80),
+    section: z.string().trim().toUpperCase().min(1).max(16).optional().default('A'),
     semester: z.coerce.number().int().min(1).max(12),
     facultyName: z.string().trim().min(2).max(120),
+    description: z.string().trim().max(1000).optional().default(''),
+    highlights: z.array(z.string().trim().min(1).max(120)).max(10).optional().default([]),
     syllabusUrl: z
       .string()
       .trim()
@@ -50,9 +54,13 @@ const courseOfferingPatchSchema = z
     title: z.string().trim().min(2).max(160).optional(),
     credits: z.coerce.number().int().min(1).max(10).optional(),
     departmentId: idSchema.optional(),
+    programId: idSchema.nullable().optional(),
     classId: z.string().trim().toUpperCase().min(1).max(80).optional(),
+    section: z.string().trim().toUpperCase().min(1).max(16).optional(),
     semester: z.coerce.number().int().min(1).max(12).optional(),
     facultyName: z.string().trim().min(2).max(120).optional(),
+    description: z.string().trim().max(1000).optional(),
+    highlights: z.array(z.string().trim().min(1).max(120)).max(10).optional(),
     syllabusUrl: z
       .string()
       .trim()
@@ -309,7 +317,7 @@ academicAdminRouter.get('/academics', requireAnyRole(...adminRoles, 'CLASS_MENTO
 
     const offeringIds = offerings.map((item) => item._id);
     const deptLookupIds = [...new Set(offerings.map((item) => String(item.departmentId)))].map((id) => new mongoose.Types.ObjectId(id));
-    const [enrollmentCounts, offeringDepts] = await Promise.all([
+    const [enrollmentCounts, offeringDepts, programs] = await Promise.all([
       offeringIds.length
         ? StudentEnrollment.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
             { $match: { courseOfferingId: { $in: offeringIds }, status: 'enrolled', deletedAt: null } },
@@ -319,15 +327,21 @@ academicAdminRouter.get('/academics', requireAnyRole(...adminRoles, 'CLASS_MENTO
       deptLookupIds.length
         ? Department.find({ _id: { $in: deptLookupIds } }).select('code name').lean()
         : Promise.resolve([]),
+      Program.find(collegeWide ? { deletedAt: null } : { departmentId: { $in: deptIds }, deletedAt: null })
+        .select('_id code name departmentId')
+        .sort({ code: 1 })
+        .lean(),
     ]);
 
     const deptMap = new Map(offeringDepts.map((d) => [String(d._id), d]));
+    const programMap = new Map(programs.map((p) => [String(p._id), p]));
     const countMap = new Map(enrollmentCounts.map((e) => [String(e._id), e.count]));
 
     res.json({
       data: {
         items: offerings.map((item) => {
           const dept = deptMap.get(String(item.departmentId));
+          const prog = item.programId ? programMap.get(String(item.programId)) : undefined;
           return {
             id: String(item._id),
             courseCode: item.courseCode,
@@ -336,14 +350,20 @@ academicAdminRouter.get('/academics', requireAnyRole(...adminRoles, 'CLASS_MENTO
             departmentId: String(item.departmentId),
             departmentCode: dept?.code ?? '',
             departmentName: dept?.name ?? '',
+            programId: item.programId ? String(item.programId) : null,
+            programCode: prog?.code ?? '',
             classId: item.classId,
+            section: item.section ?? 'A',
             semester: item.semester,
             facultyName: item.facultyName,
+            description: item.description ?? '',
+            highlights: Array.isArray(item.highlights) ? item.highlights : [],
             syllabusUrl: item.syllabusUrl ?? '',
             enrolledCount: countMap.get(String(item._id)) ?? 0,
           };
         }),
         departments: departments.map((d) => ({ _id: String(d._id), code: d.code, name: d.name })),
+        programs: programs.map((p) => ({ _id: String(p._id), code: p.code, name: p.name, departmentId: String(p.departmentId) })),
         facultyNames: [...new Set(facultyUsers.map((u) => u.displayName))],
       },
     });
@@ -379,14 +399,26 @@ academicAdminRouter.post('/academics', requireAnyRole(...adminRoles), async (req
       return;
     }
 
+    if (input.programId) {
+      const validProg = await Program.exists({ _id: input.programId, departmentId: input.departmentId, deletedAt: null });
+      if (!validProg) {
+        res.status(400).json({ error: 'Selected program does not belong to the chosen department.' });
+        return;
+      }
+    }
+
     const created = await CourseOffering.create({
       courseCode: input.courseCode,
       title: input.title,
       credits: input.credits,
       departmentId: new mongoose.Types.ObjectId(input.departmentId),
+      programId: input.programId ? new mongoose.Types.ObjectId(input.programId) : null,
       classId: input.classId,
+      section: input.section || 'A',
       semester: input.semester,
       facultyName: input.facultyName,
+      description: input.description,
+      highlights: input.highlights,
       syllabusUrl: input.syllabusUrl,
       materials: [],
     });
@@ -478,13 +510,27 @@ academicAdminRouter.patch('/academics/:id', requireAnyRole(...adminRoles), async
       syllabusUrl: existing.syllabusUrl,
     };
 
+    if (patch.programId) {
+      const validProg = await Program.exists({ _id: patch.programId, departmentId: targetDeptId, deletedAt: null });
+      if (!validProg) {
+        res.status(400).json({ error: 'Selected program does not belong to the chosen department.' });
+        return;
+      }
+    }
+
     existing.courseCode = nextCode;
     existing.title = patch.title ?? existing.title;
     existing.credits = patch.credits ?? existing.credits;
     existing.departmentId = new mongoose.Types.ObjectId(targetDeptId);
+    if (patch.programId !== undefined) {
+      existing.programId = patch.programId ? new mongoose.Types.ObjectId(patch.programId) : null;
+    }
     existing.classId = targetClassId;
+    if (patch.section !== undefined) existing.section = patch.section || 'A';
     existing.semester = nextSem;
     existing.facultyName = patch.facultyName ?? existing.facultyName;
+    if (patch.description !== undefined) existing.description = patch.description;
+    if (patch.highlights !== undefined) existing.highlights = patch.highlights;
     if (patch.syllabusUrl !== undefined) existing.syllabusUrl = patch.syllabusUrl;
     await existing.save();
 

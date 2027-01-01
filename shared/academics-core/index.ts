@@ -24,3 +24,17 @@ export {
   type CanonicalAttendanceSummary,
 } from './attendanceSync.js';
 export { updateStudentDisplayPreferences } from './studentCore.js';
+export {
+  getDepartmentCatalogCounts,
+  getDepartmentCatalogDetail,
+  type CatalogFacultyRef,
+  type CatalogBindingRef,
+  type DepartmentCatalogCounts,
+  type CatalogProgramItem,
+  type CatalogCourseItem,
+  type CatalogTimetableItem,
+  type CatalogStudentItem,
+  type CatalogClassItem,
+  type CatalogFacultyItem,
+  type DepartmentCatalogDetail,
+} from './departmentCatalog.js';

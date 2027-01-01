@@ -8,10 +8,17 @@ import { enqueueNotificationOutbox } from '../../../../shared/utils/notification
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { Department } from '../../../shivank-admin/database/models/Department.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
-import { AttendanceRecord } from '../../../../shared/academics-core/index.js';
-import { CourseOffering } from '../../../../shared/academics-core/index.js';
-import { StudentProfile } from '../../../../shared/academics-core/index.js';
-import { TimetableSlot, WEEK_DAYS } from '../../../../shared/academics-core/index.js';
+import {
+  AttendanceRecord,
+  CourseOffering,
+  Program,
+  StudentProfile,
+  TimetableSlot,
+  WEEK_DAYS,
+  getDepartmentCatalogCounts,
+  getDepartmentCatalogDetail,
+} from '../../../../shared/academics-core/index.js';
+import { CourseTeachingBinding } from '../../database/models/CourseTeachingBinding.js';
 import { isCollegeWideActor } from './facultyPolicy.js';
 import { csvEscapeCell } from './dynamicWorkspaceRoutes.js';
 import { FacultyServiceError, requireFacultyContext } from './facultyService.js';
@@ -92,10 +99,12 @@ hodManagementRouter.get('/departments', async (_req, res, next) => {
       filter._id = { $in: ids };
     }
     const depts = await Department.find(filter).select('_id code name hodUserId').sort({ name: 1 }).lean();
+    const deptIds = depts.map((d) => new Types.ObjectId(String(d._id)));
     const hodIds = depts.map((d) => d.hodUserId).filter(Boolean);
-    const hodUsers = hodIds.length
-      ? await User.find({ _id: { $in: hodIds } }).select('_id displayName loginId').lean()
-      : [];
+    const [hodUsers, catalogCounts] = await Promise.all([
+      hodIds.length ? User.find({ _id: { $in: hodIds } }).select('_id displayName loginId').lean() : Promise.resolve([]),
+      getDepartmentCatalogCounts(deptIds),
+    ]);
     const hodMap = new Map(hodUsers.map((u) => [String(u._id), u]));
 
     res.json({
@@ -103,6 +112,7 @@ hodManagementRouter.get('/departments', async (_req, res, next) => {
         items: depts.map((d) => {
           const did = String(d._id);
           const hod = d.hodUserId ? hodMap.get(String(d.hodUserId)) : undefined;
+          const counts = catalogCounts.get(did);
           return {
             id: did,
             code: d.code,
@@ -110,11 +120,220 @@ hodManagementRouter.get('/departments', async (_req, res, next) => {
             hodName: hod?.displayName ?? null,
             hodLoginId: hod?.loginId ?? null,
             facultyCount: snapshot.deptToFaculty.get(did)?.size ?? 0,
-            studentCount: snapshot.deptToStudents.get(did)?.size ?? 0,
+            programCount: counts?.programCount ?? 0,
+            courseCount: counts?.courseCount ?? 0,
+            classCount: counts?.classCount ?? 0,
+            studentCount: counts?.studentCount ?? snapshot.deptToStudents.get(did)?.size ?? 0,
           };
         }),
       },
     });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+/**
+ * Purpose: Return the scoped Department -> Program -> Course -> Class/Section catalog for Dean, HOD, Principal, or IT Cell Admin.
+ * Inputs: Path param departmentId.
+ * Outputs: JSON { data: DepartmentCatalogDetail }.
+ * Side Effects: Read-only MongoDB queries strictly scoped to manifest.departmentIds.
+ */
+hodManagementRouter.get('/departments/:departmentId/catalog', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    assertHodAuthority(actor, manifest);
+
+    const departmentId = req.params.departmentId;
+    if (!mongoose.isValidObjectId(departmentId)) {
+      res.status(400).json({ error: 'Invalid department ID.' });
+      return;
+    }
+    if (!isCollegeWideActor(actor) && !manifest.departmentIds.includes(departmentId)) {
+      res.status(403).json({ error: 'Department is outside your assigned scope.' });
+      return;
+    }
+
+    const deptOid = new Types.ObjectId(departmentId);
+    const [staffUsers, bindingRows] = await Promise.all([
+      User.find({
+        status: 'active',
+        deletedAt: null,
+        assignments: { $elemMatch: { role: { $in: ['DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR'] }, departmentId: deptOid } },
+      })
+        .select('_id loginId displayName email status assignments')
+        .sort({ displayName: 1 })
+        .limit(250)
+        .lean(),
+      CourseTeachingBinding.find({ departmentId: deptOid, status: 'active', deletedAt: null })
+        .select('courseOfferingId classId section currentFacultyUserId')
+        .lean(),
+    ]);
+
+    const missingIds = Array.from(
+      new Set(
+        bindingRows
+          .map((b) => String(b.currentFacultyUserId))
+          .filter((uid) => !staffUsers.some((u) => String(u._id) === uid)),
+      ),
+    );
+    const extraUsers = missingIds.length
+      ? await User.find({ _id: { $in: missingIds }, deletedAt: null }).select('_id loginId displayName email').lean()
+      : [];
+    const userById = new Map<string, { displayName: string; loginId: string; email: string }>();
+    for (const u of [...staffUsers, ...extraUsers]) {
+      userById.set(String(u._id), { displayName: u.displayName, loginId: u.loginId, email: u.email ?? '' });
+    }
+
+    const catalog = await getDepartmentCatalogDetail(departmentId, {
+      facultyUsers: staffUsers.map((u) => {
+        const deptAssignments = (u.assignments ?? []).filter(
+          (a) => ['DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR'].includes(a.role) && String(a.departmentId ?? '') === departmentId,
+        );
+        return {
+          _id: String(u._id),
+          loginId: u.loginId,
+          displayName: u.displayName,
+          email: u.email ?? '',
+          status: u.status,
+          roles: Array.from(new Set(deptAssignments.map((a) => a.role))),
+          classIds: deptAssignments
+            .filter((a) => a.role === 'CLASS_MENTOR' && typeof a.classId === 'string' && a.classId.trim())
+            .map((a) => a.classId!.trim().toUpperCase()),
+        };
+      }),
+      bindings: bindingRows.map((b) => {
+        const u = userById.get(String(b.currentFacultyUserId));
+        return {
+          courseOfferingId: String(b.courseOfferingId),
+          classId: b.classId,
+          section: b.section ?? 'A',
+          currentFacultyUserId: String(b.currentFacultyUserId),
+          facultyName: u?.displayName ?? 'Assigned Faculty',
+          facultyLoginId: u?.loginId ?? '',
+          facultyEmail: u?.email ?? '',
+        };
+      }),
+    });
+
+    if (!catalog) {
+      res.status(404).json({ error: 'Department not found.' });
+      return;
+    }
+    res.json({ data: catalog });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+/**
+ * Purpose: Create a new Program/Degree inside the Dean/Principal/Admin's authorized department.
+ * Inputs: JSON body with code, name, degreeType, durationSemesters, optional description/highlights/eligibility/totalSeats/departmentId.
+ * Outputs: 201 JSON with created Program document.
+ * Side Effects: Inserts Program document and logs AuditLog.
+ */
+hodManagementRouter.post('/programs', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    if (!isCollegeWideActor(actor) && manifest.highestRole !== 'DEAN') {
+      res.status(403).json({ error: 'Only Dean, Principal, or IT Cell Admin can create programs.' });
+      return;
+    }
+    const input = z.object({
+      code: z.string().trim().min(2).max(24),
+      name: z.string().trim().min(2).max(140),
+      degreeType: z.enum(['UG', 'PG', 'DIPLOMA', 'PHD', 'CERTIFICATE']).default('UG'),
+      departmentId: z.string().regex(/^[a-f\d]{24}$/i).optional(),
+      durationSemesters: z.coerce.number().int().min(1).max(16).default(8),
+      description: z.string().trim().max(1000).optional().default(''),
+      highlights: z.array(z.string().trim().min(1).max(120)).max(10).optional().default([]),
+      eligibility: z.string().trim().max(300).optional().default(''),
+      totalSeats: z.coerce.number().int().min(0).max(10000).optional().default(0),
+    }).strict().parse(req.body ?? {});
+
+    const targetDeptId = input.departmentId ?? manifest.departmentIds[0];
+    if (!targetDeptId || (!isCollegeWideActor(actor) && !manifest.departmentIds.includes(targetDeptId))) {
+      res.status(403).json({ error: 'You can only create programs in your assigned department(s).' });
+      return;
+    }
+    const created = await Program.create({
+      code: input.code.toUpperCase(),
+      name: input.name,
+      degreeType: input.degreeType,
+      departmentId: new Types.ObjectId(targetDeptId),
+      durationSemesters: input.durationSemesters,
+      description: input.description,
+      highlights: input.highlights,
+      eligibility: input.eligibility,
+      totalSeats: input.totalSeats,
+      isActive: true,
+    });
+    await AuditLog.create({
+      action: 'DEAN_PROGRAM_CREATED',
+      actorId: actor.id,
+      actorLabel: actor.loginId,
+      targetId: String(created._id),
+      targetLabel: created.code,
+      summary: `Created program ${created.code} (${created.name}).`,
+    });
+    res.status(201).json({ data: created });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+/**
+ * Purpose: Update a Program's details (description, highlights, eligibility, seats, status) inside authorized department scope.
+ * Inputs: Path param programId and patch body.
+ * Outputs: JSON { data: updated Program }.
+ * Side Effects: Updates Program document and logs AuditLog.
+ */
+hodManagementRouter.patch('/programs/:programId', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    if (!isCollegeWideActor(actor) && manifest.highestRole !== 'DEAN') {
+      res.status(403).json({ error: 'Only Dean, Principal, or IT Cell Admin can edit programs.' });
+      return;
+    }
+    if (!mongoose.isValidObjectId(req.params.programId)) {
+      res.status(400).json({ error: 'Invalid program ID.' });
+      return;
+    }
+    const patch = z.object({
+      name: z.string().trim().min(2).max(140).optional(),
+      degreeType: z.enum(['UG', 'PG', 'DIPLOMA', 'PHD', 'CERTIFICATE']).optional(),
+      durationSemesters: z.coerce.number().int().min(1).max(16).optional(),
+      description: z.string().trim().max(1000).optional(),
+      highlights: z.array(z.string().trim().min(1).max(120)).max(10).optional(),
+      eligibility: z.string().trim().max(300).optional(),
+      totalSeats: z.coerce.number().int().min(0).max(10000).optional(),
+      isActive: z.boolean().optional(),
+    }).strict().parse(req.body ?? {});
+
+    const filter: Record<string, unknown> = { _id: req.params.programId, deletedAt: null };
+    if (!isCollegeWideActor(actor)) {
+      filter.departmentId = { $in: deptObjectIds(manifest) };
+    }
+    const updated = await Program.findOneAndUpdate(filter, { $set: patch }, { new: true, runValidators: true }).lean();
+    if (!updated) {
+      res.status(404).json({ error: 'Program not found in your authorized scope.' });
+      return;
+    }
+    await AuditLog.create({
+      action: 'DEAN_PROGRAM_UPDATED',
+      actorId: actor.id,
+      actorLabel: actor.loginId,
+      targetId: String(updated._id),
+      targetLabel: updated.code,
+      summary: `Updated program ${updated.code}.`,
+    });
+    res.json({ data: updated });
   } catch (error) {
     if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
     next(error);
@@ -138,9 +357,13 @@ hodManagementRouter.post('/courses', async (req, res, next) => {
       title: z.string().trim().min(2).max(160),
       credits: z.coerce.number().int().min(1).max(10).default(4),
       classId: z.string().trim().min(2).max(80),
+      section: z.string().trim().min(1).max(16).optional().default('A'),
       semester: z.coerce.number().int().min(1).max(12),
       facultyName: z.string().trim().min(2).max(120),
       departmentId: z.string().regex(/^[a-f\d]{24}$/i).optional(),
+      programId: z.string().regex(/^[a-f\d]{24}$/i).nullable().optional(),
+      description: z.string().trim().max(1000).optional().default(''),
+      highlights: z.array(z.string().trim().min(1).max(120)).max(10).optional().default([]),
       syllabusUrl: z.string().trim().max(500).optional().default(''),
     }).strict().parse(req.body ?? {});
 
@@ -150,14 +373,26 @@ hodManagementRouter.post('/courses', async (req, res, next) => {
       return;
     }
 
+    if (input.programId) {
+      const validProg = await Program.exists({ _id: input.programId, departmentId: targetDeptId, deletedAt: null });
+      if (!validProg) {
+        res.status(400).json({ error: 'Selected program does not belong to this department.' });
+        return;
+      }
+    }
+
     const created = await CourseOffering.create({
       courseCode: input.courseCode.toUpperCase(),
       title: input.title,
       credits: input.credits,
       departmentId: new Types.ObjectId(targetDeptId),
+      programId: input.programId ? new Types.ObjectId(input.programId) : null,
       classId: input.classId.toUpperCase(),
+      section: (input.section || 'A').toUpperCase(),
       semester: input.semester,
       facultyName: input.facultyName,
+      description: input.description,
+      highlights: input.highlights,
       syllabusUrl: input.syllabusUrl,
     });
 
@@ -198,8 +433,13 @@ hodManagementRouter.patch('/courses/:courseId', async (req, res, next) => {
       title: z.string().trim().min(2).max(160).optional(),
       credits: z.coerce.number().int().min(1).max(10).optional(),
       classId: z.string().trim().min(2).max(80).optional(),
+      section: z.string().trim().min(1).max(16).optional(),
       semester: z.coerce.number().int().min(1).max(12).optional(),
       facultyName: z.string().trim().min(2).max(120).optional(),
+      programId: z.string().regex(/^[a-f\d]{24}$/i).nullable().optional(),
+      description: z.string().trim().max(1000).optional(),
+      highlights: z.array(z.string().trim().min(1).max(120)).max(10).optional(),
+      syllabusUrl: z.string().trim().max(500).optional(),
     }).strict().parse(req.body ?? {});
 
     const query: Record<string, unknown> = { _id: req.params.courseId, deletedAt: null };
@@ -211,11 +451,22 @@ hodManagementRouter.patch('/courses/:courseId', async (req, res, next) => {
     const course = await CourseOffering.findOne(query);
     if (!course) { res.status(404).json({ error: 'Course not found in your department.' }); return; }
 
+    if (input.programId) {
+      const validProg = await Program.exists({ _id: input.programId, departmentId: course.departmentId, deletedAt: null });
+      if (!validProg) { res.status(400).json({ error: 'Selected program does not belong to this department.' }); return; }
+    }
     if (input.title !== undefined) course.title = input.title;
     if (input.credits !== undefined) course.credits = input.credits;
     if (input.classId !== undefined) course.classId = input.classId.toUpperCase();
+    if (input.section !== undefined) course.section = (input.section || 'A').toUpperCase();
     if (input.semester !== undefined) course.semester = input.semester;
     if (input.facultyName !== undefined) course.facultyName = input.facultyName;
+    if (input.programId !== undefined) {
+      course.programId = input.programId ? new Types.ObjectId(input.programId) : null;
+    }
+    if (input.description !== undefined) course.description = input.description;
+    if (input.highlights !== undefined) course.highlights = input.highlights;
+    if (input.syllabusUrl !== undefined) course.syllabusUrl = input.syllabusUrl;
     await course.save();
 
     invalidateHierarchyGraph();

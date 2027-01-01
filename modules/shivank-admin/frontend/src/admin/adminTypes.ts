@@ -34,6 +34,10 @@ export type Department = {
   description?: string;
   status: 'active' | 'inactive';
   facultyCount?: number;
+  programCount?: number;
+  courseCount?: number;
+  classCount?: number;
+  studentCount?: number;
   hodName?: string;
   deanNames?: string[];
 };

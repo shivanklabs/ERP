@@ -60,3 +60,8 @@
 - Added `GET /api/admin/departments/:id/overview` (`routes.ts`, single `Promise.all` with `scopedDepartmentFilter`, `.select()`, `.lean()`) plus `studentCount`/`courseCount` aggregates on `GET /api/admin/departments`.
 - Added **Department Data (`View Data`)** 4-tab modal (`Students` with Name/ID/Roll/Class filter, `Faculty`, `Courses`, `Timetable`) in `AdminPortal.tsx` `Departments` table.
 - Simplified `AdminPortal.tsx` sidebar into 4 clear groups (`Daily Work`, `People & Academics`, `Campus`, `System`), hid duplicate `Finance overview` sidebar item (still reachable via Dashboard/Data Control), collapsed 5 rare tools (`System health`, `Active sessions`, `Error logs`, `Escalations`, `Recovery vault`) behind `More system tools…`, and replaced developer jargon in `SuperAdminDataCenter.tsx` caption.
+
+## Department → Program → Course → Class/Section Drill-Down (2027-01-01)
+- Extended `Program` (`description`, `highlights`, `eligibility`, `totalSeats`) and `academicStructureRoutes.ts` / `academicAdminRoutes.ts` (`programId`, `section`, `description`, `highlights` on courses).
+- `routes.ts`: `GET /departments` now returns `programCount`, `courseCount`, `classCount`, `studentCount`, `facultyCount`; `GET /departments/:id/overview` delegates to `shared/academics-core/departmentCatalog.ts` (fixes empty `TimetableSlot` query, adds `programs[]` & `classes[]` with `CLASS_MENTOR` + `CourseTeachingBinding` faculty).
+- `AdminDepartmentsView.tsx` replaced the 4-tab modal with inline full-width `DepartmentCatalogPanel.tsx` (**Explore** → `Programs | Courses | Classes & Sections | Faculty | Timetable`, Course/Class inspector modals, **+ Add Program**, **+ Add Course / Class**). `AdminAcademicViews.tsx` exposes matching optional fields.
