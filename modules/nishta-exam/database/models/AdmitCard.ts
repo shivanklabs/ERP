@@ -10,6 +10,7 @@ const admitCardEntrySchema = new Schema(
     startTime: { type: String, required: true, trim: true, maxlength: 10 },
     endTime: { type: String, required: true, trim: true, maxlength: 10 },
     roomNumber: { type: String, required: true, trim: true, uppercase: true, maxlength: 40 },
+    seatLabel: { type: String, trim: true, uppercase: true, maxlength: 40, default: '' },
   },
   { _id: false },
 );

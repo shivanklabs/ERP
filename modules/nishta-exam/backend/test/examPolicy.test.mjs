@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   ExamError,
   computeMarkMetrics,
@@ -12,6 +13,7 @@ import {
   isStudent,
   xmlEscape,
 } from '../src/examPolicy.ts';
+import { generateSeatingAllocations } from '../src/examSeatingMath.ts';
 
 test('computeMarkMetrics validates mark boundaries and computes total, grade, and pass state', () => {
   const passed = computeMarkMetrics({
@@ -136,4 +138,46 @@ test('marks tampering guard rejects unauthorized roles and negative/out-of-range
       }),
     ExamError,
   );
+});
+
+test('generateSeatingAllocations interleaves subjects, deduplicates students, and enforces capacity', () => {
+  const allocations = generateSeatingAllocations({
+    students: [
+      { studentId: 'S1', rollNo: '24BCA001', courseCode: 'CS101' },
+      { studentId: 'S2', rollNo: '24BCA002', courseCode: 'CS101' },
+      { studentId: 'S3', rollNo: '24BBA001', courseCode: 'BM101' },
+      { studentId: 'S4', rollNo: '24BBA002', courseCode: 'BM101' },
+      { studentId: 'S1', rollNo: '24BCA001', courseCode: 'CS101' }, // duplicate
+    ],
+    rooms: [{ roomNumber: 'R204', rows: 2, cols: 1, seatsPerBench: 2 }],
+    interleaveBySubject: true,
+  });
+  assert.equal(allocations.length, 4);
+  assert.equal(new Set(allocations.map((a) => a.studentId)).size, 4);
+  assert.equal(new Set(allocations.map((a) => a.seatLabel)).size, 4);
+  // First bench alternates subjects (CS101 next to BM101).
+  assert.notEqual(allocations[0].courseCode, allocations[1].courseCode);
+
+  assert.throws(
+    () =>
+      generateSeatingAllocations({
+        students: [
+          { studentId: 'S1', rollNo: '1', courseCode: 'A' },
+          { studentId: 'S2', rollNo: '2', courseCode: 'A' },
+          { studentId: 'S3', rollNo: '3', courseCode: 'A' },
+        ],
+        rooms: [{ roomNumber: 'R101', rows: 1, cols: 1, seatsPerBench: 2 }],
+      }),
+    ExamError,
+  );
+});
+
+test('examNoticeGenerators persists seating via withTransaction, updates AdmitCard seats, and uses async NotificationOutbox', () => {
+  const src = readFileSync(new URL('../src/examNoticeGenerators.ts', import.meta.url), 'utf8');
+  assert.match(src, /withTransaction\(/);
+  assert.match(src, /'entries\.\$\[\]\.seatLabel': alloc\.seatLabel/);
+  assert.match(src, /enqueueNotificationOutbox\(/);
+  assert.doesNotMatch(src, /dispatchAccountNotification\(/);
+  assert.match(src, /expectedResultDate: parsedDate/);
+  assert.doesNotMatch(src, /audienceScope:/);
 });

@@ -2,6 +2,14 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { actorFrom, csrfMatches, requireAuthenticated, requireStepUpAuth } from '../../../../shared/auth/backend/sessionAuth.js';
 import * as coreService from './examCoreService.js';
 import { ExamError } from './examHelpers.js';
+import { z } from 'zod';
+import {
+  announceExpectedResultDate,
+  buildDatesheetDraft,
+  generateSeatingPlanDraft,
+  publishDatesheetCircular,
+  publishSeatingPlan,
+} from './examNoticeGenerators.js';
 import * as marksResultService from './examMarksResultService.js';
 import {
   computeResultsSchema,
@@ -437,6 +445,62 @@ examRouter.get('/reports/export', async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+// Phase 2 Exam Cell Generators: Expected Result Date, 1-Click Datesheet & Bench-Wise Seating Plans
+const seatingRoomInputSchema = z.object({
+  roomNumber: z.string().trim().min(1).max(40),
+  rows: z.coerce.number().int().min(1).max(40),
+  cols: z.coerce.number().int().min(1).max(30),
+  seatsPerBench: z.coerce.number().int().min(1).max(4).default(2),
+}).strict();
+
+examRouter.post('/examinations/:examinationId/announce-result-date', async (req, res, next) => {
+  try {
+    const examinationId = objectIdSchema.parse(req.params.examinationId);
+    const body = z.object({
+      expectedResultDate: z.string().min(4).max(40),
+      note: z.string().trim().max(400).optional(),
+      publishNotice: z.boolean().optional().default(true),
+    }).strict().parse(req.body ?? {});
+    res.json({ data: await announceExpectedResultDate(actorFrom(res), examinationId, body) });
+  } catch (error) { next(error); }
+});
+
+examRouter.get('/examinations/:examinationId/datesheet-draft', async (req, res, next) => {
+  try {
+    const examinationId = objectIdSchema.parse(req.params.examinationId);
+    res.json({ data: await buildDatesheetDraft(actorFrom(res), examinationId) });
+  } catch (error) { next(error); }
+});
+
+examRouter.post('/examinations/:examinationId/publish-datesheet', async (req, res, next) => {
+  try {
+    const examinationId = objectIdSchema.parse(req.params.examinationId);
+    const body = z.object({ editedBody: z.string().trim().max(4000).optional() }).strict().parse(req.body ?? {});
+    res.status(201).json({ data: await publishDatesheetCircular(actorFrom(res), examinationId, body.editedBody) });
+  } catch (error) { next(error); }
+});
+
+examRouter.post('/seating-plans/generate', async (req, res, next) => {
+  try {
+    const body = z.object({
+      examinationId: objectIdSchema,
+      timetableSlotId: objectIdSchema.optional(),
+      examDate: z.string().min(4).max(40),
+      shift: z.enum(['MORNING', 'AFTERNOON', 'EVENING']).optional().default('MORNING'),
+      interleaveBySubject: z.boolean().optional().default(true),
+      rooms: z.array(seatingRoomInputSchema).min(1).max(50),
+    }).strict().parse(req.body ?? {});
+    res.status(201).json({ data: await generateSeatingPlanDraft(actorFrom(res), body) });
+  } catch (error) { next(error); }
+});
+
+examRouter.post('/seating-plans/:id/publish', async (req, res, next) => {
+  try {
+    const id = objectIdSchema.parse(req.params.id);
+    res.json({ data: await publishSeatingPlan(actorFrom(res), id) });
+  } catch (error) { next(error); }
 });
 
 examRouter.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
