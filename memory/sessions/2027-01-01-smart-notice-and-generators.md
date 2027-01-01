@@ -100,3 +100,9 @@
 
 ## Rulebook Hardening — 6 UX & Reality Rules (2027-01-01)
 - Added `### Mandatory UX & Reality Rules (Lesson-Locked from PR #124–#128)` to `AGENTS.md`: Max-3-Tap Journey, Progressive Disclosure & Zero-Overflow, Direct Action & Zero Silent Clicks, Actionable Empty States & Plain College Language, Real Browser & Non-Empty Data Reality Check, and UI-First 4-Line Spec Check. Synced Soft Swiss Paper tokens line in `AGENTS.md`.
+
+## Progressive Disclosure, Quick Search (`Ctrl+K`) & Today's Focus Strip (2027-01-01)
+- Added reusable `ProfileDetailDrawer.tsx` (full-screen sheet on `<640px`, Escape + backdrop close, Copy ID / Call / Email / Jump to Class) and `QuickSearchModal.tsx` (`Ctrl+K` / `Cmd+K` debounced `250ms` command palette with keyboard nav) in `shared/components/src/`; wired trigger inside `PortalShell.tsx`.
+- Added RBAC-scoped `GET /api/quick-search?q=...` (`apps/api/src/routes/quickSearch.ts`, `limit 5` per category, `.lean()`, `.select()`, zero `passwordHash`, `resolveQuickSearchScope` unit-tested in `coreIntegrity.test.mjs`).
+- Upgraded `DepartmentCatalogPanel.tsx` to compact 5-field `StaffSummaryCard` / `StudentSummaryCard` opening `ProfileDetailDrawer` on click, actionable empty states (`+ Add First Program`, `+ Add First Course / Class`, `Clear Filters`), and `Archiving…` disabled loading state.
+- Added role-based `todays-focus-strip` to Admin (`AdminDashboardView.tsx`), Faculty/HOD/Dean (`FacultyViews.tsx`), and Student (`StudentPortal.tsx`) homes; removed leaked `"Outbox"` (`SmartNoticeComposer.tsx`) and `"ObjectId"` (`HodControlPanel.tsx`) UI text.

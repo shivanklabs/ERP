@@ -89,6 +89,26 @@ export function Dashboard({ csrf, refresh, onNavigate }: { csrf: string; refresh
 
       {error && <InlineNotice tone="warning">Dashboard data could not be loaded: {error}. Check the API connection or sign in again.</InlineNotice>}
 
+      <div className="todays-focus-strip" aria-label="Today's quick actions">
+        <div>
+          <div className="todays-focus-label">Today&apos;s Focus</div>
+          <div className="secondary-text" style={{ fontSize: 12.5 }}>
+            Jump straight into departments, approvals, or press <strong>Ctrl+K</strong> to search anywhere.
+          </div>
+        </div>
+        <div className="todays-focus-actions">
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => onNavigate('Departments')}>
+            Open Departments
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => onNavigate('Faculty requests')}>
+            Pending Requests
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => onNavigate('Academics')}>
+            Courses &amp; Classes
+          </button>
+        </div>
+      </div>
+
       {!data ? (
         <SectionBlock title="Institutional snapshot">
           <EmptyState message="Loading college overview…" />

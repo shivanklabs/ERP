@@ -777,7 +777,7 @@ export default function HodControlPanel({
               <input className="input" required value={ovAction} onChange={(e) => setOvAction(e.target.value)} placeholder="e.g. waiveFine" />
             </FormField>
             <FormField label="Target ID / Invoice No *">
-              <input className="input" required value={ovTargetId} onChange={(e) => setOvTargetId(e.target.value)} placeholder="Record ObjectId or Invoice No" />
+              <input className="input" required value={ovTargetId} onChange={(e) => setOvTargetId(e.target.value)} placeholder="Record ID or Invoice No" />
             </FormField>
             <FormField label="Reason *">
               <textarea className="input" required minLength={3} maxLength={300} rows={2} value={ovReason} onChange={(e) => setOvReason(e.target.value)} placeholder="Explain why this emergency override is needed…" />
