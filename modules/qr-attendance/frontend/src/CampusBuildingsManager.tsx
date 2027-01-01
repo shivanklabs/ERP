@@ -29,6 +29,7 @@ export function CampusBuildingsManager({
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<CampusBuildingDto | null>(null);
   const [saving, setSaving] = useState(false);
+  const [archivingId, setArchivingId] = useState<string | null>(null);
   const [gpsBusy, setGpsBusy] = useState(false);
 
   const [code, setCode] = useState('');
@@ -125,12 +126,16 @@ export function CampusBuildingsManager({
   }
 
   async function handleArchive(b: CampusBuildingDto) {
+    if (archivingId) return;
+    setArchivingId(b.id);
     try {
       await qrApiRequest(`/attendance/buildings/${b.id}`, { method: 'DELETE' }, csrf);
       onToast?.(`Archived ${b.code}.`);
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Failed to archive building.');
+    } finally {
+      setArchivingId(null);
     }
   }
 
@@ -174,7 +179,9 @@ export function CampusBuildingsManager({
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                     <button type="button" className="btn btn-light" onClick={() => openEdit(b)} style={{ marginRight: 6 }}>Edit</button>
                     {b.status === 'active' && (
-                      <button type="button" className="btn" onClick={() => void handleArchive(b)}>Archive</button>
+                      <button type="button" className="btn" disabled={archivingId === b.id} onClick={() => void handleArchive(b)}>
+                        {archivingId === b.id ? 'Archiving…' : 'Archive'}
+                      </button>
                     )}
                   </td>
                 </tr>

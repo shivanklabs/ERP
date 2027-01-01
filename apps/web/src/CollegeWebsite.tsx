@@ -308,10 +308,16 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
             <div className="cw-nav-portals">
               {content.header.portalShortcuts.map((shortcut) => (
                 <button
-                  key={shortcut.href}
+                  key={shortcut.label}
                   type="button"
                   className="cw-portal-chip"
-                  onClick={() => onNavigate(shortcut.href)}
+                  onClick={() =>
+                    onNavigate(
+                      /^\/(admin|student|faculty|parent|library|exam|finance|comm)(\/|$)/.test(shortcut.href)
+                        ? '/erp'
+                        : shortcut.href,
+                    )
+                  }
                 >
                   {shortcut.label}
                 </button>
@@ -771,7 +777,13 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                   <button
                     type="button"
                     className="cw-erp-link"
-                    onClick={() => onNavigate(entry.href)}
+                    onClick={() =>
+                      onNavigate(
+                        /^\/(admin|student|faculty|parent|library|exam|finance|comm)(\/|$)/.test(entry.href)
+                          ? '/erp'
+                          : entry.href,
+                      )
+                    }
                   >
                     <span>Open {entry.title}</span>
                     <SwissIcon name="arrowRight" size={14} />

@@ -71,3 +71,13 @@
 - `modules/qr-attendance/frontend/src/StudentQrAttendanceView.tsx`: Converted the empty-state QR banner into a one-time `"New Feature · Live QR / PIN Attendance"` hint (`localStorage` key `campusos:qr-feature-hint-seen:v1`) that auto-dismisses after 15s, on **Got it**, on **Check Now**, or on second login/visit (while real live sessions always appear!).
 - **Check Now** now shows `"Checking…"`, opens the live scanner modal immediately if a session is open, navigates to `Attendance & Schedule` from Dashboard (`onCheckNowNavigate`), or displays clear `"Checked just now — no live lecture QR or 6-digit PIN is open yet."` feedback.
 - **Direct Camera/PIN Modal Open (Same PR #126):** Removed page redirect completely — clicking **Scan QR / Mark Attendance** on the Student Dashboard OR **Check Now** immediately opens the **Live Camera QR + 6-Digit PIN** modal directly (works even before session polling finishes because the opaque QR token embeds `sessionId`, and PIN tab shows a clean selector + **Refresh Live Sessions** button).
+
+## Priority 1 & 2 Full-ERP Link/Button UX Sweep (2027-01-01)
+- **Priority 1 (Dead/self-bouncing links under stealth `/erp`):**
+  - Updated all 16 portal shortcuts/cards in `websiteContent.ts` to `/erp` AND normalized any legacy DB-stored portal hrefs (`/admin`, `/student`, `/faculty`, `/parent`, `/library`, `/exam`, `/finance`, `/comm`) to `/erp` in `CollegeWebsite.tsx` (fixed `key={shortcut.label}`).
+  - Replaced hardcoded `<a href="/admin">` / `<a href="/library">` links in `StudentPortal.tsx` with `/erp` and flat `onOpenLibrary()` tab switch.
+  - Replaced `<a href="/parent">` in `AdminPortal.tsx` with flat `portalSwitcher` button.
+  - Replaced `<a href="/finance">` in `SmartNoticeComposer.tsx` with clear Finance Portal sidebar instruction.
+- **Priority 2 (Silent/double-click buttons):**
+  - Added explicit `disabled`/loading states on `GroupsAndNoticesViews.tsx` (Approve/Reject), `AdminQrAttendanceReports.tsx` (Refresh), and `CampusBuildingsManager.tsx` (Archive).
+  - Added explicit permission-denied/dismissed/unsupported feedback on `handleEnableAlerts` in `CommunicationPortal.tsx` and `EmbeddedCommDesk.tsx`.

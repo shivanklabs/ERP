@@ -839,6 +839,7 @@ export function HodBroadcastsView({
   const [targetAudience, setTargetAudience] = useState<'ALL_DEPT' | 'STUDENTS' | 'FACULTY' | 'GROUP'>('STUDENTS');
   const [targetGroupId, setTargetGroupId] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
 
   const canDraft = !meta.actor.studentPrincipalRequestOnly;
 
@@ -876,6 +877,8 @@ export function HodBroadcastsView({
   };
 
   const handleReview = async (id: string, status: 'APPROVED' | 'REJECTED') => {
+    if (reviewingId) return;
+    setReviewingId(id);
     onError('');
     try {
       await apiFetch(`/comm/broadcasts/${id}/review`, csrf, {
@@ -886,6 +889,8 @@ export function HodBroadcastsView({
       await onRefresh();
     } catch (cause) {
       onError(cause instanceof Error ? cause.message : 'Unable to review notice.');
+    } finally {
+      setReviewingId(null);
     }
   };
 
@@ -965,10 +970,10 @@ export function HodBroadcastsView({
                   <div style={{ display: 'flex', gap: '8px' }}>
                     {item.canReview && (
                       <>
-                        <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleReview(item.id, 'APPROVED')}>
-                          Approve &amp; Broadcast
+                        <button type="button" className="btn btn-primary btn-sm" disabled={reviewingId === item.id} onClick={() => void handleReview(item.id, 'APPROVED')}>
+                          {reviewingId === item.id ? 'Processing…' : 'Approve & Broadcast'}
                         </button>
-                        <button type="button" className="btn btn-sm" onClick={() => void handleReview(item.id, 'REJECTED')}>
+                        <button type="button" className="btn btn-sm" disabled={reviewingId === item.id} onClick={() => void handleReview(item.id, 'REJECTED')}>
                           Reject
                         </button>
                       </>
