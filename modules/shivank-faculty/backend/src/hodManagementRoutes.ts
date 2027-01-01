@@ -343,6 +343,82 @@ hodManagementRouter.patch('/programs/:programId', async (req, res, next) => {
 });
 
 /**
+ * Purpose: Soft-delete (archive) a Program inside the Dean/Principal/Admin's authorized department scope.
+ * Inputs: programId route param.
+ * Outputs: JSON { data: { deleted: true, id, code } }.
+ * Side Effects: Sets deletedAt & isActive=false on Program, writes DEAN_PROGRAM_ARCHIVED AuditLog.
+ */
+function assertProgramAuthority(actor: ReturnType<typeof actorFrom>, manifest: { highestRole: string }): void {
+  if (!isCollegeWideActor(actor) && manifest.highestRole !== 'DEAN') {
+    throw new FacultyServiceError(403, 'Only Dean, Principal, or IT Cell Admin can manage programs.');
+  }
+}
+
+hodManagementRouter.delete('/programs/:programId', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    assertProgramAuthority(actor, manifest);
+    if (!mongoose.isValidObjectId(req.params.programId)) { res.status(400).json({ error: 'Invalid program ID.' }); return; }
+    const filter: Record<string, unknown> = { _id: req.params.programId, deletedAt: null };
+    if (!isCollegeWideActor(actor)) {
+      const deptIds = deptObjectIds(manifest);
+      if (!deptIds.length) { res.status(403).json({ error: 'No department scope assigned.' }); return; }
+      filter.departmentId = { $in: deptIds };
+    }
+    const archived = await Program.findOneAndUpdate(filter, { $set: { deletedAt: new Date(), isActive: false } }, { new: true }).lean();
+    if (!archived) { res.status(404).json({ error: 'Program not found in your authorized scope.' }); return; }
+    await AuditLog.create({
+      action: 'DEAN_PROGRAM_ARCHIVED',
+      actorId: actor.id,
+      actorLabel: actor.loginId,
+      targetId: String(archived._id),
+      targetLabel: archived.code,
+      summary: `Archived program ${archived.code}.`,
+    });
+    res.json({ data: { deleted: true, id: String(archived._id), code: archived.code } });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+/**
+ * Purpose: Restore a previously archived Program inside the Dean/Principal/Admin's authorized scope (10s Undo support).
+ * Inputs: programId route param.
+ * Outputs: JSON { data: { restored: true, id, code } }.
+ * Side Effects: Clears deletedAt & sets isActive=true on Program, writes DEAN_PROGRAM_RESTORED AuditLog.
+ */
+hodManagementRouter.post('/programs/:programId/restore', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    assertProgramAuthority(actor, manifest);
+    if (!mongoose.isValidObjectId(req.params.programId)) { res.status(400).json({ error: 'Invalid program ID.' }); return; }
+    const filter: Record<string, unknown> = { _id: req.params.programId, deletedAt: { $ne: null } };
+    if (!isCollegeWideActor(actor)) {
+      const deptIds = deptObjectIds(manifest);
+      if (!deptIds.length) { res.status(403).json({ error: 'No department scope assigned.' }); return; }
+      filter.departmentId = { $in: deptIds };
+    }
+    const restored = await Program.findOneAndUpdate(filter, { $set: { deletedAt: null, isActive: true } }, { new: true }).lean();
+    if (!restored) { res.status(404).json({ error: 'Archived program not found in your authorized scope.' }); return; }
+    await AuditLog.create({
+      action: 'DEAN_PROGRAM_RESTORED',
+      actorId: actor.id,
+      actorLabel: actor.loginId,
+      targetId: String(restored._id),
+      targetLabel: restored.code,
+      summary: `Restored program ${restored.code}.`,
+    });
+    res.json({ data: { restored: true, id: String(restored._id), code: restored.code } });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+/**
  * Purpose: Create a new CourseOffering inside the HOD's or Dean's assigned department.
  * Inputs: JSON body { courseCode, title, credits, classId, semester, facultyName, departmentId?, syllabusUrl? }.
  * Outputs: 201 JSON with created course summary.

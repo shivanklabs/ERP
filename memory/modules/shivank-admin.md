@@ -67,9 +67,8 @@
 - `AdminDepartmentsView.tsx` replaced the 4-tab modal with inline full-width `DepartmentCatalogPanel.tsx` (**Explore** → `Programs | Courses | Classes & Sections | Faculty | Timetable`, Course/Class inspector modals, **+ Add Program**, **+ Add Course / Class**). `AdminAcademicViews.tsx` exposes matching optional fields.
 - **Zero-Overflow Directory & Full Profile Cards (2027-01-01):** Replaced the clipped 10-column Departments table with stacked rows (**Open Department**), expanded `routes.ts` to project `staffDetails`, and rebuilt `DepartmentCatalogPanel.tsx` into 7 vertical headed sections with full `StaffProfileCard` (Leadership/Faculty) and `StudentProfileCard` (contact, guardian, mentor, address, batch, live attendance %).
 
-## Env-Gated Testing User Cascade Delete (2027-01-01)
-- Added `DELETE /api/admin/users/:userId/test-purge` (`routes.ts`), strictly gated behind `process.env.ALLOW_TEST_HARD_DELETE === 'true'`, `IT_CELL_ADMIN`, CSRF, and `testPurgeLimiter` (`15 / 15m` per `userId` mounted in `apps/api/src/server.ts`).
-- Pure guard `evaluateTestPurgeGuard` (`securityPolicy.ts`) hard-blocks flag off, non-`IT_CELL_ADMIN`, `ADMIN01`, `dev`, self, and the last active `IT_CELL_ADMIN` (`403`).
-- Revokes active sessions (`deleteUserSessions`) and WS connections (`disconnectUserSockets`), cascades deletion across all 23 user/student/parent/faculty/library/exam collections inside `withTransaction`, unsets `Department.hodUserId` without deleting `Department`, writes `TEST_USER_HARD_DELETED` to `AuditLog`, and invalidates hierarchy cache.
-- `/api/auth/me` exposes `allowTestHardDelete` strictly to `IT_CELL_ADMIN`; `AdminPortal.tsx` (`Users` table) and `DepartmentCatalogPanel.tsx` (`ProfileDetailDrawer` in Admin mode) render an inline 2-tap **Test Delete User** confirmation control only when enabled and target is unprotected.
-- Added `modules/shivank-admin/backend/test/testPurgeGuard.test.mjs` covering all guard rejections, valid test user purge, and route/limiter/auth wiring assertions.
+## Permanent Admin-Only User Cascade Delete (2027-01-02)
+- Flipped `ALLOW_TEST_HARD_DELETE` kill-switch to **default-ON** (`process.env.ALLOW_TEST_HARD_DELETE !== 'false'`) so `IT_CELL_ADMIN` always sees **`Delete User`** without extra env setup (still disableable anytime by setting `ALLOW_TEST_HARD_DELETE=false`).
+- Hard-protected accounts permanently locked at both backend (`403`) and UI: `ADMIN01`, `dev`, **`STU-71F87637` (`Dev`, Student ID `150499`)**, self, and last active `IT_CELL_ADMIN`.
+- Rate limit adjusted to `40 / 15m` keyed by `userId` (`apps/api/src/server.ts`).
+- Also added soft-delete + 10s Undo toast (`UndoToast` in `shared/components`) across `Department`, `Program`, `Course`, `Timetable`, `Draft Exam`, and `Campus Building`.

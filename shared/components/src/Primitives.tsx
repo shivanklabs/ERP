@@ -447,3 +447,71 @@ export function LoadingState({ message = 'Loading…' }: { message?: string }) {
     </div>
   );
 }
+
+/**
+ * Purpose: Render a unified Soft Swiss countdown Undo toast for reversible soft-delete actions across all ERP portals.
+ * Inputs: label (deleted item label), expiresAt (epoch ms), busy flag, onUndo callback, and onExpire callback.
+ * Outputs: Fixed accessible toast bar or null once expired.
+ * Side Effects: Runs a lightweight 500ms interval updating remaining seconds and auto-clearing on expiry.
+ */
+export function UndoToast({
+  label,
+  expiresAt,
+  busy = false,
+  onUndo,
+  onExpire,
+}: {
+  label: string;
+  expiresAt: number;
+  busy?: boolean;
+  onUndo: () => void;
+  onExpire: () => void;
+}) {
+  const [secsLeft, setSecsLeft] = useState(() => Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)));
+
+  useEffect(() => {
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+      setSecsLeft(left);
+      if (left <= 0) onExpire();
+    };
+    tick();
+    const timer = window.setInterval(tick, 500);
+    return () => window.clearInterval(timer);
+  }, [expiresAt, onExpire]);
+
+  if (secsLeft <= 0) return null;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        position: 'fixed',
+        top: 18,
+        right: 18,
+        zIndex: 90,
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        padding: '10px 14px',
+        background: 'var(--ink-primary)',
+        color: '#fff',
+        borderRadius: 'var(--radius-xs)',
+        boxShadow: 'var(--shadow-soft)',
+        fontSize: 13,
+      }}
+    >
+      <span>Deleted {label}</span>
+      <button
+        type="button"
+        className="btn btn-sm"
+        style={{ background: '#fff', color: 'var(--ink-primary)', fontWeight: 700 }}
+        disabled={busy}
+        onClick={onUndo}
+      >
+        {busy ? 'Restoring…' : `Undo (${secsLeft}s)`}
+      </button>
+    </div>
+  );
+}

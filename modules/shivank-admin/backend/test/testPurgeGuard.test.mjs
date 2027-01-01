@@ -15,6 +15,8 @@ test('isProtectedTestPurgeLoginId matches ADMIN01 and dev case-insensitively', (
   assert.equal(isProtectedTestPurgeLoginId('admin01'), true);
   assert.equal(isProtectedTestPurgeLoginId('dev'), true);
   assert.equal(isProtectedTestPurgeLoginId(' DEV '), true);
+  assert.equal(isProtectedTestPurgeLoginId('STU-71F87637'), true);
+  assert.equal(isProtectedTestPurgeLoginId('ANY-LOGIN', '150499'), true);
   assert.equal(isProtectedTestPurgeLoginId('25BCAFSD009'), false);
   assert.equal(isProtectedTestPurgeLoginId('FAC-CSE-02'), false);
 });
@@ -95,7 +97,7 @@ test('evaluateTestPurgeGuard allows normal test user purge when flag is enabled 
 
 test('test-purge route enforces env flag, IT_CELL_ADMIN, rate limit, session/WS kill, transaction, Department unset, and AuditLog', () => {
   assert.match(routesSource, /adminRouter\.delete\('\/users\/:userId\/test-purge',\s*requireAnyRole\('IT_CELL_ADMIN'\)/);
-  assert.match(routesSource, /ALLOW_TEST_HARD_DELETE\s*===\s*'true'/);
+  assert.match(routesSource, /ALLOW_TEST_HARD_DELETE\s*!==\s*'false'/);
   assert.match(routesSource, /deleteUserSessions\(targetUserIdStr\)/);
   assert.match(routesSource, /disconnectUserSockets\(targetUserIdStr/);
   assert.match(routesSource, /withTransaction\(/);
@@ -103,10 +105,10 @@ test('test-purge route enforces env flag, IT_CELL_ADMIN, rate limit, session/WS 
   assert.match(routesSource, /action:\s*'TEST_USER_HARD_DELETED'/);
   assert.match(routesSource, /invalidateHierarchyGraph\(\)/);
 
-  // Rate limiter mounted at API layer keyed by userId with limit 15 / 15m
+  // Rate limiter mounted at API layer keyed by userId with limit 40 / 15m
   assert.match(serverSource, /app\.delete\('\/api\/admin\/users\/:userId\/test-purge',\s*testPurgeLimiter\)/);
-  assert.match(serverSource, /limit:\s*15/);
+  assert.match(serverSource, /limit:\s*40/);
 
-  // Auth /me exposes allowTestHardDelete strictly to IT_CELL_ADMIN
-  assert.match(authSource, /isItCellAdmin\s*\?\s*\{\s*allowTestHardDelete:\s*process\.env\.ALLOW_TEST_HARD_DELETE\s*===\s*'true'\s*\}/);
+  // Auth /me exposes allowTestHardDelete strictly to IT_CELL_ADMIN (default-on unless explicitly 'false')
+  assert.match(authSource, /isItCellAdmin\s*\?\s*\{\s*allowTestHardDelete:\s*process\.env\.ALLOW_TEST_HARD_DELETE\s*!==\s*'false'\s*\}/);
 });

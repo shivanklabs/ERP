@@ -143,3 +143,16 @@
 - **Cycle 2 (Student/Parent/QR):** Improved `StudentQrAttendanceView.tsx` camera error handling to distinguish `NotFoundError` (no camera → PIN hint) and `NotReadableError` (camera busy) from permission denial.
 - **Cycle 3 (Faculty/Comm):** Wired missing **Withdraw** button + italic muted `"Message withdrawn by sender"` styling on group chat bubbles in `GroupsAndNoticesViews.tsx` (with `withdrawingMsgId` double-submit guard).
 - **Cycle 4 (Exam/Library/Finance):** Audited zero `TODO`/`FIXME`/`window.alert`/`window.prompt`, zero mass-assignment/stack leaks, zero hooks-after-return; verified full 7-gate release build & all 11 suites.
+
+
+## Full-ERP Delete/Restore Parity & UI Wiring (2027-01-02)
+- Ran automated backend↔frontend route parity scan (`102` backend files / `405` routes / `74` frontend files) — zero dead frontend API paths found; uncovered missing Department delete API and unwired Program/Timetable/Exam/Building Delete + 10s Undo UI controls.
+- Added shared `UndoToast` primitive in `shared/components/src/Primitives.tsx` (exported from `shared/components/src/index.ts`).
+- Backend: added `DELETE /api/admin/departments/:id` + `POST /api/admin/departments/:id/restore` (`IT_CELL_ADMIN`/`PRINCIPAL`, soft-archive preserving linked records) and `DELETE/POST /api/faculty/hod/programs/:programId(/restore)` (`DEAN`/`PRINCIPAL`/`IT_CELL_ADMIN`, dept-scoped).
+- Frontend wired:
+  - `AdminDepartmentsView.tsx`: 2-tap **Delete** button + 10s Undo toast on departments.
+  - `DepartmentCatalogPanel.tsx`: **Delete** + 10s Undo on **Programs**, **Courses** (renamed from Archive), and **Timetable Slots**.
+  - `AdminAcademicViews.tsx`: **Delete** + 10s Undo on `Academics` and `Timetable`.
+  - `HodControlPanel.tsx`: **Delete** + 10s Undo on `Courses` and `Timetable`.
+  - `ExamOperationsViews.tsx`: **Delete** (DRAFT-only) + 10s Undo on `Examinations`, plus 10s Undo on `Timetable`.
+  - `CampusBuildingsManager.tsx`: **10s Undo** on building archive/delete.

@@ -32,5 +32,6 @@ export {
   StatusBadge,
   SwissAuthCard,
   SwissBrand,
+  UndoToast,
   type StatItem,
 } from './Primitives';

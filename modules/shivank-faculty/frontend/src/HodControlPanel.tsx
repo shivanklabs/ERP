@@ -7,6 +7,7 @@ import {
   PageHeader,
   SectionBlock,
   StatusBadge,
+  UndoToast,
 } from '../../../../shared/components/src';
 import type { ApiRequestFn } from './FacultyViews';
 import FacultyRequestsView from '../../../shivank-admin/frontend/src/FacultyRequestsView';
@@ -118,6 +119,24 @@ export default function HodControlPanel({
   onModulesChanged?: () => void;
 }) {
   const [tab, setTab] = useState<Tab>('departments');
+  const [undoItem, setUndoItem] = useState<{ label: string; restorePath: string; expiresAt: number } | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
+
+  async function handleUndo() {
+    if (!undoItem || undoBusy) return;
+    setUndoBusy(true);
+    try {
+      await api(undoItem.restorePath, { method: 'POST', body: '{}' });
+      const label = undoItem.label;
+      setUndoItem(null);
+      onToast(`Restored ${label}.`);
+      await loadTab(tab);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to restore item.');
+    } finally {
+      setUndoBusy(false);
+    }
+  }
   const [exploreDept, setExploreDept] = useState<DeptSummaryRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -292,14 +311,15 @@ export default function HodControlPanel({
   }
 
   async function handleRemoveSlot(id: string) {
-    if (!window.confirm('Remove this timetable slot?')) return;
+    if (!window.confirm('Delete this timetable slot? You can undo for 10 seconds.')) return;
     setBusy(true);
     try {
       await api(`/faculty/hod/timetable/${id}`, { method: 'DELETE' });
-      onToast('Timetable slot removed.');
+      setUndoItem({ label: 'timetable slot', restorePath: `/faculty/hod/timetable/${id}/restore`, expiresAt: Date.now() + 10_000 });
+      onToast('Timetable slot deleted.');
       await loadTab('timetable');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to remove slot.');
+      setError(cause instanceof Error ? cause.message : 'Unable to delete slot.');
     } finally {
       setBusy(false);
     }
@@ -356,15 +376,16 @@ export default function HodControlPanel({
   }
 
   async function handleArchiveCourse(c: CourseRow) {
-    if (!window.confirm(`Archive course ${c.courseCode} — ${c.title}?`)) return;
+    if (!window.confirm(`Delete course ${c.courseCode} — ${c.title}? You can undo for 10 seconds.`)) return;
     setBusy(true);
     setError('');
     try {
       await api(`/faculty/hod/courses/${c.id}`, { method: 'DELETE' });
-      onToast(`Archived ${c.courseCode}.`);
+      setUndoItem({ label: c.courseCode, restorePath: `/faculty/hod/courses/${c.id}/restore`, expiresAt: Date.now() + 10_000 });
+      onToast(`Deleted ${c.courseCode}.`);
       await loadTab('courses');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to archive course.');
+      setError(cause instanceof Error ? cause.message : 'Unable to delete course.');
     } finally {
       setBusy(false);
     }
@@ -788,6 +809,15 @@ export default function HodControlPanel({
             </div>
           </form>
         </DialogModal>
+      )}
+      {undoItem && (
+        <UndoToast
+          label={undoItem.label}
+          expiresAt={undoItem.expiresAt}
+          busy={undoBusy}
+          onUndo={() => void handleUndo()}
+          onExpire={() => setUndoItem(null)}
+        />
       )}
     </>
   );

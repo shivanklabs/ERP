@@ -394,6 +394,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
           onChanged={afterChange}
           canManagePrograms={assignments.some((entry) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN'].includes(entry.role))}
           canManageCourses={canUseAdminPortal}
+          canDeleteDepartments={assignments.some((entry) => ['IT_CELL_ADMIN', 'PRINCIPAL'].includes(entry.role))}
           allowTestHardDelete={Boolean(isItCellAdmin && user.allowTestHardDelete)}
           actorId={user.id}
         />
@@ -759,7 +760,8 @@ function Users({
       if (!user.allowTestHardDelete) return false;
       if (!user.assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')) return false;
       const loginUpper = target.loginId.trim().toUpperCase();
-      if (loginUpper === 'ADMIN01' || loginUpper === 'DEV') return false;
+      const studentUpper = (target.studentId ?? '').trim().toUpperCase();
+      if (loginUpper === 'ADMIN01' || loginUpper === 'DEV' || loginUpper === 'STU-71F87637' || studentUpper === '150499') return false;
       return target._id !== user.id;
     },
     [user],
@@ -1298,10 +1300,10 @@ function Users({
                             type="button"
                             className="table-action"
                             style={{ color: 'var(--accent-red)', borderColor: 'rgba(178, 58, 58, 0.35)' }}
-                            title="Permanently delete this test account and linked records"
+                            title="Permanently delete this account and linked records"
                             onClick={() => setConfirmPurgeId(item._id)}
                           >
-                            Test Delete User
+                            Delete User
                           </button>
                         )
                       )}

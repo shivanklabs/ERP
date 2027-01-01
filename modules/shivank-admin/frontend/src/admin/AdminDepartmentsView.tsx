@@ -26,6 +26,7 @@ export function Departments({
   onChanged,
   canManagePrograms = false,
   canManageCourses = false,
+  canDeleteDepartments = false,
   allowTestHardDelete = false,
   actorId = '',
 }: {
@@ -35,12 +36,74 @@ export function Departments({
   onChanged: (message: string) => void;
   canManagePrograms?: boolean;
   canManageCourses?: boolean;
+  canDeleteDepartments?: boolean;
   allowTestHardDelete?: boolean;
   actorId?: string;
 }) {
   const [items, setItems] = useState<Department[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleteBusyId, setDeleteBusyId] = useState<string | null>(null);
+  const [undoDept, setUndoDept] = useState<{ id: string; code: string; expiresAt: number } | null>(null);
+  const [undoSecs, setUndoSecs] = useState(0);
+  const [undoBusy, setUndoBusy] = useState(false);
+
+  useEffect(() => {
+    if (!undoDept) { setUndoSecs(0); return undefined; }
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((undoDept.expiresAt - Date.now()) / 1000));
+      setUndoSecs(left);
+      if (left <= 0) setUndoDept(null);
+    };
+    tick();
+    const timer = window.setInterval(tick, 500);
+    return () => window.clearInterval(timer);
+  }, [undoDept]);
+
+  /**
+   * Purpose: Soft-delete (archive) a Department after inline 2-tap confirmation and offer a 10s Undo restore toast.
+   * Inputs: Target Department record.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls DELETE /api/admin/departments/:id, reloads list, and opens 10s Undo toast.
+   */
+  async function deleteDepartment(item: Department) {
+    setDeleteBusyId(item._id);
+    setError('');
+    try {
+      await request(`/admin/departments/${encodeURIComponent(item._id)}`, csrf, { method: 'DELETE' });
+      setConfirmDeleteId(null);
+      setUndoDept({ id: item._id, code: item.code, expiresAt: Date.now() + 10_000 });
+      await load();
+      onChanged(`Deleted department ${item.code} (linked records preserved).`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to delete department.');
+    } finally {
+      setDeleteBusyId(null);
+    }
+  }
+
+  /**
+   * Purpose: Restore a recently deleted Department within its 10-second Undo window.
+   * Inputs: None (uses undoDept state).
+   * Outputs: Promise<void>.
+   * Side Effects: Calls POST /api/admin/departments/:id/restore and reloads departments.
+   */
+  async function handleUndoDepartment() {
+    if (!undoDept || undoBusy) return;
+    setUndoBusy(true);
+    try {
+      await request(`/admin/departments/${encodeURIComponent(undoDept.id)}/restore`, csrf, { method: 'POST', body: '{}' });
+      const codeLabel = undoDept.code;
+      setUndoDept(null);
+      await load();
+      onChanged(`Restored department ${codeLabel}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to restore department.');
+    } finally {
+      setUndoBusy(false);
+    }
+  }
   const [modal, setModal] = useState(false);
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
@@ -448,6 +511,35 @@ export function Departments({
                     <SwissIcon name="power" size={13} />
                     {item.status === 'active' ? 'Deactivate' : 'Activate'}
                   </button>
+                  {canDeleteDepartments && (
+                    confirmDeleteId === item._id ? (
+                      <>
+                        <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--accent-red)' }}>Delete {item.code}?</span>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ background: 'var(--accent-red)', color: '#fff', borderColor: 'var(--accent-red)' }}
+                          disabled={deleteBusyId === item._id}
+                          onClick={() => void deleteDepartment(item)}
+                        >
+                          {deleteBusyId === item._id ? 'Deleting…' : 'Confirm'}
+                        </button>
+                        <button type="button" className="btn btn-sm" disabled={deleteBusyId === item._id} onClick={() => setConfirmDeleteId(null)}>
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ color: 'var(--accent-red)', borderColor: 'rgba(178, 58, 58, 0.35)' }}
+                        title="Soft-delete department (undo available 10s, records preserved)"
+                        onClick={() => setConfirmDeleteId(item._id)}
+                      >
+                        Delete
+                      </button>
+                    )
+                  )}
                 </div>
               </div>
 
@@ -705,6 +797,25 @@ export function Departments({
           </div>
         </DialogModal>
       )}
+      {undoDept && undoSecs > 0 && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{ position: 'fixed', top: 18, right: 18, zIndex: 90, display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'var(--ink-primary)', color: '#fff', borderRadius: 'var(--radius-xs)', boxShadow: 'var(--shadow-soft)', fontSize: 13 }}
+        >
+          <span>Deleted {undoDept.code}</span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ background: '#fff', color: 'var(--ink-primary)', fontWeight: 700 }}
+            disabled={undoBusy}
+            onClick={() => void handleUndoDepartment()}
+          >
+            {undoBusy ? 'Restoring…' : `Undo (${undoSecs}s)`}
+          </button>
+        </div>
+      )}
+
       {modal && (
         <DialogModal title={editing ? 'Edit department' : 'Add department'} onClose={() => setModal(false)}>
           <form onSubmit={save}>

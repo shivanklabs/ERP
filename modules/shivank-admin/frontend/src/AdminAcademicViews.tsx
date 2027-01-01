@@ -10,6 +10,7 @@ import {
   StatStrip,
   StatusBadge,
   SwissIcon,
+  UndoToast,
 } from '../../../../shared/components/src';
 import { AdminQrAttendanceReports } from '../../../qr-attendance/frontend/src/AdminQrAttendanceReports';
 import { CampusBuildingsManager } from '../../../qr-attendance/frontend/src/CampusBuildingsManager';
@@ -134,7 +135,8 @@ export function AdminAcademicsView({
   const [semFilter, setSemFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
+  const [undoCourse, setUndoCourse] = useState<{ id: string; label: string; expiresAt: number } | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<CourseOfferingRow | null>(null);
   const [courseCode, setCourseCode] = useState('');
@@ -257,13 +259,30 @@ export function AdminAcademicsView({
   }
 
   async function archive(item: CourseOfferingRow) {
-    if (!window.confirm(`Archive course ${item.courseCode} (${item.classId})?`)) return;
+    if (!window.confirm(`Delete course ${item.courseCode} (${item.classId})? You can undo for 10 seconds.`)) return;
     try {
       await academicApi(`/admin/academics/${encodeURIComponent(item.id)}`, csrf, { method: 'DELETE' });
-      onChanged('Course offering archived.');
+      setUndoCourse({ id: item.id, label: item.courseCode, expiresAt: Date.now() + 10_000 });
+      onChanged(`Deleted ${item.courseCode}.`);
       await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to archive course.');
+      setError(cause instanceof Error ? cause.message : 'Unable to delete course.');
+    }
+  }
+
+  async function undoDeleteCourse() {
+    if (!undoCourse || undoBusy) return;
+    setUndoBusy(true);
+    try {
+      await academicApi(`/admin/academics/${encodeURIComponent(undoCourse.id)}/restore`, csrf, { method: 'POST', body: '{}' });
+      const label = undoCourse.label;
+      setUndoCourse(null);
+      await load();
+      onChanged(`Restored ${label}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to restore course.');
+    } finally {
+      setUndoBusy(false);
     }
   }
 
@@ -354,8 +373,8 @@ export function AdminAcademicsView({
                         <button type="button" className="table-action" onClick={() => openModal(item)}>
                           Edit
                         </button>
-                        <button type="button" className="table-action" onClick={() => void archive(item)}>
-                          Archive
+                        <button type="button" className="table-action" style={{ color: 'var(--accent-red)' }} onClick={() => void archive(item)}>
+                          Delete
                         </button>
                       </div>
                     </td>
@@ -447,6 +466,15 @@ export function AdminAcademicsView({
           </form>
         </DialogModal>
       )}
+      {undoCourse && (
+        <UndoToast
+          label={undoCourse.label}
+          expiresAt={undoCourse.expiresAt}
+          busy={undoBusy}
+          onUndo={() => void undoDeleteCourse()}
+          onExpire={() => setUndoCourse(null)}
+        />
+      )}
     </>
   );
 }
@@ -476,6 +504,8 @@ export function AdminTimetableView({
   const [semFilter, setSemFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [undoSlot, setUndoSlot] = useState<{ id: string; label: string; expiresAt: number } | null>(null);
+  const [undoSlotBusy, setUndoSlotBusy] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<TimetableSlotRow | null>(null);
@@ -602,13 +632,30 @@ export function AdminTimetableView({
   }
 
   async function remove(slot: TimetableSlotRow) {
-    if (!window.confirm(`Remove ${slot.courseCode} (${slot.dayOfWeek} ${slot.startTime}) for ${slot.classId}?`)) return;
+    if (!window.confirm(`Delete ${slot.courseCode} (${slot.dayOfWeek} ${slot.startTime}) for ${slot.classId}?`)) return;
     try {
       await academicApi(`/admin/timetable/${encodeURIComponent(slot.id)}`, csrf, { method: 'DELETE' });
-      onChanged('Timetable slot removed.');
+      setUndoSlot({ id: slot.id, label: `${slot.courseCode} (${slot.dayOfWeek})`, expiresAt: Date.now() + 10_000 });
+      onChanged('Timetable slot deleted.');
       await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to remove slot.');
+      setError(cause instanceof Error ? cause.message : 'Unable to delete slot.');
+    }
+  }
+
+  async function undoRemoveSlot() {
+    if (!undoSlot || undoSlotBusy) return;
+    setUndoSlotBusy(true);
+    try {
+      await academicApi(`/admin/timetable/${encodeURIComponent(undoSlot.id)}/restore`, csrf, { method: 'POST', body: '{}' });
+      const label = undoSlot.label;
+      setUndoSlot(null);
+      await load();
+      onChanged(`Restored ${label}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to restore slot.');
+    } finally {
+      setUndoSlotBusy(false);
     }
   }
 
@@ -708,7 +755,7 @@ export function AdminTimetableView({
                   <td>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       <button type="button" className="table-action" onClick={() => openModal(slot)}>Edit</button>
-                      <button type="button" className="table-action" onClick={() => void remove(slot)}>Remove</button>
+                      <button type="button" className="table-action" style={{ color: 'var(--accent-red)' }} onClick={() => void remove(slot)}>Delete</button>
                     </div>
                   </td>
                 </tr>
@@ -786,6 +833,15 @@ export function AdminTimetableView({
             </div>
           </form>
         </DialogModal>
+      )}
+      {undoSlot && (
+        <UndoToast
+          label={undoSlot.label}
+          expiresAt={undoSlot.expiresAt}
+          busy={undoSlotBusy}
+          onUndo={() => void undoRemoveSlot()}
+          onExpire={() => setUndoSlot(null)}
+        />
       )}
     </>
   );
