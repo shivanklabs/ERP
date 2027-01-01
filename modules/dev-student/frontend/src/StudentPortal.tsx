@@ -146,12 +146,7 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const navigate = useCallback((nextRoute: StudentRoute, search = '') => {
-    const cleanSearch = search ? (search.startsWith('?') ? search : `?${search}`) : '';
-    const targetPath = `/student/${nextRoute}${cleanSearch}`;
-    if (`${window.location.pathname}${window.location.search}` !== targetPath) {
-      window.history.pushState({}, '', targetPath);
-    }
+  const navigate = useCallback((nextRoute: StudentRoute) => {
     setRoute(nextRoute);
     setQuery('');
   }, []);
@@ -186,10 +181,7 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
       setPassword('');
       await refreshSession();
       window.dispatchEvent(new Event('campusos:auth-changed'));
-      if (window.location.pathname === '/student' || window.location.pathname === '/student/') {
-        window.history.replaceState({}, '', '/student/dashboard');
-        setRoute('dashboard');
-      }
+      setRoute('dashboard');
     } catch (cause) {
       setLoginError(cause instanceof Error ? cause.message : 'Sign in failed.');
     }

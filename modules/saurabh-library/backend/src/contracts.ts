@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { StudentProfile } from '../../../../shared/academics-core/index.js';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import {
   registerLibraryContractProvider,
@@ -8,6 +9,7 @@ import {
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
 import { BookIssue } from '../../database/models/BookIssue.js';
+import { DepartmentLibrarian } from '../../database/models/DepartmentLibrarian.js';
 import { LibraryBook } from '../../database/models/LibraryBook.js';
 import { LibraryPolicy } from '../../database/models/LibraryPolicy.js';
 import { buildClearanceReport, getDepartmentPolicyConfig } from './advancedLibraryService.js';
@@ -288,22 +290,82 @@ export function registerSaurabhLibraryContracts(): void {
 }
 
 /**
+ * Purpose: Pure authorization guard for student library fine ledger access.
+ * Allows only the student themselves, IT_CELL_ADMIN, PRINCIPAL, verified FinanceAccess staff,
+ * or department-scoped HOD/DEAN/active Librarian covering the student's department.
+ * Inputs: actor role/scope flags and target student departmentId.
+ * Outputs: boolean true if permitted, false otherwise (caller throws 403).
+ * Side Effects: None.
+ */
+export function canReadStudentLibraryFineLedger(input: {
+  isSelfStudent: boolean;
+  isAdminOrPrincipal: boolean;
+  isVerifiedFinanceStaff: boolean;
+  scopedDepartmentIds: string[];
+  targetDepartmentId: string | null;
+}): boolean {
+  if (input.isSelfStudent || input.isAdminOrPrincipal || input.isVerifiedFinanceStaff) return true;
+  if (!input.targetDepartmentId) return false;
+  return input.scopedDepartmentIds.includes(input.targetDepartmentId);
+}
+
+/**
  * Purpose: Return pending library fines for a student in a Finance-ready contract format (yash-finance hook).
  * Inputs: actor authenticated user, studentId canonical student identifier.
  * Outputs: LibraryFinanceContractPayload with live pending fines and financeModuleConnected flag.
- * Side Effects: Queries User, BookIssue, LibraryBook, and LibraryPolicy collections.
+ * Side Effects: Queries User, StudentProfile, FinanceAccess (if registered), DepartmentLibrarian, BookIssue, LibraryBook, and LibraryPolicy collections.
  */
 export async function getFinanceContractForStudent(
   actor: Actor,
   studentId: string,
 ): Promise<LibraryFinanceContractPayload> {
-  const isSelfStudent = actor.assignments.some((a) => a.role === 'STUDENT') && actor.studentId?.toUpperCase() === studentId.trim().toUpperCase();
-  const isStaffOrAdmin = hasRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'STAFF');
-  if (!isSelfStudent && !isStaffOrAdmin) {
+  const normalized = studentId.trim();
+  const isSelfStudent =
+    actor.assignments.some((a) => a.role === 'STUDENT') &&
+    actor.studentId?.toUpperCase() === normalized.toUpperCase();
+  const isAdminOrPrincipal = hasRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL');
+
+  let isVerifiedFinanceStaff = false;
+  if (!isSelfStudent && !isAdminOrPrincipal && mongoose.models.FinanceAccess) {
+    isVerifiedFinanceStaff = Boolean(
+      await mongoose.models.FinanceAccess.exists({ userId: actor.id, enabled: true }),
+    );
+  }
+
+  let targetDepartmentId: string | null = null;
+  let scopedDepartmentIds: string[] = [];
+  if (!isSelfStudent && !isAdminOrPrincipal && !isVerifiedFinanceStaff) {
+    const [profile, libAssignments] = await Promise.all([
+      StudentProfile.findOne({ studentId: normalized.toUpperCase(), deletedAt: null })
+        .select('departmentId')
+        .lean(),
+      DepartmentLibrarian.find({ userId: actor.id, status: 'active', deletedAt: null })
+        .select('departmentId')
+        .lean(),
+    ]);
+    targetDepartmentId = profile?.departmentId ? String(profile.departmentId) : null;
+    scopedDepartmentIds = Array.from(
+      new Set([
+        ...actor.assignments
+          .filter((a) => ['HOD', 'DEAN'].includes(a.role) && a.departmentId)
+          .map((a) => String(a.departmentId)),
+        ...libAssignments.map((l) => String(l.departmentId)),
+      ]),
+    );
+  }
+
+  if (
+    !canReadStudentLibraryFineLedger({
+      isSelfStudent,
+      isAdminOrPrincipal,
+      isVerifiedFinanceStaff,
+      scopedDepartmentIds,
+      targetDepartmentId,
+    })
+  ) {
     throw new LibraryError(403, 'You are not authorized to inspect this student fine ledger.');
   }
 
-  const normalized = studentId.trim();
   const user = await findStudentUserByStudentId(normalized);
   if (!user) {
     throw new LibraryError(404, 'Student account not found.');

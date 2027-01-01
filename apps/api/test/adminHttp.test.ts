@@ -382,14 +382,14 @@ describe('Admin & Auth HTTP integration (MongoDB-backed)', () => {
       body: { loginId: 'NON-EXISTENT-ID', password: 'WrongPassword123' },
     });
     assert.equal(badId.status, 401);
-    assert.equal(badId.body.error, 'Login ID is incorrect or does not exist.');
+    assert.equal(badId.body.error, 'Invalid Login ID or password.');
 
     const badPass = await client.request('/api/auth/login', {
       method: 'POST',
       body: { loginId: adminLogin, password: 'WrongPassword123' },
     });
     assert.equal(badPass.status, 401);
-    assert.equal(badPass.body.error, 'Password is incorrect.');
+    assert.equal(badPass.body.error, 'Invalid Login ID or password.');
   });
 
   test('failed login rate limiter blocks after 5 failed attempts for a single loginId', async () => {

@@ -134,10 +134,11 @@ authRouter.post('/login', (req, res, next) => {
   try {
     const input = credentialsSchema.parse(req.body);
     const account = await User.findOne({ loginId: input.loginId.toUpperCase(), deletedAt: null }).select('+passwordHash');
-    if (!account) { res.status(401).json({ error: 'Login ID is incorrect or does not exist.' }); return; }
+    // Generic error message prevents Login ID enumeration.
+    if (!account) { res.status(401).json({ error: 'Invalid Login ID or password.' }); return; }
     if (account.status !== 'active') { res.status(403).json({ error: 'This account is deactivated. Contact the administrator.' }); return; }
     const valid = await bcrypt.compare(input.password, account.passwordHash);
-    if (!valid) { res.status(401).json({ error: 'Password is incorrect.' }); return; }
+    if (!valid) { res.status(401).json({ error: 'Invalid Login ID or password.' }); return; }
     await new Promise<void>((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
     const loginAt = new Date().toISOString();
     req.session.userId = String(account._id);
@@ -377,10 +378,14 @@ authRouter.post('/forgot/request', (req, res, next) => {
     }
 
     if (!account) {
-      res.status(404).json({
-        error: isPhoneChannel
-          ? 'No active account is registered with this mobile number. Please check the number or contact IT Cell Admin.'
-          : 'No active account is registered with this email address. Please check the email or contact IT Cell Admin.',
+      // Generic 200 prevents email/mobile account enumeration.
+      res.json({
+        data: {
+          sent: true,
+          channel: input.channel,
+          dispatch: [],
+          message: 'If an active account matches those details, a 6-digit recovery code has been queued for delivery.',
+        },
       });
       return;
     }

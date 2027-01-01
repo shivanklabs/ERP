@@ -50,15 +50,15 @@ import {
 export const adminRouter = Router();
 
 /**
- * Purpose: Generate a 6-character alphanumeric password for newly created or reset user accounts.
+ * Purpose: Generate a 10-character cryptographic alphanumeric temporary password for newly created or reset user accounts.
  * Inputs: None.
- * Outputs: 6-character password string.
+ * Outputs: 10-character password string.
  * Side Effects: None.
  */
 function generateSixCharPassword(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
   let result = '';
-  for (let i = 0; i < 6; i += 1) {
+  for (let i = 0; i < 10; i += 1) {
     result += alphabet[randomInt(alphabet.length)];
   }
   return result;

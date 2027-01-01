@@ -16,6 +16,7 @@ import {
   computeSgpa,
   csvCell,
   escapeRegex,
+  facultyDepartmentIds,
   hodDepartmentIds,
   isExamAdmin,
   isFaculty,
@@ -480,6 +481,11 @@ export async function listResults(
     filter.studentId = actor.studentId.toUpperCase();
     filter.isPublished = true;
   } else if (isFaculty(actor)) {
+    const deptIds = facultyDepartmentIds(actor);
+    if (deptIds.length === 0) {
+      throw new ExamError(403, 'No department scope assigned to view examination results.');
+    }
+    filter.departmentId = { $in: deptIds };
     filter.isPublished = true;
   } else {
     throw new ExamError(403, 'Access denied for examination results.');
