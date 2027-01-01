@@ -104,8 +104,50 @@ describe('Batch 1 & Batch 3 Security Regression Guards', () => {
     assert.match(compSrc, /node:zlib/);
     assert.match(compSrc, /Vary', 'Accept-Encoding'/);
     assert.match(compSrc, /no-transform/);
+    assert.match(compSrc, /stream\.on\('drain'/);
+    assert.match(compSrc, /\/assets\//);
+    assert.match(compSrc, /\/images\//);
     assert.match(serverSrc, /createCompressionMiddleware\(\)/);
     assert.match(structSrc, /private, max-age=30/);
     assert.match(qrRoutesSrc, /private, max-age=30/);
+  });
+
+  it('streams a 300KB multi-chunk JSON response through compression middleware without deadlocking', async () => {
+    const http = await import('node:http');
+    const { Readable } = await import('node:stream');
+    const { brotliDecompressSync } = await import('node:zlib');
+    const { createCompressionMiddleware } = await import('../../../apps/api/src/middleware/compression.ts');
+    const express = (await import('express')).default;
+
+    const payload = JSON.stringify({ data: 'x'.repeat(300_000) });
+    const app = express();
+    app.use(createCompressionMiddleware());
+    app.get('/big', (_req, res) => {
+      res.setHeader('Content-Type', 'application/json');
+      Readable.from(Array.from({ length: 10 }, (_, i) => payload.slice(i * 31_000, (i + 1) * 31_000))).pipe(res);
+    });
+
+    const server = http.createServer(app);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    try {
+      const body = await new Promise((resolve, reject) => {
+        const req = http.get(
+          { host: '127.0.0.1', port: addr.port, path: '/big', headers: { 'Accept-Encoding': 'br' }, timeout: 3000 },
+          (res) => {
+            const parts = [];
+            res.on('data', (c) => parts.push(c));
+            res.on('end', () => resolve({ encoding: res.headers['content-encoding'], raw: Buffer.concat(parts) }));
+            res.on('error', reject);
+          },
+        );
+        req.on('error', reject);
+        req.on('timeout', () => { req.destroy(new Error('Compression stream deadlocked!')); });
+      });
+      assert.equal(body.encoding, 'br');
+      assert.equal(brotliDecompressSync(body.raw).toString('utf8'), payload);
+    } finally {
+      server.close();
+    }
   });
 });

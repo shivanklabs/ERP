@@ -52,3 +52,7 @@
 
 ## Rulebook Update — Mandatory Pre-Merge Release Gate (2027-01-01)
 - Updated `AGENTS.md` **Zero-Bug Policy & Pre-Merge Build Gate** to require all 7 gates before merging any PR into `main`: `npm ci --dry-run --include=dev`, `npm run lint:boundaries`, `npm run build`, compiled `apps/api/dist/` relative-import check, all 11 test suites, Auth/RBAC check, and post-merge live `/api/health` confirmation.
+
+## Critical Live Hotfix — Static Asset Compression Deadlock (2027-01-01)
+- **Root cause:** Live browser check proved `GET /assets/vendor-react-DfCPEHTg.js` (`221 kB`) hung forever (`status: 0`), blanking `/admin`, `/erp`, and `/`! Custom `createCompressionMiddleware()` wrapped `res.write()` without forwarding `drain` events or callbacks, deadlocking `stream.pipe(res)` on every multi-chunk response `> ~100 kB`.
+- **Fix:** Updated `apps/api/src/middleware/compression.ts` to bypass `/assets/` and `/images/` (already compressed at Render/Cloudflare edge) AND forward `drain` + callbacks cleanly on streaming responses. Added real 300 KB multi-chunk HTTP streaming regression test in `shared/academics-core/test/coreIntegrity.test.mjs`.
