@@ -372,6 +372,15 @@ app.use('/api/auth', authRouter);
 app.use('/api/quick-search', quickSearchRouter);
 app.use('/api/public', createWebsitePublicRouter(publicInquiryLimiter));
 app.use('/api/public', createFacultyAccountRequestPublicRouter(publicInquiryLimiter));
+const testPurgeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 15,
+  keyGenerator: (req) => (req.session?.userId ? `user:${req.session.userId}` : `ip:${ipKeyGenerator(req.ip ?? '')}`),
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many test purge requests. Please wait before trying again.' },
+});
+app.delete('/api/admin/users/:userId/test-purge', testPurgeLimiter);
 app.use('/api/admin', adminRouter);
 const commWriteLimiter = rateLimit({
   windowMs: 60 * 1000,

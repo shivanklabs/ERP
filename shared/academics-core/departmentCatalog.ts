@@ -98,6 +98,7 @@ export interface CatalogTimetableItem {
 }
 
 export interface CatalogStudentItem {
+  userId: string | null;
   studentId: string;
   rollNumber: string;
   fullName: string;
@@ -277,7 +278,7 @@ export async function getDepartmentCatalogDetail(
       .lean(),
     StudentProfile.find({ departmentId: deptId, deletedAt: null })
       .select(
-        'studentId rollNumber fullName classId semester program programId academicYear admissionBatch mentorName collegeEmail phone alternateEmail guardianContactName guardianPhone currentAddress status',
+        'userId studentId rollNumber fullName classId semester program programId academicYear admissionBatch mentorName collegeEmail phone alternateEmail guardianContactName guardianPhone currentAddress status',
       )
       .sort({ classId: 1, rollNumber: 1 })
       .limit(600)
@@ -378,6 +379,7 @@ export async function getDepartmentCatalogDetail(
   const mappedStudents: CatalogStudentItem[] = students.map((s) => {
     const att = attendanceMap.get(s.studentId) ?? { attended: 0, total: 0 };
     return {
+      userId: s.userId ? String(s.userId) : null,
       studentId: s.studentId,
       rollNumber: s.rollNumber,
       fullName: s.fullName,

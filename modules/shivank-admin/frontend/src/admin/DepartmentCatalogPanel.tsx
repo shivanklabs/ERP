@@ -78,6 +78,7 @@ interface CatalogCourse {
 }
 
 interface CatalogStudent {
+  userId?: string | null;
   studentId: string;
   rollNumber: string;
   fullName: string;
@@ -343,6 +344,8 @@ export function DepartmentCatalogPanel({
   csrf,
   canManagePrograms,
   canManageCourses,
+  allowTestHardDelete = false,
+  actorId = '',
   onBack,
   onChanged,
 }: {
@@ -351,6 +354,8 @@ export function DepartmentCatalogPanel({
   csrf: string;
   canManagePrograms: boolean;
   canManageCourses: boolean;
+  allowTestHardDelete?: boolean;
+  actorId?: string;
   onBack: () => void;
   onChanged: (message: string) => void;
 }) {
@@ -358,6 +363,43 @@ export function DepartmentCatalogPanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [archivingId, setArchivingId] = useState<string | null>(null);
+  const [undoItem, setUndoItem] = useState<{ label: string; restorePath: string; expiresAt: number } | null>(null);
+  const [undoSecs, setUndoSecs] = useState(0);
+  const [undoBusy, setUndoBusy] = useState(false);
+
+  useEffect(() => {
+    if (!undoItem) { setUndoSecs(0); return undefined; }
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((undoItem.expiresAt - Date.now()) / 1000));
+      setUndoSecs(left);
+      if (left <= 0) setUndoItem(null);
+    };
+    tick();
+    const timer = window.setInterval(tick, 500);
+    return () => window.clearInterval(timer);
+  }, [undoItem]);
+
+  /**
+   * Purpose: Restore a recently archived course within its 10-second Undo window.
+   * Inputs: None (reads undoItem state).
+   * Outputs: Promise<void>.
+   * Side Effects: Calls POST restore endpoint, reloads catalog, and shows confirmation toast.
+   */
+  async function handleUndoArchive() {
+    if (!undoItem || undoBusy) return;
+    setUndoBusy(true);
+    try {
+      await request(undoItem.restorePath, csrf, { method: 'POST', body: '{}' });
+      const label = undoItem.label;
+      setUndoItem(null);
+      await load();
+      onChanged(`Restored ${label}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to restore item.');
+    } finally {
+      setUndoBusy(false);
+    }
+  }
 
   // Filters & collapsible state (all hooks unconditionally at top)
   const [facultySearch, setFacultySearch] = useState('');
@@ -371,6 +413,42 @@ export function DepartmentCatalogPanel({
   // Right-side ProfileDetailDrawer state
   const [drawerStaff, setDrawerStaff] = useState<{ person: CatalogFaculty; roleLabel?: string } | null>(null);
   const [drawerStudent, setDrawerStudent] = useState<CatalogStudent | null>(null);
+  const [confirmPurgeTarget, setConfirmPurgeTarget] = useState<string | null>(null);
+  const [purgeBusy, setPurgeBusy] = useState(false);
+  const [purgeError, setPurgeError] = useState('');
+
+  const canPurgeAccount = (targetUserId: string | null | undefined, targetLoginId: string) => {
+    if (mode !== 'admin' || !allowTestHardDelete || !targetUserId) return false;
+    const upper = targetLoginId.trim().toUpperCase();
+    if (upper === 'ADMIN01' || upper === 'DEV') return false;
+    return targetUserId !== actorId;
+  };
+
+  /**
+   * Purpose: Permanently delete a single test account from inside ProfileDetailDrawer after inline 2-tap confirmation.
+   * Inputs: Target userId, loginId, displayName.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls DELETE /api/admin/users/:userId/test-purge, closes drawer, refreshes catalog, and fires toast.
+   */
+  async function purgeFromDrawer(targetUserId: string, loginId: string, displayName: string) {
+    setPurgeBusy(true);
+    setPurgeError('');
+    setError('');
+    try {
+      await request(`/admin/users/${targetUserId}/test-purge`, csrf, { method: 'DELETE' });
+      setConfirmPurgeTarget(null);
+      setDrawerStaff(null);
+      setDrawerStudent(null);
+      await load();
+      onChanged(`Deleted ${displayName} (${loginId}) and linked records.`);
+    } catch (cause) {
+      const msg = cause instanceof Error ? cause.message : 'Unable to purge test user.';
+      setPurgeError(msg);
+      setError(msg);
+    } finally {
+      setPurgeBusy(false);
+    }
+  }
 
   // Program create/edit modal state
   const [programModalOpen, setProgramModalOpen] = useState(false);
@@ -631,6 +709,8 @@ export function DepartmentCatalogPanel({
           ? `/admin/academics/${encodeURIComponent(course._id)}`
           : `/faculty/hod/courses/${encodeURIComponent(course._id)}`;
       await request(path, csrf, { method: 'DELETE' });
+      const restorePath = `${path}/restore`;
+      setUndoItem({ label: course.courseCode, restorePath, expiresAt: Date.now() + 10_000 });
       onChanged(`Archived ${course.courseCode}.`);
       await load();
     } catch (cause) {
@@ -1081,17 +1161,56 @@ export function DepartmentCatalogPanel({
             : []
         }
         extra={
-          drawerStaff && drawerStaff.person.assignedCourses.length > 0 ? (
-            <div style={{ paddingTop: 12, borderTop: '1px solid var(--border-grid)' }}>
-              <div className="profile-drawer-label" style={{ marginBottom: 6 }}>Assigned Courses</div>
-              <div style={{ display: 'grid', gap: 6 }}>
-                {drawerStaff.person.assignedCourses.map((ac) => (
-                  <div key={ac.id} style={{ fontSize: 13 }}>
-                    <strong>{ac.courseCode}</strong> — {ac.title} <span className="secondary-text">({ac.classId} · Sec {ac.section})</span>
+          drawerStaff ? (
+            <>
+              {drawerStaff.person.assignedCourses.length > 0 && (
+                <div style={{ paddingTop: 12, borderTop: '1px solid var(--border-grid)' }}>
+                  <div className="profile-drawer-label" style={{ marginBottom: 6 }}>Assigned Courses</div>
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    {drawerStaff.person.assignedCourses.map((ac) => (
+                      <div key={ac.id} style={{ fontSize: 13 }}>
+                        <strong>{ac.courseCode}</strong> — {ac.title} <span className="secondary-text">({ac.classId} · Sec {ac.section})</span>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </div>
+                </div>
+              )}
+              {canPurgeAccount(drawerStaff.person._id, drawerStaff.person.loginId) && (
+                <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border-grid)', display: 'grid', gap: 8 }}>
+                  {purgeError && <InlineNotice tone="error">{purgeError}</InlineNotice>}
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  {confirmPurgeTarget === drawerStaff.person._id ? (
+                    <>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--accent-red)' }}>
+                        Confirm Purge {drawerStaff.person.loginId}?
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ background: 'var(--accent-red)', color: '#fff', borderColor: 'var(--accent-red)' }}
+                        disabled={purgeBusy}
+                        onClick={() => void purgeFromDrawer(drawerStaff.person._id, drawerStaff.person.loginId, drawerStaff.person.displayName)}
+                      >
+                        {purgeBusy ? 'Purging…' : 'Confirm'}
+                      </button>
+                      <button type="button" className="btn btn-sm" disabled={purgeBusy} onClick={() => { setConfirmPurgeTarget(null); setPurgeError(''); }}>
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ color: 'var(--accent-red)', borderColor: 'rgba(178, 58, 58, 0.35)' }}
+                      onClick={() => { setPurgeError(''); setConfirmPurgeTarget(drawerStaff.person._id); }}
+                    >
+                      Test Delete User
+                    </button>
+                  )}
+                  </div>
+                </div>
+              )}
+            </>
           ) : undefined
         }
         actions={
@@ -1103,7 +1222,7 @@ export function DepartmentCatalogPanel({
               ]
             : []
         }
-        onClose={() => setDrawerStaff(null)}
+        onClose={() => { setConfirmPurgeTarget(null); setPurgeError(''); setDrawerStaff(null); }}
       />
 
       {/* Right-Side Drawer: Full Student Profile */}
@@ -1140,6 +1259,43 @@ export function DepartmentCatalogPanel({
               ]
             : []
         }
+        extra={
+          drawerStudent && canPurgeAccount(drawerStudent.userId, drawerStudent.studentId) ? (
+            <div style={{ paddingTop: 12, borderTop: '1px solid var(--border-grid)', display: 'grid', gap: 8 }}>
+              {purgeError && <InlineNotice tone="error">{purgeError}</InlineNotice>}
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              {confirmPurgeTarget === drawerStudent.userId ? (
+                <>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--accent-red)' }}>
+                    Confirm Purge {drawerStudent.studentId}?
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ background: 'var(--accent-red)', color: '#fff', borderColor: 'var(--accent-red)' }}
+                    disabled={purgeBusy}
+                    onClick={() => void purgeFromDrawer(drawerStudent.userId!, drawerStudent.studentId, drawerStudent.fullName)}
+                  >
+                    {purgeBusy ? 'Purging…' : 'Confirm'}
+                  </button>
+                  <button type="button" className="btn btn-sm" disabled={purgeBusy} onClick={() => { setConfirmPurgeTarget(null); setPurgeError(''); }}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ color: 'var(--accent-red)', borderColor: 'rgba(178, 58, 58, 0.35)' }}
+                  onClick={() => { setPurgeError(''); setConfirmPurgeTarget(drawerStudent.userId!); }}
+                >
+                  Test Delete User
+                </button>
+              )}
+              </div>
+            </div>
+          ) : undefined
+        }
         actions={
           drawerStudent
             ? [
@@ -1152,6 +1308,8 @@ export function DepartmentCatalogPanel({
                   variant: 'primary',
                   onClick: () => {
                     const cls = drawerStudent.classId;
+                    setConfirmPurgeTarget(null);
+                    setPurgeError('');
                     setDrawerStudent(null);
                     setStudentClassFilter(cls);
                     setStudentsExpanded(true);
@@ -1161,8 +1319,41 @@ export function DepartmentCatalogPanel({
               ]
             : []
         }
-        onClose={() => setDrawerStudent(null)}
+        onClose={() => { setConfirmPurgeTarget(null); setPurgeError(''); setDrawerStudent(null); }}
       />
+
+      {undoItem && undoSecs > 0 && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            top: 18,
+            right: 18,
+            zIndex: 90,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            padding: '10px 14px',
+            background: 'var(--ink-primary)',
+            color: '#fff',
+            borderRadius: 'var(--radius-xs)',
+            boxShadow: 'var(--shadow-soft)',
+            fontSize: 13,
+          }}
+        >
+          <span>Deleted {undoItem.label}</span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ background: '#fff', color: 'var(--ink-primary)', fontWeight: 700 }}
+            disabled={undoBusy}
+            onClick={() => void handleUndoArchive()}
+          >
+            {undoBusy ? 'Restoring…' : `Undo (${undoSecs}s)`}
+          </button>
+        </div>
+      )}
 
       {programModalOpen && (
         <DialogModal

@@ -202,3 +202,52 @@ export function normalizeValidPhone(phone: string): string | null {
   return digits;
 }
 
+const PROTECTED_TEST_PURGE_LOGINS = new Set(['ADMIN01', 'DEV']);
+
+/**
+ * Purpose: Check whether a loginId belongs to a hard-coded protected account that can never be test-purged.
+ * Inputs: Raw loginId string.
+ * Outputs: Boolean true when loginId matches ADMIN01 or dev (case-insensitive).
+ * Side Effects: None.
+ */
+export function isProtectedTestPurgeLoginId(loginId: string): boolean {
+  return PROTECTED_TEST_PURGE_LOGINS.has(loginId.trim().toUpperCase());
+}
+
+export interface TestPurgeGuardInput {
+  flagEnabled: boolean;
+  actorRoles: string[];
+  actorId: string;
+  targetId: string;
+  targetLoginId: string;
+  targetRoles: string[];
+  activeItAdminCount: number;
+}
+
+/**
+ * Purpose: Enforce every blast-radius guardrail for the env-gated single-user test purge endpoint.
+ * Inputs: Flag status, actor roles/id, target id/loginId/roles, and current active IT_CELL_ADMIN count.
+ * Outputs: { ok: true } when purge is allowed, otherwise { ok: false, status: 403, error }.
+ * Side Effects: None.
+ */
+export function evaluateTestPurgeGuard(
+  input: TestPurgeGuardInput,
+): { ok: true } | { ok: false; status: 403; error: string } {
+  if (!input.flagEnabled) {
+    return { ok: false, status: 403, error: 'Testing hard delete is disabled in this environment.' };
+  }
+  if (!input.actorRoles.includes('IT_CELL_ADMIN')) {
+    return { ok: false, status: 403, error: 'Only IT_CELL_ADMIN can purge testing accounts.' };
+  }
+  if (isProtectedTestPurgeLoginId(input.targetLoginId)) {
+    return { ok: false, status: 403, error: `Protected account (${input.targetLoginId}) cannot be deleted.` };
+  }
+  if (input.actorId && input.targetId && input.actorId === input.targetId) {
+    return { ok: false, status: 403, error: 'You cannot delete your own active account.' };
+  }
+  if (input.targetRoles.includes('IT_CELL_ADMIN') && input.activeItAdminCount <= 1) {
+    return { ok: false, status: 403, error: 'Cannot delete the last active IT_CELL_ADMIN account.' };
+  }
+  return { ok: true };
+}
+

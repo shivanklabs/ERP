@@ -26,6 +26,8 @@ export function Departments({
   onChanged,
   canManagePrograms = false,
   canManageCourses = false,
+  allowTestHardDelete = false,
+  actorId = '',
 }: {
   csrf: string;
   query: string;
@@ -33,6 +35,8 @@ export function Departments({
   onChanged: (message: string) => void;
   canManagePrograms?: boolean;
   canManageCourses?: boolean;
+  allowTestHardDelete?: boolean;
+  actorId?: string;
 }) {
   const [items, setItems] = useState<Department[]>([]);
   const [loading, setLoading] = useState(true);
@@ -331,6 +335,8 @@ export function Departments({
         csrf={csrf}
         canManagePrograms={canManagePrograms}
         canManageCourses={canManageCourses}
+        allowTestHardDelete={allowTestHardDelete}
+        actorId={actorId}
         onBack={() => {
           setSelectedDept(null);
           void load();
