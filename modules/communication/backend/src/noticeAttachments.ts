@@ -248,3 +248,142 @@ export async function handleDownloadNoticeAttachment(req: Request, res: Response
     next(error);
   }
 }
+
+/**
+ * Purpose: Safely delete a GridFS notice attachment binary if it is not referenced by any active notice.
+ * Inputs: fileId string (valid ObjectId).
+ * Outputs: boolean true if deleted from GridFS.
+ * Side Effects: Removes file chunks from noticeAttachments GridFS bucket.
+ */
+export async function deleteGridFsAttachmentIfUnused(fileId: string): Promise<boolean> {
+  if (!mongoose.isValidObjectId(fileId)) return false;
+  const stillUsed = await CommBroadcast.exists({
+    'attachments.fileId': fileId,
+    deletedAt: null,
+    status: { $in: ['APPROVED', 'PENDING_HOD'] },
+  });
+  if (stillUsed) return false;
+  const bucket = getBucket();
+  try {
+    await bucket.delete(new mongoose.Types.ObjectId(fileId));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Purpose: Delete an uploaded temp or draft/recalled notice attachment owned by the caller (or IT_CELL_ADMIN).
+ * Inputs: Express Request with :fileId param.
+ * Outputs: 200 JSON { data: { deleted: true } } or 403/409.
+ * Side Effects: Removes reference from draft/recalled CommBroadcast and deletes orphaned GridFS binary.
+ */
+export async function handleDeleteNoticeAttachment(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const rawFileId = req.params.fileId;
+    const fileId = Array.isArray(rawFileId) ? rawFileId[0] : rawFileId;
+    if (!fileId || !mongoose.isValidObjectId(fileId)) {
+      res.status(400).json({ error: 'Invalid attachment ID.' });
+      return;
+    }
+    const actor = actorFrom(res);
+    const ctx = await hydrateActorContext(actor);
+    const scope = deriveActorScope(ctx);
+    if (scope.isStudent && !scope.isAdmin && !scope.isHod && !scope.isFaculty && !scope.isExamAdmin) {
+      res.status(403).json({ error: 'Students cannot delete notice attachments.' });
+      return;
+    }
+    const activeBroadcast = await CommBroadcast.findOne({
+      'attachments.fileId': fileId,
+      deletedAt: null,
+      status: { $in: ['APPROVED', 'PENDING_HOD'] },
+    }).select('_id').lean();
+    if (activeBroadcast) {
+      res.status(409).json({ error: 'Recall this notice before removing its attachment.' });
+      return;
+    }
+    const draftBroadcast = await CommBroadcast.findOne({
+      'attachments.fileId': fileId,
+      deletedAt: null,
+    });
+    if (draftBroadcast && String(draftBroadcast.createdById) !== ctx.id && !scope.isAdmin) {
+      res.status(403).json({ error: 'Only the uploader or IT Cell Admin can remove this attachment.' });
+      return;
+    }
+    if (!draftBroadcast && !scope.isAdmin) {
+      const db = mongoose.connection.db;
+      const meta = db ? await db.collection(`${NOTICE_ATTACHMENTS_BUCKET}.files`).findOne({ _id: new mongoose.Types.ObjectId(fileId) }) : null;
+      if (meta && String((meta.metadata as { uploadedBy?: string } | undefined)?.uploadedBy ?? '') !== ctx.id) {
+        res.status(403).json({ error: 'Only the uploader or IT Cell Admin can remove this attachment.' });
+        return;
+      }
+    }
+    if (draftBroadcast) {
+      await CommBroadcast.updateOne(
+        { _id: draftBroadcast._id },
+        { $pull: { attachments: { fileId } } },
+      );
+    }
+    const deleted = await deleteGridFsAttachmentIfUnused(fileId);
+    res.json({ data: { deleted, fileId } });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Purpose: Replace an attachment on a DRAFT or RECALLED notice owned by the caller (or IT_CELL_ADMIN) and purge the old unused binary.
+ * Inputs: Express Request with :id broadcast param and { oldFileId?, attachment }.
+ * Outputs: 200 JSON { data: { replaced: true, attachments } }.
+ * Side Effects: Updates CommBroadcast.attachments and deletes orphaned GridFS file.
+ */
+export async function handleReplaceBroadcastAttachment(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const rawId = req.params.id;
+    const broadcastId = Array.isArray(rawId) ? rawId[0] : rawId;
+    if (!broadcastId || !mongoose.isValidObjectId(broadcastId)) {
+      res.status(400).json({ error: 'Invalid notice ID.' });
+      return;
+    }
+    const actor = actorFrom(res);
+    const ctx = await hydrateActorContext(actor);
+    const scope = deriveActorScope(ctx);
+    const broadcast = await CommBroadcast.findOne({ _id: broadcastId, deletedAt: null });
+    if (!broadcast) { res.status(404).json({ error: 'Notice not found.' }); return; }
+    if (String(broadcast.createdById) !== ctx.id && !scope.isAdmin) {
+      res.status(403).json({ error: 'Only the sender or IT Cell Admin can replace notice attachments.' });
+      return;
+    }
+    if (!['DRAFT', 'RECALLED'].includes(broadcast.status)) {
+      res.status(409).json({ error: 'Recall this notice to draft before replacing its attachment.' });
+      return;
+    }
+    const body = z.object({
+      oldFileId: z.string().trim().min(1).max(120).optional(),
+      attachment: z.object({
+        fileId: z.string().trim().min(1).max(120),
+        filename: z.string().trim().min(1).max(180),
+        mimeType: z.enum(ALLOWED_NOTICE_MIMES),
+        sizeBytes: z.coerce.number().int().min(1).max(MAX_NOTICE_ATTACHMENT_BYTES),
+        kind: z.enum(['IMAGE', 'PDF']),
+      }).strict(),
+    }).strict().parse(req.body ?? {});
+
+    let ownedOldFileId: string | null = null;
+    if (body.oldFileId) {
+      const existsOnBroadcast = broadcast.attachments.some((a) => a.fileId === body.oldFileId);
+      if (!existsOnBroadcast) {
+        res.status(403).json({ error: 'Cannot replace an attachment that does not belong to this notice.' });
+        return;
+      }
+      ownedOldFileId = body.oldFileId;
+      broadcast.attachments = broadcast.attachments.filter((a) => a.fileId !== ownedOldFileId) as typeof broadcast.attachments;
+    }
+    broadcast.attachments.push(body.attachment);
+    await broadcast.save();
+    if (ownedOldFileId) await deleteGridFsAttachmentIfUnused(ownedOldFileId);
+    res.json({ data: { replaced: true, attachments: broadcast.attachments } });
+  } catch (error) {
+    next(error);
+  }
+}

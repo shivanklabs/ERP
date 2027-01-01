@@ -6,9 +6,11 @@ import { z } from 'zod';
 import {
   announceExpectedResultDate,
   buildDatesheetDraft,
+  deleteDraftSeatingPlan,
   generateSeatingPlanDraft,
   publishDatesheetCircular,
   publishSeatingPlan,
+  restoreSeatingPlan,
 } from './examNoticeGenerators.js';
 import * as marksResultService from './examMarksResultService.js';
 import {
@@ -193,6 +195,20 @@ examRouter.post('/examinations/:id/cancel', async (req, res, next) => {
   }
 });
 
+examRouter.delete('/examinations/:id', async (req, res, next) => {
+  try {
+    const id = objectIdSchema.parse(req.params.id);
+    res.json({ data: await coreService.deleteDraftExamination(actorFrom(res), id) });
+  } catch (error) { next(error); }
+});
+
+examRouter.post('/examinations/:id/restore', async (req, res, next) => {
+  try {
+    const id = objectIdSchema.parse(req.params.id);
+    res.json({ data: await coreService.restoreDraftExamination(actorFrom(res), id) });
+  } catch (error) { next(error); }
+});
+
 // Student Exam Registrations & Eligibility
 examRouter.get('/students/candidates', async (req, res, next) => {
   try {
@@ -261,6 +277,13 @@ examRouter.delete('/timetables/:id', async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+examRouter.post('/timetables/:id/restore', async (req, res, next) => {
+  try {
+    const id = objectIdSchema.parse(req.params.id);
+    res.json({ data: await coreService.restoreTimetableSlot(actorFrom(res), id) });
+  } catch (error) { next(error); }
 });
 
 examRouter.post('/timetables/:examinationId/publish', async (req, res, next) => {
@@ -420,6 +443,13 @@ examRouter.delete('/notifications/:id', async (req, res, next) => {
   }
 });
 
+examRouter.post('/notifications/:id/restore', async (req, res, next) => {
+  try {
+    const id = objectIdSchema.parse(req.params.id);
+    res.json({ data: await marksResultService.restoreNotification(actorFrom(res), id) });
+  } catch (error) { next(error); }
+});
+
 // Analytics & Exports
 examRouter.get('/analytics', async (req, res, next) => {
   try {
@@ -500,6 +530,20 @@ examRouter.post('/seating-plans/:id/publish', async (req, res, next) => {
   try {
     const id = objectIdSchema.parse(req.params.id);
     res.json({ data: await publishSeatingPlan(actorFrom(res), id) });
+  } catch (error) { next(error); }
+});
+
+examRouter.delete('/seating-plans/:id', async (req, res, next) => {
+  try {
+    const id = objectIdSchema.parse(req.params.id);
+    res.json({ data: await deleteDraftSeatingPlan(actorFrom(res), id) });
+  } catch (error) { next(error); }
+});
+
+examRouter.post('/seating-plans/:id/restore', async (req, res, next) => {
+  try {
+    const id = objectIdSchema.parse(req.params.id);
+    res.json({ data: await restoreSeatingPlan(actorFrom(res), id) });
   } catch (error) { next(error); }
 });
 

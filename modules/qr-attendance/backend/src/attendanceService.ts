@@ -27,6 +27,7 @@ import {
   createCampusBuilding,
   deleteCampusBuilding,
   listCampusBuildings,
+  restoreCampusBuilding,
   updateCampusBuilding,
 } from './buildingService.js';
 import { generateSessionSecret } from './cryptoService.js';
@@ -73,6 +74,7 @@ export {
   listCampusBuildings,
   markStudentAttendance,
   QrAttendanceError,
+  restoreCampusBuilding,
   updateCampusBuilding,
 };
 

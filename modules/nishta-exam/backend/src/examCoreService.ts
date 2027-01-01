@@ -584,6 +584,43 @@ export async function cancelExamination(actor: Actor, examId: string, cancelReas
   return { _id: String(existing._id), status: existing.status };
 }
 
+/**
+ * Purpose: Soft-delete a DRAFT examination (strictly blocks published/completed examinations to preserve result integrity).
+ * Inputs: Actor and examId string.
+ * Outputs: { deleted: true, _id }.
+ * Side Effects: Sets deletedAt/deletedBy on Examination and writes AuditLog.
+ */
+export async function deleteDraftExamination(actor: Actor, examId: string) {
+  assertExamAdmin(actor);
+  const existing = await Examination.findOne({ _id: examId, deletedAt: null });
+  if (!existing) throw new ExamError(404, 'Examination not found.');
+  if (['RESULTS_PUBLISHED', 'PUBLISHED', 'COMPLETED', 'LIVE'].includes(existing.status)) {
+    throw new ExamError(400, 'Published or completed examinations cannot be deleted to preserve official result integrity.');
+  }
+  existing.deletedAt = new Date();
+  existing.deletedBy = new Types.ObjectId(actor.id);
+  await existing.save();
+  await recordExamAudit(actor, 'EXAM_DRAFT_DELETED', `Archived draft examination ${existing.examCode}.`, String(existing._id), existing.examCode);
+  return { deleted: true, _id: String(existing._id) };
+}
+
+/**
+ * Purpose: Restore a previously archived draft examination (10s Undo support).
+ * Inputs: Actor and examId string.
+ * Outputs: { restored: true, _id }.
+ * Side Effects: Clears deletedAt/deletedBy on Examination and writes AuditLog.
+ */
+export async function restoreDraftExamination(actor: Actor, examId: string) {
+  assertExamAdmin(actor);
+  const existing = await Examination.findOne({ _id: examId, deletedAt: { $ne: null } });
+  if (!existing) throw new ExamError(404, 'Archived examination not found.');
+  existing.deletedAt = null;
+  existing.deletedBy = null;
+  await existing.save();
+  await recordExamAudit(actor, 'EXAM_DRAFT_RESTORED', `Restored examination ${existing.examCode}.`, String(existing._id), existing.examCode);
+  return { restored: true, _id: String(existing._id) };
+}
+
 export async function listCandidateStudents(actor: Actor, query: { departmentId?: string; semester?: number; q?: string }) {
   if (!isExamAdmin(actor) && !isHod(actor)) {
     throw new ExamError(403, 'Only Examination Admin or HOD can view candidate student records.');
@@ -878,7 +915,24 @@ export async function deleteTimetableSlot(actor: Actor, slotId: string) {
   slot.deletedBy = new Types.ObjectId(actor.id);
   await slot.save();
   await recordExamAudit(actor, 'EXAM_TIMETABLE_DELETED', `Removed timetable slot for ${slot.subjectCode}.`, slotId);
-  return { deleted: true };
+  return { deleted: true, _id: slotId };
+}
+
+/**
+ * Purpose: Restore a previously removed exam timetable slot (10s Undo support).
+ * Inputs: Actor and slotId string.
+ * Outputs: { restored: true, _id }.
+ * Side Effects: Clears deletedAt/deletedBy on ExamTimetable and writes AuditLog.
+ */
+export async function restoreTimetableSlot(actor: Actor, slotId: string) {
+  assertExamAdmin(actor);
+  const slot = await ExamTimetable.findOne({ _id: slotId, deletedAt: { $ne: null } });
+  if (!slot) throw new ExamError(404, 'Removed timetable slot not found.');
+  slot.deletedAt = null;
+  slot.deletedBy = null;
+  await slot.save();
+  await recordExamAudit(actor, 'EXAM_TIMETABLE_RESTORED', `Restored timetable slot for ${slot.subjectCode}.`, slotId);
+  return { restored: true, _id: slotId };
 }
 
 export async function publishTimetable(actor: Actor, examinationId: string) {

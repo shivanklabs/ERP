@@ -53,6 +53,25 @@ export type CommWsEvent =
       timestamp: string;
     }
   | {
+      event: 'broadcast:recalled';
+      broadcastId: string;
+      broadcastCode: string;
+      reason?: string;
+      timestamp: string;
+    }
+  | {
+      event: 'message:recalled';
+      threadId: string;
+      messageId: string;
+      timestamp: string;
+    }
+  | {
+      event: 'group:message_recalled';
+      groupId: string;
+      messageId: string;
+      timestamp: string;
+    }
+  | {
       event: 'attendance:scan';
       sessionId: string;
       presentCount: number;

@@ -11,6 +11,7 @@ import {
   getDirectory,
   getThreadDetail,
   listThreads,
+  recallThreadMessage,
   sendCommunicatorPing,
   sendMessage,
   updateThreadStatus,
@@ -40,9 +41,12 @@ import {
   getGroupDetail,
   listBroadcasts,
   listGroups,
+  recallBroadcast,
+  recallGroupMessage,
   requestJoinGroup,
   reviewBroadcast,
   reviewGroupJoinRequest,
+  undoBroadcast,
   sendGroupMessage,
 } from './groupsBroadcastService.js';
 import { getWsStats } from './wsHub.js';
@@ -441,6 +445,80 @@ export async function handleCreateSmartNotice(req: Request, res: Response, next:
     const input = createSmartNoticeBodySchema.parse(req.body ?? {});
     const data = await createSmartNotice(actorFrom(res), input);
     res.status(201).json({ data });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+const recallBroadcastBodySchema = z.object({
+  reason: z.string().trim().max(300).optional().default(''),
+}).strict();
+
+const messageIdParamsSchema = z.object({
+  id: z.string().regex(/^[a-f\d]{24}$/i, 'Invalid thread or group ID.'),
+  messageId: z.string().regex(/^[a-f\d]{24}$/i, 'Invalid message ID.'),
+});
+
+/**
+ * Purpose: Undo a newly published notice within its 15-second grace window and cancel queued outbox deliveries.
+ * Inputs: Express Request with :id broadcast param.
+ * Outputs: 200 JSON { data: { id, status, cancelledOutboxCount, draft } }.
+ * Side Effects: Calls undoBroadcast.
+ */
+export async function handleUndoBroadcast(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { id } = threadIdParamsSchema.parse(req.params);
+    const data = await undoBroadcast(actorFrom(res), id);
+    res.json({ data });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Withdraw/recall a published notice after the 15s window (hides from Student/Parent feeds & blocks attachment downloads).
+ * Inputs: Express Request with :id broadcast param and optional { reason }.
+ * Outputs: 200 JSON { data: { id, status, recalledAt, cancelledOutboxCount } }.
+ * Side Effects: Calls recallBroadcast.
+ */
+export async function handleRecallBroadcast(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { id } = threadIdParamsSchema.parse(req.params);
+    const body = recallBroadcastBodySchema.parse(req.body ?? {});
+    const data = await recallBroadcast(actorFrom(res), id, body.reason);
+    res.json({ data });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Soft-delete/withdraw a thread message while keeping thread order intact.
+ * Inputs: Express Request with :id and :messageId params.
+ * Outputs: 200 JSON { data: { id, withdrawn: true } }.
+ * Side Effects: Calls recallThreadMessage.
+ */
+export async function handleRecallThreadMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { id, messageId } = messageIdParamsSchema.parse(req.params);
+    const data = await recallThreadMessage(actorFrom(res), id, messageId);
+    res.json({ data });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Soft-delete/withdraw a group message while keeping group history intact.
+ * Inputs: Express Request with :id and :messageId params.
+ * Outputs: 200 JSON { data: { id, withdrawn: true } }.
+ * Side Effects: Calls recallGroupMessage.
+ */
+export async function handleRecallGroupMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { id, messageId } = messageIdParamsSchema.parse(req.params);
+    const data = await recallGroupMessage(actorFrom(res), id, messageId);
+    res.json({ data });
   } catch (error) {
     handleError(error, res, next);
   }

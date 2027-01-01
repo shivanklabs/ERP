@@ -14,6 +14,9 @@ import {
   handleListGroups,
   handleListThreads,
   handlePreviewNoticeFormat,
+  handleRecallBroadcast,
+  handleRecallGroupMessage,
+  handleRecallThreadMessage,
   handleRequestJoinGroup,
   handleResolveNoticeAudience,
   handleReviewBroadcast,
@@ -21,10 +24,13 @@ import {
   handleSendCommunicatorPing,
   handleSendGroupMessage,
   handleSendMessage,
+  handleUndoBroadcast,
   handleUpdateStatus,
 } from './controller.js';
 import {
+  handleDeleteNoticeAttachment,
   handleDownloadNoticeAttachment,
+  handleReplaceBroadcastAttachment,
   handleUploadNoticeAttachment,
 } from './noticeAttachments.js';
 
@@ -67,6 +73,7 @@ export function createCommunicationRouter(writeLimiter?: RequestHandler): Router
   router.post('/threads', limitMiddleware, handleCreateThread);
   router.get('/threads/:id', handleGetThreadDetail);
   router.post('/threads/:id/messages', limitMiddleware, handleSendMessage);
+  router.delete('/threads/:id/messages/:messageId', limitMiddleware, handleRecallThreadMessage);
   router.patch('/threads/:id/status', limitMiddleware, handleUpdateStatus);
   router.post('/communicator/ping', limitMiddleware, handleSendCommunicatorPing);
 
@@ -75,6 +82,7 @@ export function createCommunicationRouter(writeLimiter?: RequestHandler): Router
   router.post('/groups', limitMiddleware, handleCreateGroup);
   router.get('/groups/:id', handleGetGroupDetail);
   router.post('/groups/:id/messages', limitMiddleware, handleSendGroupMessage);
+  router.delete('/groups/:id/messages/:messageId', limitMiddleware, handleRecallGroupMessage);
   router.post('/groups/:id/join-request', limitMiddleware, handleRequestJoinGroup);
   router.patch('/groups/:id/join-requests/:userId', limitMiddleware, handleReviewGroupJoinRequest);
 
@@ -83,6 +91,9 @@ export function createCommunicationRouter(writeLimiter?: RequestHandler): Router
   router.post('/broadcasts', limitMiddleware, handleCreateBroadcast);
   router.patch('/broadcasts/:id/review', limitMiddleware, handleReviewBroadcast);
   router.post('/broadcasts/:id/ack', limitMiddleware, handleAcknowledgeBroadcast);
+  router.post('/broadcasts/:id/undo', limitMiddleware, handleUndoBroadcast);
+  router.post('/broadcasts/:id/recall', limitMiddleware, handleRecallBroadcast);
+  router.post('/broadcasts/:id/attachments/replace', limitMiddleware, handleReplaceBroadcastAttachment);
 
   // Phase 1 Smart Notice Studio: scope-isolated auto-audience resolver, formalizer preview & send
   router.post('/notices/resolve-audience', limitMiddleware, handleResolveNoticeAudience);
@@ -92,6 +103,7 @@ export function createCommunicationRouter(writeLimiter?: RequestHandler): Router
   // Phase 2 Notice Photo/PDF Attachments (GridFS 3MB max, magic-byte check, recipient-only streaming)
   router.post('/notices/attachments', limitMiddleware, handleUploadNoticeAttachment);
   router.get('/notices/attachments/:fileId', handleDownloadNoticeAttachment);
+  router.delete('/notices/attachments/:fileId', limitMiddleware, handleDeleteNoticeAttachment);
 
   return router;
 }

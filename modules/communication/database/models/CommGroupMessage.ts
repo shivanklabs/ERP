@@ -10,6 +10,8 @@ const commGroupMessageSchema = new Schema(
     body: { type: String, required: true, trim: true, maxlength: 2000 },
     isAnnouncement: { type: Boolean, default: false },
     deletedAt: { type: Date, default: null, index: true },
+    deletedById: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    deletedByName: { type: String, trim: true, maxlength: 120, default: '' },
   },
   { timestamps: { createdAt: true, updatedAt: false }, versionKey: false },
 );

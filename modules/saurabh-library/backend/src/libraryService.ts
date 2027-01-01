@@ -1133,6 +1133,26 @@ export async function softDeleteDepartmentBook(actor: Actor, bookId: string, rea
 }
 
 /**
+ * Purpose: Restore a previously soft-deleted library book within the librarian's department (10s Undo support).
+ * Inputs: actor Faculty Librarian, bookId target book ObjectId.
+ * Outputs: Restore confirmation.
+ * Side Effects: Clears deletedAt/deletedBy on LibraryBook, sets status 'available', and logs AuditLog.
+ */
+export async function restoreDepartmentBook(actor: Actor, bookId: string) {
+  const book = await LibraryBook.findOne({ _id: bookId, deletedAt: { $ne: null } });
+  if (!book) throw new LibraryError(404, 'Archived book not found.');
+  await assertDepartmentLibrarian(actor, String(book.departmentId));
+  book.status = 'active';
+  book.deletedAt = null;
+  book.deletedBy = null;
+  book.deletionReason = '';
+  book.updatedBy = new mongoose.Types.ObjectId(actor.id);
+  await book.save();
+  await writeAudit(actor, 'LIBRARY_BOOK_RESTORED', `Restored book ${book.accessionCode}.`, String(book._id), book.accessionCode, { departmentId: String(book.departmentId) });
+  return { _id: String(book._id), restored: true };
+}
+
+/**
  * Purpose: Lookup active college borrowers across departments by loginId, studentId, or displayName for issue desk.
  * Inputs: actor Faculty Librarian (any active department librarian), q search string.
  * Outputs: Array of safe borrower summaries (excluding passwordHash and unlinked PARENT accounts).

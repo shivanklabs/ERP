@@ -605,10 +605,32 @@ academicAdminRouter.delete('/academics/:id', requireAnyRole(...adminRoles), asyn
       throw error;
     }
 
-    res.json({ data: { archived: true } });
+    res.json({ data: { archived: true, id: String(existing._id) } });
   } catch (error) {
     next(error);
   }
+});
+
+/**
+ * Purpose: Restore a previously archived CourseOffering within the actor's authorized scope (10s Undo support).
+ * Inputs: Course offering ObjectId param.
+ * Outputs: JSON { data: { restored: true, id, courseCode } }.
+ * Side Effects: Clears deletedAt on CourseOffering and writes COURSE_OFFERING_RESTORED to AuditLog.
+ */
+academicAdminRouter.post('/academics/:id/restore', requireAnyRole(...adminRoles), async (req, res, next) => {
+  try {
+    if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid course offering ID.' }); return; }
+    const actor = actorFrom(res);
+    const existing = await CourseOffering.findOne({ _id: req.params.id, deletedAt: { $ne: null } });
+    if (!existing) { res.status(404).json({ error: 'Archived course offering not found.' }); return; }
+    if (!canAccessStudentScope(actor, String(existing.departmentId), existing.classId)) {
+      res.status(403).json({ error: 'You do not have permission to restore this course offering.' }); return;
+    }
+    existing.deletedAt = null;
+    await existing.save();
+    await writeAcademicAudit(actor, 'COURSE_OFFERING_RESTORED', `Restored course ${existing.courseCode} (${existing.classId}).`, String(existing._id), existing.courseCode);
+    res.json({ data: { restored: true, id: String(existing._id), courseCode: existing.courseCode } });
+  } catch (error) { next(error); }
 });
 
 academicAdminRouter.get('/timetable', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
@@ -822,10 +844,33 @@ academicAdminRouter.delete('/timetable/:id', requireAnyRole(...adminRoles, 'CLAS
       throw error;
     }
 
-    res.json({ data: { removed: true } });
+    res.json({ data: { removed: true, id: String(slot._id) } });
   } catch (error) {
     next(error);
   }
+});
+
+/**
+ * Purpose: Restore a previously removed TimetableSlot within the actor's authorized scope (10s Undo support).
+ * Inputs: Timetable slot ObjectId param.
+ * Outputs: JSON { data: { restored: true, id } }.
+ * Side Effects: Clears deletedAt on TimetableSlot and writes TIMETABLE_SLOT_RESTORED to AuditLog.
+ */
+academicAdminRouter.post('/timetable/:id/restore', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
+  try {
+    if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid timetable slot ID.' }); return; }
+    const actor = actorFrom(res);
+    const slot = await TimetableSlot.findOne({ _id: req.params.id, deletedAt: { $ne: null } });
+    if (!slot) { res.status(404).json({ error: 'Removed timetable slot not found.' }); return; }
+    const allowedClasses = await authorizedClassIdsForTimetable(actor);
+    if (allowedClasses !== null && !allowedClasses.includes(slot.classId)) {
+      res.status(403).json({ error: 'You do not have permission to restore this timetable slot.' }); return;
+    }
+    slot.deletedAt = null;
+    await slot.save();
+    await writeAcademicAudit(actor, 'TIMETABLE_SLOT_RESTORED', `Restored ${slot.courseCode} slot for ${slot.classId} (${slot.dayOfWeek} ${slot.startTime}).`, String(slot._id), `${slot.classId} ${slot.dayOfWeek}`);
+    res.json({ data: { restored: true, id: String(slot._id) } });
+  } catch (error) { next(error); }
 });
 
 academicAdminRouter.get('/attendance', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {

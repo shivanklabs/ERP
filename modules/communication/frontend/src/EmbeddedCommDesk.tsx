@@ -364,6 +364,35 @@ export function EmbeddedCommDesk({
               new window.Notification(`Official Notice — ${data.category}`, { body: data.title });
             }
             void loadBroadcasts(csrf).catch(() => undefined);
+          } else if (data.event === 'broadcast:recalled') {
+            setBroadcasts((prev) => prev.filter((b) => b.id !== data.broadcastId));
+            void loadBroadcasts(csrf).catch(() => undefined);
+          } else if (data.event === 'message:recalled') {
+            if (selectedIdRef.current === data.threadId) {
+              setDetail((prev) =>
+                prev && prev.thread.id === data.threadId
+                  ? {
+                      ...prev,
+                      messages: prev.messages.map((m) =>
+                        m.id === data.messageId ? { ...m, body: 'Message withdrawn by sender', isWithdrawn: true } : m,
+                      ),
+                    }
+                  : prev,
+              );
+            }
+          } else if (data.event === 'group:message_recalled') {
+            if (selectedGroupIdRef.current === data.groupId) {
+              setGroupDetail((prev) =>
+                prev && prev.group.id === data.groupId
+                  ? {
+                      ...prev,
+                      messages: prev.messages.map((m) =>
+                        m.id === data.messageId ? { ...m, body: 'Message withdrawn by sender', isWithdrawn: true } : m,
+                      ),
+                    }
+                  : prev,
+              );
+            }
           } else if (data.event === 'thread:created' || data.event === 'thread:status') {
             void loadThreads(csrf, activeTab, statusFilter, searchFilter).catch(() => undefined);
           } else if (data.event === 'communicator:ping' && !isStudentMode) {

@@ -127,6 +127,18 @@ financeRouter.post('/void', async (req, res) => {
   res.json({ data: invoiceNo });
 });
 
+financeRouter.post('/void/:invoiceNo/restore', async (req, res) => {
+  const invoiceNo = label.parse(req.params.invoiceNo);
+  const row = await Invoice.findOneAndUpdate(
+    { invoiceNo, voidedAt: { $ne: null }, receipts: { $size: 0 } },
+    { $set: { voidedAt: null, voidedBy: null, voidReason: '' } },
+    { new: true },
+  );
+  if (!row) { res.status(409).json({ error: 'Only voided unpaid invoices can be restored.' }); return; }
+  await audit(res, 'RESTORE_INVOICE', invoiceNo);
+  res.json({ data: invoiceNo });
+});
+
 financeRouter.get('/ledger', async (req, res) => {
   const { page, q, code: selected, status } = z.object({
     page: z.coerce.number().int().min(1).max(100000).default(1),

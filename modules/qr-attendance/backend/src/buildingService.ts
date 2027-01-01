@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { CampusBuilding } from '../../database/models/CampusBuilding.js';
+import { QrAttendanceSession } from '../../database/models/QrAttendanceSession.js';
 import { DEFAULT_RADIUS_METERS } from '../../shared/qrCrypto.js';
 import type { CampusBuildingDto } from '../../shared/types.js';
 import {
@@ -135,6 +136,13 @@ export async function deleteCampusBuilding(actor: Actor, id: string): Promise<vo
     throw new QrAttendanceError(403, 'Only IT Cell Admin, Principal, or Dean can delete campus buildings.');
   }
   assertObjectId(id, 'building ID');
+  const activeSession = await QrAttendanceSession.exists({
+    'locationRef.buildingId': id,
+    status: { $in: ['LIVE', 'LOCKED'] },
+  });
+  if (activeSession) {
+    throw new QrAttendanceError(400, 'Cannot archive this building while a live QR attendance session is active.');
+  }
   const deleted = await CampusBuilding.findOneAndUpdate(
     { _id: id, deletedAt: null },
     { $set: { deletedAt: new Date(), status: 'inactive' } },
@@ -142,4 +150,35 @@ export async function deleteCampusBuilding(actor: Actor, id: string): Promise<vo
   ).lean();
   if (!deleted) throw new QrAttendanceError(404, 'Campus building not found.');
   await writeSystemAudit(actor, 'QR_BUILDING_DELETED', `Archived campus building ${deleted.code}.`, String(deleted._id), deleted.code);
+}
+
+/**
+ * Purpose: Restore a previously archived campus building (10s Undo support).
+ * Inputs: Authenticated Actor and building ObjectId string.
+ * Outputs: Promise<CampusBuildingDto>.
+ * Side Effects: Clears deletedAt and restores active status on CampusBuilding.
+ */
+export async function restoreCampusBuilding(actor: Actor, id: string): Promise<CampusBuildingDto> {
+  if (!hasRole(actor, BUILDING_ADMIN_ROLES)) {
+    throw new QrAttendanceError(403, 'Only IT Cell Admin, Principal, or Dean can restore campus buildings.');
+  }
+  assertObjectId(id, 'building ID');
+  const restored = await CampusBuilding.findOneAndUpdate(
+    { _id: id, deletedAt: { $ne: null } },
+    { $set: { deletedAt: null, status: 'active' } },
+    { new: true },
+  ).lean();
+  if (!restored) throw new QrAttendanceError(404, 'Archived campus building not found.');
+  await writeSystemAudit(actor, 'QR_BUILDING_RESTORED', `Restored campus building ${restored.code}.`, String(restored._id), restored.code);
+  return {
+    id: String(restored._id),
+    code: restored.code,
+    name: restored.name,
+    departmentId: restored.departmentId ? String(restored.departmentId) : null,
+    lat: restored.lat,
+    lng: restored.lng,
+    defaultRadiusMeters: restored.defaultRadiusMeters,
+    roomPrefixes: [...(restored.roomPrefixes ?? [])],
+    status: restored.status,
+  };
 }

@@ -525,7 +525,43 @@ hodManagementRouter.delete('/courses/:courseId', async (req, res, next) => {
       targetLabel: updated.courseCode,
       summary: `Archived course ${updated.courseCode} — ${updated.title}.`,
     });
-    res.json({ data: { archived: true } });
+    res.json({ data: { archived: true, id: String(updated._id) } });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+/**
+ * Purpose: Restore a previously archived CourseOffering within the HOD's department (10s Undo support).
+ * Inputs: courseId route param.
+ * Outputs: JSON { data: { restored: true, id, courseCode } }.
+ * Side Effects: Clears deletedAt on CourseOffering, invalidates hierarchy cache, writes AuditLog.
+ */
+hodManagementRouter.post('/courses/:courseId/restore', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    assertHodAuthority(actor, manifest);
+    if (!mongoose.isValidObjectId(req.params.courseId)) { res.status(400).json({ error: 'Invalid course ID.' }); return; }
+    const query: Record<string, unknown> = { _id: req.params.courseId, deletedAt: { $ne: null } };
+    if (!isCollegeWideActor(actor)) {
+      const deptIds = deptObjectIds(manifest);
+      if (!deptIds.length) { res.status(403).json({ error: 'No department scope assigned.' }); return; }
+      query.departmentId = { $in: deptIds };
+    }
+    const restored = await CourseOffering.findOneAndUpdate(query, { $set: { deletedAt: null } }, { new: true }).lean();
+    if (!restored) { res.status(404).json({ error: 'Archived course not found in your department.' }); return; }
+    invalidateHierarchyGraph();
+    await AuditLog.create({
+      action: 'HOD_COURSE_RESTORED',
+      actorId: actor.id,
+      actorLabel: actor.loginId,
+      targetId: String(restored._id),
+      targetLabel: restored.courseCode,
+      summary: `Restored course ${restored.courseCode} — ${restored.title}.`,
+    });
+    res.json({ data: { restored: true, id: String(restored._id), courseCode: restored.courseCode } });
   } catch (error) {
     if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
     next(error);
@@ -672,7 +708,44 @@ hodManagementRouter.delete('/timetable/:id', async (req, res, next) => {
       summary: `Removed ${updated.dayOfWeek} ${updated.startTime} ${updated.courseCode} (${updated.classId}).`,
     });
 
-    res.json({ data: { deleted: true } });
+    res.json({ data: { deleted: true, id: String(updated._id) } });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+/**
+ * Purpose: Restore a previously removed TimetableSlot within the HOD's department (10s Undo support).
+ * Inputs: id route param.
+ * Outputs: JSON { data: { restored: true, id } }.
+ * Side Effects: Clears deletedAt on TimetableSlot and writes AuditLog.
+ */
+hodManagementRouter.post('/timetable/:id/restore', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    assertHodAuthority(actor, manifest);
+    if (!mongoose.isValidObjectId(req.params.id)) { res.status(400).json({ error: 'Invalid timetable slot ID.' }); return; }
+    const existingSlot = await TimetableSlot.findOne({ _id: req.params.id, deletedAt: { $ne: null } }).lean();
+    if (!existingSlot) { res.status(404).json({ error: 'Removed timetable slot not found.' }); return; }
+    if (!isCollegeWideActor(actor)) {
+      const matchedCourse = await CourseOffering.findOne({ courseCode: existingSlot.courseCode, deletedAt: null }).select('departmentId').lean();
+      if (matchedCourse?.departmentId && !manifest.departmentIds.includes(String(matchedCourse.departmentId))) {
+        res.status(403).json({ error: 'You cannot restore a timetable slot from another department.' }); return;
+      }
+    }
+    const restored = await TimetableSlot.findOneAndUpdate({ _id: req.params.id, deletedAt: { $ne: null } }, { $set: { deletedAt: null } }, { new: true }).lean();
+    if (!restored) { res.status(404).json({ error: 'Removed timetable slot not found.' }); return; }
+    await AuditLog.create({
+      action: 'HOD_TIMETABLE_RESTORED',
+      actorId: actor.id,
+      actorLabel: actor.loginId,
+      targetId: String(restored._id),
+      targetLabel: `${restored.classId} ${restored.dayOfWeek}`,
+      summary: `Restored ${restored.dayOfWeek} ${restored.startTime} ${restored.courseCode} (${restored.classId}).`,
+    });
+    res.json({ data: { restored: true, id: String(restored._id) } });
   } catch (error) {
     if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
     next(error);

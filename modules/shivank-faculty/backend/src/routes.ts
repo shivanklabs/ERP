@@ -71,6 +71,30 @@ facultyRouter.post('/tasks', createTaskHandler);
 facultyRouter.patch('/tasks/:id/status', updateTaskStatusHandler);
 facultyRouter.post('/tasks/:id/updates', addTaskUpdateHandler);
 facultyRouter.delete('/tasks/:id', archiveTaskHandler);
+facultyRouter.post('/tasks/:id/restore', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    const id = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid task ID.').parse(req.params.id);
+    const TaskModel = (await import('../../database/models/FacultyTask.js')).FacultyTask;
+    const task = await TaskModel.findOne({ _id: id, deletedAt: { $ne: null } });
+    if (!task) { res.status(404).json({ error: 'Archived task not found.' }); return; }
+    const isOwner = String(task.assignedByUserId) === actor.id || String(task.assignedToUserId) === actor.id;
+    const isSupervisor =
+      actor.assignments.some((a) => ['IT_CELL_ADMIN', 'PRINCIPAL'].includes(a.role)) ||
+      (['HOD', 'DEAN'].includes(manifest.highestRole) && task.departmentId && manifest.departmentIds.includes(String(task.departmentId)));
+    if (!isOwner && !isSupervisor) {
+      res.status(403).json({ error: 'Only the task creator, assignee, or department HOD/Dean can restore this task.' }); return;
+    }
+    task.deletedAt = null;
+    task.deletedBy = null;
+    await task.save();
+    res.json({ data: { restored: true, id: String(task._id) } });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
 
 facultyRouter.get('/directory', directoryHandler);
 
@@ -137,6 +161,54 @@ facultyRouter.get('/assignments', listAssignmentsHandler);
 facultyRouter.post('/assignments', createAssignmentHandler);
 facultyRouter.get('/announcements', listAnnouncementsHandler);
 facultyRouter.post('/announcements', createAnnouncementHandler);
+facultyRouter.delete('/announcements/:id', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    const id = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid announcement ID.').parse(req.params.id);
+    const { StudentAnnouncement } = await import('../../../dev-student/database/models/StudentAnnouncement.js');
+    const row = await StudentAnnouncement.findOne({ _id: id, deletedAt: null });
+    if (!row) { res.status(404).json({ error: 'Announcement not found.' }); return; }
+    const isCollegeWide = actor.assignments.some((a) => ['IT_CELL_ADMIN', 'PRINCIPAL'].includes(a.role));
+    const isDeptSupervisor =
+      ['HOD', 'DEAN'].includes(manifest.highestRole) &&
+      Boolean(row.departmentId) &&
+      manifest.departmentIds.includes(String(row.departmentId));
+    if (!isCollegeWide && !isDeptSupervisor) {
+      res.status(403).json({ error: 'Only department HOD/Dean, Principal, or IT Cell Admin can remove this announcement.' }); return;
+    }
+    row.deletedAt = new Date();
+    await row.save();
+    res.json({ data: { deleted: true, id: String(row._id) } });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+facultyRouter.post('/announcements/:id/restore', async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    const id = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid announcement ID.').parse(req.params.id);
+    const { StudentAnnouncement } = await import('../../../dev-student/database/models/StudentAnnouncement.js');
+    const row = await StudentAnnouncement.findOne({ _id: id, deletedAt: { $ne: null } });
+    if (!row) { res.status(404).json({ error: 'Archived announcement not found.' }); return; }
+    const isCollegeWide = actor.assignments.some((a) => ['IT_CELL_ADMIN', 'PRINCIPAL'].includes(a.role));
+    const isDeptSupervisor =
+      ['HOD', 'DEAN'].includes(manifest.highestRole) &&
+      Boolean(row.departmentId) &&
+      manifest.departmentIds.includes(String(row.departmentId));
+    if (!isCollegeWide && !isDeptSupervisor) {
+      res.status(403).json({ error: 'Only department HOD/Dean, Principal, or IT Cell Admin can restore this announcement.' }); return;
+    }
+    row.deletedAt = null;
+    await row.save();
+    res.json({ data: { restored: true, id: String(row._id) } });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
 facultyRouter.get('/gatepasses', listGatepassesHandler);
 facultyRouter.patch('/gatepasses/:id', decideGatepassHandler);
 facultyRouter.get('/reports/summary', reportsSummaryHandler);

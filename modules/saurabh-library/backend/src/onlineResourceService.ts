@@ -285,6 +285,25 @@ export async function deleteCourseMapping(actor: Actor, mappingId: string) {
 }
 
 /**
+ * Purpose: Restore a previously soft-deleted Class-Course mapping owned by the librarian's department (10s Undo support).
+ * Inputs: actor Faculty Librarian, mappingId ClassCourseMapping ObjectId.
+ * Outputs: Restore confirmation.
+ * Side Effects: Clears deletedAt/deletedBy on ClassCourseMapping, reactivates status, and logs AuditLog.
+ */
+export async function restoreCourseMapping(actor: Actor, mappingId: string) {
+  const mapping = await ClassCourseMapping.findOne({ _id: mappingId, deletedAt: { $ne: null } });
+  if (!mapping) throw new LibraryError(404, 'Archived class-course mapping not found.');
+  await assertDepartmentLibrarian(actor, String(mapping.departmentId));
+  mapping.status = 'active';
+  mapping.deletedAt = null;
+  mapping.deletedBy = null;
+  mapping.deletionReason = '';
+  await mapping.save();
+  await writeAudit(actor, 'LIBRARY_COURSE_MAPPING_RESTORED', `Restored mapping ${mapping.classId} -> ${mapping.courseCode}.`, String(mapping._id), `${mapping.classId}:${mapping.courseCode}`, { departmentId: String(mapping.departmentId) });
+  return { _id: String(mapping._id), restored: true };
+}
+
+/**
  * Purpose: List accessible Class-Course mappings for dropdowns and student course profile display.
  * Inputs: actor eligible college member.
  * Outputs: Array of active mappings scoped to student's class/department when student-only.
@@ -693,6 +712,29 @@ export async function deleteDepartmentResource(actor: Actor, resourceId: string,
   );
 
   return { _id: String(resource._id), deleted: true };
+}
+
+/**
+ * Purpose: Restore a previously soft-deleted online resource owned by the librarian's department (10s Undo support).
+ * Inputs: actor Faculty Librarian, resourceId OnlineResource ObjectId.
+ * Outputs: Restore confirmation.
+ * Side Effects: Clears deletedAt/deletedBy on OnlineResource, restores active status, and logs AuditLog.
+ */
+export async function restoreDepartmentResource(actor: Actor, resourceId: string) {
+  const resource = await OnlineResource.findOne({ _id: resourceId, deletedAt: { $ne: null } });
+  if (!resource) throw new LibraryError(404, 'Archived online resource not found.');
+  const mode = await assertDepartmentResourcePublisher(actor, String(resource.departmentId));
+  if (mode === 'faculty' && String(resource.createdBy) !== actor.id) {
+    throw new LibraryError(403, 'Teachers may only restore online resources they published.');
+  }
+  resource.status = 'active';
+  resource.deletedAt = null;
+  resource.deletedBy = null;
+  resource.deletionReason = '';
+  resource.updatedBy = new mongoose.Types.ObjectId(actor.id);
+  await resource.save();
+  await writeAudit(actor, 'LIBRARY_RESOURCE_RESTORED', `Restored online resource ${resource.resourceCode}.`, String(resource._id), resource.resourceCode, { departmentId: String(resource.departmentId) });
+  return { _id: String(resource._id), restored: true };
 }
 
 /**

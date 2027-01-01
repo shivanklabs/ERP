@@ -156,6 +156,7 @@ export function ClassGroupsView({
   const [joinNote, setJoinNote] = useState('');
   const [requestingJoin, setRequestingJoin] = useState(false);
   const [reviewingUserId, setReviewingUserId] = useState<string | null>(null);
+  const [withdrawingMsgId, setWithdrawingMsgId] = useState<string | null>(null);
 
   const streamEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -347,6 +348,27 @@ export function ClassGroupsView({
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       void submitMessage();
+    }
+  };
+
+  /**
+   * Purpose: Withdraw a group message while preserving conversation order ("Message withdrawn by sender").
+   * Inputs: Target messageId string.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls DELETE /comm/groups/:id/messages/:messageId and refreshes the active group thread.
+   */
+  const handleWithdrawMessage = async (messageId: string) => {
+    if (!activeDetail || withdrawingMsgId) return;
+    setWithdrawingMsgId(messageId);
+    onError('');
+    try {
+      await apiFetch(`/comm/groups/${activeDetail.group.id}/messages/${messageId}`, csrf, { method: 'DELETE' });
+      onNotice('Message withdrawn.');
+      await onSelectGroup(activeDetail.group.id);
+    } catch (cause) {
+      onError(cause instanceof Error ? cause.message : 'Unable to withdraw message.');
+    } finally {
+      setWithdrawingMsgId(null);
     }
   };
 
@@ -584,9 +606,33 @@ export function ClassGroupsView({
                                 <span className="comm-bubble-official-tag">Official</span>
                               </div>
                             )}
-                            <div className="comm-bubble-text">{m.body}</div>
+                            <div
+                              className="comm-bubble-text"
+                              style={m.isWithdrawn ? { fontStyle: 'italic', opacity: 0.7 } : undefined}
+                            >
+                              {m.body}
+                            </div>
                             <div className="comm-bubble-meta">
                               <span>{formatClock(m.createdAt)}</span>
+                              {!m.isWithdrawn && (isMine || activeDetail.group.isGroupAdmin) && (
+                                <button
+                                  type="button"
+                                  disabled={withdrawingMsgId === m.id}
+                                  onClick={() => void handleWithdrawMessage(m.id)}
+                                  style={{
+                                    border: 'none',
+                                    background: 'transparent',
+                                    color: 'inherit',
+                                    opacity: 0.72,
+                                    fontSize: '10px',
+                                    textDecoration: 'underline',
+                                    cursor: 'pointer',
+                                    padding: '0 4px',
+                                  }}
+                                >
+                                  {withdrawingMsgId === m.id ? 'Removing…' : 'Withdraw'}
+                                </button>
+                              )}
                               {isMine && <DoubleTickIcon />}
                             </div>
                           </div>
@@ -840,6 +886,32 @@ export function HodBroadcastsView({
   const [targetGroupId, setTargetGroupId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const [confirmRecallId, setConfirmRecallId] = useState<string | null>(null);
+  const [recallingId, setRecallingId] = useState<string | null>(null);
+
+  /**
+   * Purpose: Withdraw/recall a published notice after inline 2-tap confirmation.
+   * Inputs: Target broadcast id.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls POST /comm/broadcasts/:id/recall and refreshes the notice feed.
+   */
+  const handleRecall = async (id: string) => {
+    setRecallingId(id);
+    onError('');
+    try {
+      await apiFetch(`/comm/broadcasts/${id}/recall`, csrf, {
+        method: 'POST',
+        body: JSON.stringify({ reason: 'Withdrawn by sender' }),
+      });
+      setConfirmRecallId(null);
+      onNotice('Notice withdrawn from Student & Parent feeds.');
+      await onRefresh();
+    } catch (cause) {
+      onError(cause instanceof Error ? cause.message : 'Unable to withdraw notice.');
+    } finally {
+      setRecallingId(null);
+    }
+  };
 
   const canDraft = !meta.actor.studentPrincipalRequestOnly;
 
@@ -967,7 +1039,7 @@ export function HodBroadcastsView({
                     {item.department?.code ?? 'DEPT'} • {item.targetAudience} • By {item.createdByName} ({item.createdByRole})
                     {item.reviewedByName ? ` • Approved by ${item.reviewedByName}` : ''}
                   </span>
-                  <div style={{ display: 'flex', gap: '8px' }}>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                     {item.canReview && (
                       <>
                         <button type="button" className="btn btn-primary btn-sm" disabled={reviewingId === item.id} onClick={() => void handleReview(item.id, 'APPROVED')}>
@@ -977,6 +1049,34 @@ export function HodBroadcastsView({
                           Reject
                         </button>
                       </>
+                    )}
+                    {item.canRecall && item.status === 'APPROVED' && (
+                      confirmRecallId === item.id ? (
+                        <>
+                          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent-red)' }}>Withdraw notice?</span>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            style={{ background: 'var(--accent-red)', color: '#fff', borderColor: 'var(--accent-red)' }}
+                            disabled={recallingId === item.id}
+                            onClick={() => void handleRecall(item.id)}
+                          >
+                            {recallingId === item.id ? 'Withdrawing…' : 'Confirm'}
+                          </button>
+                          <button type="button" className="btn btn-sm" disabled={recallingId === item.id} onClick={() => setConfirmRecallId(null)}>
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ color: 'var(--accent-red)', borderColor: 'rgba(178, 58, 58, 0.35)' }}
+                          onClick={() => setConfirmRecallId(item.id)}
+                        >
+                          Withdraw / Recall
+                        </button>
+                      )
                     )}
                     {item.status === 'APPROVED' && (
                       <button
