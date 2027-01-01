@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   EmptyState,
   FormField,
@@ -28,6 +28,12 @@ import { AttendanceSubjectBarGraph, FeeDonutChart } from './components/Charts';
 import { FeesView, LibraryView, PlacementView, ResultsView } from './components/ContractViews';
 import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
 import './student.css';
+
+const StudentQrAttendanceView = lazy(() =>
+  import('../../../qr-attendance/frontend/src/StudentQrAttendanceView').then((m) => ({
+    default: m.StudentQrAttendanceView,
+  })),
+);
 
 type StudentRoute =
   | 'dashboard'
@@ -464,12 +470,16 @@ function DashboardView({
         subtitle={`Roll No ${data.profile.rollNumber} · Semester ${data.profile.semester} (${data.profile.academicYear}) · Mentor: ${data.profile.mentorName}`}
         actions={
           <>
+            <button className="btn btn-primary" type="button" onClick={() => onNavigate('attendance')}>Scan QR / Mark Attendance</button>
             <button className="btn" type="button" onClick={() => onNavigate('services')}>Request Gatepass</button>
-            <button className="btn" type="button" onClick={() => onNavigate('services')}>File Complaint</button>
-            <button className="btn btn-primary" type="button" onClick={() => onNavigate('courses')}>Courses &amp; Assignments</button>
+            <button className="btn" type="button" onClick={() => onNavigate('courses')}>Courses &amp; Assignments</button>
           </>
         }
       />
+
+      <Suspense fallback={null}>
+        <StudentQrAttendanceView csrf={csrf} />
+      </Suspense>
 
       <StatStrip
         items={[

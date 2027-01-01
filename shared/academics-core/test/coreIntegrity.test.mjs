@@ -175,4 +175,17 @@ describe('Batch 1 & Batch 3 Security Regression Guards', () => {
       assert.match(src, /window\.location\.replace\('\/erp'\)/, `${rel} must replace history on sign-out`);
     }
   });
+
+  it('forces password change for all reset/created temp passwords and surfaces QR scanner on Student Dashboard', () => {
+    const adminRoutes = readFileSync(new URL('../../../modules/shivank-admin/backend/src/routes.ts', import.meta.url), 'utf8');
+    const studentPortal = readFileSync(new URL('../../../modules/dev-student/frontend/src/StudentPortal.tsx', import.meta.url), 'utf8');
+    const qrView = readFileSync(new URL('../../../modules/qr-attendance/frontend/src/StudentQrAttendanceView.tsx', import.meta.url), 'utf8');
+
+    assert.doesNotMatch(adminRoutes, /mustChangePassword:\s*!isStudent/);
+    assert.doesNotMatch(adminRoutes, /mustChangePassword\s*=\s*!isStudent/);
+    assert.match(adminRoutes, /deleteUserSessions\(String\(account\._id\)\)/);
+    assert.match(studentPortal, /Scan QR \/ Mark Attendance/);
+    assert.match(studentPortal, /<StudentQrAttendanceView csrf=\{csrf\} \/>/);
+    assert.match(qrView, /Live QR \/ PIN Attendance/);
+  });
 });
