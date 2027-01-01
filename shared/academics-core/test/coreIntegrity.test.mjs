@@ -185,7 +185,9 @@ describe('Batch 1 & Batch 3 Security Regression Guards', () => {
     assert.doesNotMatch(adminRoutes, /mustChangePassword\s*=\s*!isStudent/);
     assert.match(adminRoutes, /deleteUserSessions\(String\(account\._id\)\)/);
     assert.match(studentPortal, /Scan QR \/ Mark Attendance/);
-    assert.match(studentPortal, /<StudentQrAttendanceView csrf=\{csrf\} \/>/);
-    assert.match(qrView, /Live QR \/ PIN Attendance/);
+    assert.match(studentPortal, /openRequestTick=\{qrOpenTick\}/);
+    assert.match(qrView, /Scan QR \/ Enter 6-Digit PIN/);
+    assert.match(qrView, /campusos:qr-feature-hint-seen:v1/);
+    assert.match(qrView, /Refresh Live Sessions/);
   });
 });

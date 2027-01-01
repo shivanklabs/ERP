@@ -151,15 +151,22 @@ export function EmbeddedCommDesk({
    * Side Effects: Triggers native browser Notification permission prompt.
    */
   async function handleEnableAlerts(): Promise<void> {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setError('Browser notifications are not supported on this device/browser.');
+      return;
+    }
     try {
       const perm = await window.Notification.requestPermission();
       setNotifyPerm(perm);
       if (perm === 'granted') {
         setNotice('Mobile & browser alerts enabled for live messages and notices.');
+      } else if (perm === 'denied') {
+        setError('Notifications are blocked in browser settings. Allow notifications to receive live alerts.');
+      } else {
+        setNotice('Notification prompt dismissed — tap Enable Mobile Alerts anytime to allow.');
       }
     } catch {
-      // Ignore permission errors in restricted browsers.
+      setError('Could not request notification permission.');
     }
   }
   const [error, setError] = useState('');

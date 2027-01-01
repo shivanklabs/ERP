@@ -23,24 +23,54 @@ import {
 import './qrAttendance.css';
 
 const MAX_DECODE_DIM = 360;
+const QR_HINT_SEEN_KEY = 'campusos:qr-feature-hint-seen:v1';
+
+/**
+ * Purpose: Read whether the one-time Student QR/PIN feature hint has already been seen or dismissed.
+ */
+function hasSeenQrFeatureHint(): boolean {
+  try {
+    return window.localStorage.getItem(QR_HINT_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Purpose: Persist dismissal of the one-time Student QR/PIN feature hint so it never nags after first view/login.
+ */
+function markQrFeatureHintSeen(): void {
+  try {
+    window.localStorage.setItem(QR_HINT_SEEN_KEY, '1');
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+}
 
 /**
  * Purpose: Student live-camera-only QR attendance banner, Strict 2-Frame A/B scanner modal, optional 6-digit PIN fallback, and instant confirmation card.
  * Optimized for low-latency / indoor classrooms: pre-warms GPS & deviceHash, downsamples jsQR decode canvas to 360px, pauses polling in background tabs, and safely resumes camera scan loop after transient errors.
+ * Shows the "New Feature" empty-state hint only once (auto-dismisses after 15s, on "Got it", on "Check Now", or on subsequent visits/logins). Live session banners always appear when active.
  * Strictly forbids gallery/image file upload (no <input type="file">).
- * Inputs: csrf token and onMarked callback to refresh parent attendance percentages.
- * Outputs: Active session banners + camera scanner modal + confirmation card.
- * Side Effects: Accesses navigator.mediaDevices.getUserMedia, geolocation, localStorage device token, and /api/attendance/* endpoints.
+ * Inputs: csrf token, optional onMarked callback, and optional openRequestTick counter to open the live Camera/PIN modal directly.
+ * Outputs: Active session banners + always-openable camera/PIN scanner modal + confirmation card.
+ * Side Effects: Accesses navigator.mediaDevices.getUserMedia, geolocation, localStorage device/hint tokens, and /api/attendance/* endpoints.
  */
 export function StudentQrAttendanceView({
   csrf,
   onMarked,
+  openRequestTick,
 }: {
   csrf: string;
   onMarked?: () => void;
+  openRequestTick?: number;
 }) {
   const [sessions, setSessions] = useState<StudentActiveSessionDto[]>([]);
+  const [showFeatureHint, setShowFeatureHint] = useState<boolean>(() => !hasSeenQrFeatureHint());
+  const [checkingNow, setCheckingNow] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [scanTarget, setScanTarget] = useState<StudentActiveSessionDto | null>(null);
+  const [selectedPinSessionId, setSelectedPinSessionId] = useState('');
   const [mode, setMode] = useState<'camera' | 'pin'>('camera');
   const [pinInput, setPinInput] = useState('');
   const [frameA, setFrameA] = useState<ParsedTwoFrameChunk | null>(null);
@@ -58,15 +88,70 @@ export function StudentQrAttendanceView({
   const frameARef = useRef<ParsedTwoFrameChunk | null>(null);
   const frameBRef = useRef<ParsedTwoFrameChunk | null>(null);
 
-  const loadActive = useCallback(async () => {
-    if (document.hidden) return;
+  const loadActive = useCallback(async (): Promise<StudentActiveSessionDto[] | null> => {
+    if (document.hidden) return null;
     try {
       const res = await qrApiRequest<{ items: StudentActiveSessionDto[] }>('/attendance/student/active');
       setSessions(res.items);
+      return res.items;
     } catch {
       // Keep last known sessions during temporary network blip instead of flashing empty banner.
+      return null;
     }
   }, []);
+
+  // Mark one-time feature hint as seen once shown & auto-hide it after 15s so it never nags across sessions.
+  useEffect(() => {
+    if (!showFeatureHint) return;
+    markQrFeatureHintSeen();
+    const timer = window.setTimeout(() => {
+      setShowFeatureHint(false);
+    }, 15_000);
+    return () => window.clearTimeout(timer);
+  }, [showFeatureHint]);
+
+  const dismissFeatureHint = useCallback(() => {
+    markQrFeatureHintSeen();
+    setShowFeatureHint(false);
+  }, []);
+
+  const openScanner = useCallback((target: StudentActiveSessionDto | null, initialMode: 'camera' | 'pin' = 'camera') => {
+    submittedOnceRef.current = false;
+    frameARef.current = null;
+    frameBRef.current = null;
+    setFrameA(null);
+    setFrameB(null);
+    setSubmitError('');
+    setCameraError('');
+    setPinInput('');
+    setScanTarget(target);
+    if (target) setSelectedPinSessionId(target.id);
+    setMode(initialMode);
+    setScannerOpen(true);
+  }, []);
+
+  const handleCheckNow = useCallback(async () => {
+    markQrFeatureHintSeen();
+    setShowFeatureHint(false);
+    setCheckingNow(true);
+    const items = await loadActive();
+    setCheckingNow(false);
+    const nextSession = items?.find(
+      (s) => !(s.myRecord?.status === 'PRESENT' && (s.scanMode !== 'DUAL_SCAN' || Boolean(s.myRecord.checkOutAt))),
+    ) ?? items?.[0] ?? null;
+    openScanner(nextSession, 'camera');
+  }, [loadActive, openScanner]);
+
+  // Open the Camera/PIN modal immediately whenever a parent button increments openRequestTick.
+  useEffect(() => {
+    if (!openRequestTick) return;
+    const nextSession = sessions.find(
+      (s) => !(s.myRecord?.status === 'PRESENT' && (s.scanMode !== 'DUAL_SCAN' || Boolean(s.myRecord.checkOutAt))),
+    ) ?? sessions[0] ?? null;
+    openScanner(nextSession, 'camera');
+    void loadActive();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequestTick]);
 
   useEffect(() => {
     void loadActive();
@@ -97,6 +182,7 @@ export function StudentQrAttendanceView({
 
   const closeScanner = useCallback(() => {
     stopCamera();
+    setScannerOpen(false);
     setScanTarget(null);
     setPinInput('');
     resetFrames();
@@ -144,14 +230,14 @@ export function StudentQrAttendanceView({
 
   // Pre-warm GPS & deviceHash as soon as the scanner modal opens.
   useEffect(() => {
-    if (!scanTarget) return;
+    if (!scannerOpen) return;
     prewarmBrowserGps();
     void getStableDeviceHash();
-  }, [scanTarget]);
+  }, [scannerOpen]);
 
   // Start rear camera strictly via getUserMedia and decode downsampled frames using jsQR (NO file upload!).
   useEffect(() => {
-    if (!scanTarget || mode !== 'camera') {
+    if (!scannerOpen || mode !== 'camera') {
       stopCamera();
       return undefined;
     }
@@ -255,15 +341,26 @@ export function StudentQrAttendanceView({
       cancelled = true;
       if (rafTimer !== null) window.clearTimeout(rafTimer);
     };
-  }, [scanTarget, mode, scanRetryTick, stopCamera, submitMark]);
+  }, [scannerOpen, mode, scanRetryTick, stopCamera, submitMark]);
 
   // Stop camera tracks strictly on unmount / modal close.
   useEffect(() => () => stopCamera(), [stopCamera]);
 
+  const pinEnabledSessions = sessions.filter((s) => s.pinEnabled);
+  const activePinSessionId =
+    pinEnabledSessions.find((s) => s.id === selectedPinSessionId)?.id ??
+    (scanTarget?.pinEnabled ? scanTarget.id : '') ??
+    pinEnabledSessions[0]?.id ??
+    '';
+
   async function handlePinSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!scanTarget) return;
-    await submitMark({ sessionId: scanTarget.id, pin: pinInput.trim() });
+    const targetId = activePinSessionId || pinEnabledSessions[0]?.id || '';
+    if (!targetId) {
+      setSubmitError('No active PIN lecture found right now. Refresh live sessions or scan the QR code.');
+      return;
+    }
+    await submitMark({ sessionId: targetId, pin: pinInput.trim() });
   }
 
   return (
@@ -293,19 +390,24 @@ export function StudentQrAttendanceView({
         </div>
       )}
 
-      {sessions.length === 0 && !confirmation && (
+      {sessions.length === 0 && !confirmation && showFeatureHint && (
         <div className="qr-student-banner done" style={{ marginBottom: 0 }}>
           <div>
             <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#52524E' }}>
-              Live QR / PIN Attendance
+              New Feature · Live QR / PIN Attendance
             </div>
             <div style={{ fontSize: 13, color: '#52524E', marginTop: 2 }}>
-              No live lecture QR or 6-digit PIN is open right now. When your teacher starts attendance on the smart screen, tap <strong>Mark Attendance</strong> here.
+              Tap <strong>Open Scanner</strong> anytime to scan the live QR code or enter the 6-digit PIN from the classroom smart screen.
             </div>
           </div>
-          <button type="button" className="btn btn-sm" onClick={() => void loadActive()}>
-            Check Now
-          </button>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-sm btn-primary" disabled={checkingNow} onClick={() => void handleCheckNow()}>
+              {checkingNow ? 'Opening…' : 'Check Now'}
+            </button>
+            <button type="button" className="btn btn-sm" onClick={dismissFeatureHint}>
+              Got it
+            </button>
+          </div>
         </div>
       )}
 
@@ -340,13 +442,7 @@ export function StudentQrAttendanceView({
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => {
-                    submittedOnceRef.current = false;
-                    resetFrames();
-                    setSubmitError('');
-                    setMode('camera');
-                    setScanTarget(s);
-                  }}
+                  onClick={() => openScanner(s, 'camera')}
                 >
                   {needsCheckout ? 'Scan Check-Out QR' : 'Mark Attendance'}
                 </button>
@@ -356,22 +452,20 @@ export function StudentQrAttendanceView({
         );
       })}
 
-      {scanTarget && (
+      {scannerOpen && (
         <DialogModal
-          title={`${scanTarget.courseCode} — Mark Attendance`}
-          subtitle="Live camera scanner only. Gallery or photo uploads are disabled."
+          title={scanTarget ? `${scanTarget.courseCode} — Mark Attendance` : 'Scan QR / Enter 6-Digit PIN'}
+          subtitle="Live camera scanner or rotating classroom PIN. Gallery uploads are disabled."
           onClose={closeScanner}
         >
-          {scanTarget.pinEnabled && (
-            <div className="qr-mode-bar" style={{ marginBottom: 12 }}>
-              <button type="button" className={`qr-mode-btn ${mode === 'camera' ? 'active' : ''}`} onClick={() => setMode('camera')}>
-                Live Camera QR
-              </button>
-              <button type="button" className={`qr-mode-btn ${mode === 'pin' ? 'active' : ''}`} onClick={() => setMode('pin')}>
-                6-Digit PIN
-              </button>
-            </div>
-          )}
+          <div className="qr-mode-bar" style={{ marginBottom: 12 }}>
+            <button type="button" className={`qr-mode-btn ${mode === 'camera' ? 'active' : ''}`} onClick={() => setMode('camera')}>
+              Live Camera QR
+            </button>
+            <button type="button" className={`qr-mode-btn ${mode === 'pin' ? 'active' : ''}`} onClick={() => setMode('pin')}>
+              6-Digit PIN
+            </button>
+          </div>
 
           {submitError && <InlineNotice tone="error">{submitError}</InlineNotice>}
 
@@ -386,7 +480,7 @@ export function StudentQrAttendanceView({
                     <div className="qr-scanner-reticle" />
                     <canvas ref={canvasRef} hidden />
                   </div>
-                  {scanTarget.strictTwoFrame && (
+                  {scanTarget?.strictTwoFrame && (
                     <div className="qr-twoframe-status">
                       <StatusBadge tone={frameA ? 'success' : 'neutral'}>Frame A {frameA ? 'OK' : 'Waiting'}</StatusBadge>
                       <StatusBadge tone={frameB ? 'success' : 'neutral'}>Frame B {frameB ? 'OK' : 'Waiting'}</StatusBadge>
@@ -395,31 +489,59 @@ export function StudentQrAttendanceView({
                   <div style={{ textAlign: 'center', fontSize: 12, color: '#52524E', marginTop: 10 }}>
                     {submitting
                       ? 'Verifying token & location…'
-                      : scanTarget.strictTwoFrame
+                      : scanTarget?.strictTwoFrame
                         ? 'Hold camera steady on the classroom screen until both Frame A and Frame B lock.'
-                        : 'Point your camera directly at the live rotating QR code.'}
+                        : 'Point your phone camera directly at the live rotating QR code on the smart screen.'}
                   </div>
                 </>
               )}
             </div>
           ) : (
             <form onSubmit={handlePinSubmit} style={{ display: 'grid', gap: 12 }}>
-              <FormField label="6-Digit Rotating Classroom PIN">
-                <input
-                  className="input"
-                  inputMode="numeric"
-                  maxLength={6}
-                  pattern="\d{6}"
-                  placeholder="000000"
-                  value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  style={{ fontSize: 22, letterSpacing: '0.25em', fontVariantNumeric: 'tabular-nums', textAlign: 'center' }}
-                  required
-                />
-              </FormField>
-              <button type="submit" className="btn btn-primary" disabled={submitting || pinInput.length !== 6}>
-                {submitting ? 'Verifying PIN…' : 'Submit PIN Attendance'}
-              </button>
+              {pinEnabledSessions.length === 0 ? (
+                <div style={{ display: 'grid', gap: 10 }}>
+                  <InlineNotice tone="info">
+                    No active PIN session detected for your class right now. If your teacher just enabled the 6-digit PIN, tap Refresh below — or switch to <strong>Live Camera QR</strong>.
+                  </InlineNotice>
+                  <button type="button" className="btn btn-sm" onClick={() => void loadActive()}>
+                    Refresh Live Sessions
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {pinEnabledSessions.length > 1 && (
+                    <FormField label="Select Lecture">
+                      <select
+                        className="input"
+                        value={activePinSessionId}
+                        onChange={(e) => setSelectedPinSessionId(e.target.value)}
+                      >
+                        {pinEnabledSessions.map((ps) => (
+                          <option key={ps.id} value={ps.id}>
+                            {ps.courseCode} — {ps.courseTitle} ({ps.classId})
+                          </option>
+                        ))}
+                      </select>
+                    </FormField>
+                  )}
+                  <FormField label="6-Digit Rotating Classroom PIN">
+                    <input
+                      className="input"
+                      inputMode="numeric"
+                      maxLength={6}
+                      pattern="\d{6}"
+                      placeholder="000000"
+                      value={pinInput}
+                      onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      style={{ fontSize: 22, letterSpacing: '0.25em', fontVariantNumeric: 'tabular-nums', textAlign: 'center' }}
+                      required
+                    />
+                  </FormField>
+                  <button type="submit" className="btn btn-primary" disabled={submitting || pinInput.length !== 6}>
+                    {submitting ? 'Verifying PIN…' : 'Submit PIN Attendance'}
+                  </button>
+                </>
+              )}
             </form>
           )}
         </DialogModal>

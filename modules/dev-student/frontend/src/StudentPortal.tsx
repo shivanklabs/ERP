@@ -259,7 +259,7 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
           {loginError && <div className="login-error" role="alert">{loginError}</div>}
           <button className="btn btn-primary" type="submit">Sign in securely</button>
         </form>
-        <a className="portal-switch-link" href="/admin">Staff / Administration Portal →</a>
+        <a className="portal-switch-link" href="/erp">Staff / Administration Sign In →</a>
       </SwissAuthCard>
     );
   }
@@ -279,7 +279,7 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
           Your account ({actor.loginId}) does not have an active <code>STUDENT</code> assignment with a linked Student ID / Login ID.
         </p>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <a className="btn btn-primary" href="/admin">Go to Admin Portal</a>
+          <a className="btn btn-primary" href="/erp">Return to Sign In</a>
           <button className="btn" type="button" onClick={() => void handleLogout()}>Sign out</button>
         </div>
       </SwissAuthCard>
@@ -298,7 +298,7 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
         <h1>No student profiles provisioned</h1>
         <p>No active student records were found in the database yet. Create a student account in the Admin Portal first.</p>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <a className="btn btn-primary" href="/admin">Go to Admin Portal</a>
+          <a className="btn btn-primary" href="/erp">Return to Sign In</a>
           <button className="btn" type="button" onClick={() => void handleLogout()}>Sign out</button>
         </div>
       </SwissAuthCard>
@@ -419,6 +419,7 @@ function DashboardView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [noticeTab, setNoticeTab] = useState<'all' | 'exam'>('all');
+  const [qrOpenTick, setQrOpenTick] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -470,7 +471,7 @@ function DashboardView({
         subtitle={`Roll No ${data.profile.rollNumber} · Semester ${data.profile.semester} (${data.profile.academicYear}) · Mentor: ${data.profile.mentorName}`}
         actions={
           <>
-            <button className="btn btn-primary" type="button" onClick={() => onNavigate('attendance')}>Scan QR / Mark Attendance</button>
+            <button className="btn btn-primary" type="button" onClick={() => setQrOpenTick((n) => n + 1)}>Scan QR / Mark Attendance</button>
             <button className="btn" type="button" onClick={() => onNavigate('services')}>Request Gatepass</button>
             <button className="btn" type="button" onClick={() => onNavigate('courses')}>Courses &amp; Assignments</button>
           </>
@@ -478,7 +479,7 @@ function DashboardView({
       />
 
       <Suspense fallback={null}>
-        <StudentQrAttendanceView csrf={csrf} />
+        <StudentQrAttendanceView csrf={csrf} openRequestTick={qrOpenTick} />
       </Suspense>
 
       <StatStrip
@@ -644,9 +645,9 @@ function StudentLibraryDashboardCard({ csrf, onOpenLibrary }: { csrf: string; on
           <button className="btn btn-sm" type="button" onClick={onOpenLibrary}>
             Issued Books
           </button>
-          <a className="btn btn-primary btn-sm" href="/library">
-            Full Library &amp; Notes →
-          </a>
+          <button className="btn btn-primary btn-sm" type="button" onClick={onOpenLibrary}>
+            Open Library Desk →
+          </button>
         </div>
       }
     >

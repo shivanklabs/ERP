@@ -502,11 +502,22 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
   };
 
   const handleEnableAlerts = async () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-    const result = await window.Notification.requestPermission();
-    setNotifyPerm(result);
-    if (result === 'granted') {
-      setNotice('Live desktop/mobile browser alerts enabled.');
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setError('Browser notifications are not supported on this device/browser.');
+      return;
+    }
+    try {
+      const result = await window.Notification.requestPermission();
+      setNotifyPerm(result);
+      if (result === 'granted') {
+        setNotice('Live desktop/mobile browser alerts enabled.');
+      } else if (result === 'denied') {
+        setError('Notifications are blocked in browser settings. Enable them to receive live alerts.');
+      } else {
+        setNotice('Notification prompt dismissed — tap Enable Alerts anytime to allow.');
+      }
+    } catch {
+      setError('Could not request notification permission.');
     }
   };
 

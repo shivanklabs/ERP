@@ -912,11 +912,8 @@ export function SmartNoticeComposer({
                 <div style={{ border: '1px solid var(--border-grid)', padding: '12px', background: 'var(--bg-paper)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   <div style={{ fontWeight: 600, fontSize: '13px' }}>Finance Fee Due Reminders</div>
                   <p style={{ fontSize: '12px', color: 'var(--ink-secondary)', margin: 0 }}>
-                    Filter overdue or upcoming invoices and send individualized Student + Parent reminders via the Finance Portal.
+                    Open the <strong>Fee notices</strong> tab in the Finance Portal sidebar to filter overdue invoices and dispatch Student + Parent reminders.
                   </p>
-                  <a href="/finance" className="btn btn-sm" style={{ alignSelf: 'flex-start' }}>
-                    Open Fee Notice Studio
-                  </a>
                 </div>
               )}
 

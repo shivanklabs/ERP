@@ -388,7 +388,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
       {section === 'Dashboard' && canUseAdminPortal && <Dashboard csrf={csrf} refresh={dataRefresh} onNavigate={changeSection} />}
       {section === 'Departments' && <Departments csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />}
       {(section === 'Users & Roles' || section === 'Students' || section === 'Faculty') && (
-        <Users csrf={csrf} query={query} refresh={dataRefresh} section={section} user={user} onChanged={afterChange} />
+        <Users csrf={csrf} query={query} refresh={dataRefresh} section={section} user={user} onChanged={afterChange} portalSwitcher={portalSwitcher} />
       )}
       {section === 'Faculty requests' && canUseAdminPortal && (
         <FacultyRequestsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />
@@ -698,6 +698,7 @@ function Users({
   section,
   user,
   onChanged,
+  portalSwitcher,
 }: {
   csrf: string;
   query: string;
@@ -705,6 +706,7 @@ function Users({
   section: Section;
   user: CurrentUser;
   onChanged: (message: string) => void;
+  portalSwitcher?: PortalSwitchOption[];
 }) {
   const requestSequence = useRef(0);
   const [items, setItems] = useState<UserRecord[]>([]);
@@ -1031,10 +1033,15 @@ function Users({
         }
         actions={
           <>
-            <a className="btn" href="/parent">
-              Guardian links
-              <SwissIcon name="arrowRight" size={13} />
-            </a>
+            {(() => {
+              const parentOption = portalSwitcher?.find((opt) => opt.id === 'parent');
+              return parentOption ? (
+                <button type="button" className="btn" onClick={parentOption.onClick}>
+                  Guardian links
+                  <SwissIcon name="arrowRight" size={13} />
+                </button>
+              ) : null;
+            })()}
             <button type="button" className="btn btn-primary" onClick={openCreateModal}>
               <SwissIcon name="plus" size={14} />
               {section === 'Students' ? 'Create student' : section === 'Faculty' ? 'Create faculty' : 'Create account'}

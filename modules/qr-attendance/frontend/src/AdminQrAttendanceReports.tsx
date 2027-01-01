@@ -88,7 +88,7 @@ export function AdminQrAttendanceReports() {
     <SectionBlock
       title="QR Attendance & Anti-Proxy Reports (Top-Down Drill-Down)"
       caption="Department → Course / Subject → Session → Student Record with GPS flags and audit trail."
-      action={<button type="button" className="btn btn-light" onClick={() => void load()}>Refresh</button>}
+      action={<button type="button" className="btn btn-light" disabled={loading} onClick={() => void load()}>{loading ? 'Refreshing…' : 'Refresh'}</button>}
     >
       <div className="qr-breadcrumb">
         <button type="button" onClick={() => { setSelectedDept(null); setSelectedCourse(null); setSelectedSessionId(null); }}>
