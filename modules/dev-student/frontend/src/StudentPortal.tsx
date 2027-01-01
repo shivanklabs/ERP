@@ -478,7 +478,7 @@ function DashboardView({
       />
 
       <Suspense fallback={null}>
-        <StudentQrAttendanceView csrf={csrf} />
+        <StudentQrAttendanceView csrf={csrf} onCheckNowNavigate={() => onNavigate('attendance')} />
       </Suspense>
 
       <StatStrip

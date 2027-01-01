@@ -66,3 +66,7 @@
 ## Temp Password Reset Gate & Student QR Visibility Fixes (2027-01-01)
 - `modules/shivank-admin/backend/src/routes.ts`: Fixed `POST /users` and `POST /users/:id/reset-password` which previously saved `mustChangePassword: !isStudent` (letting reset students bypass `<StudentPasswordChange />`). Now sets `mustChangePassword: true` for ALL roles (including students) and invalidates active sessions + WebSockets on password reset.
 - `modules/dev-student/frontend/src/StudentPortal.tsx` & `modules/qr-attendance/frontend/src/StudentQrAttendanceView.tsx`: Surfaced lazy-loaded `StudentQrAttendanceView` (live camera QR + 6-digit PIN) directly on the Student Dashboard with a primary **Scan QR / Mark Attendance** button and an always-visible compact status bar when no lecture QR is open.
+
+## One-Time QR Feature Hint Auto-Dismiss & Working Check Now (2027-01-01)
+- `modules/qr-attendance/frontend/src/StudentQrAttendanceView.tsx`: Converted the empty-state QR banner into a one-time `"New Feature · Live QR / PIN Attendance"` hint (`localStorage` key `campusos:qr-feature-hint-seen:v1`) that auto-dismisses after 15s, on **Got it**, on **Check Now**, or on second login/visit (while real live sessions always appear!).
+- **Check Now** now shows `"Checking…"`, opens the live scanner modal immediately if a session is open, navigates to `Attendance & Schedule` from Dashboard (`onCheckNowNavigate`), or displays clear `"Checked just now — no live lecture QR or 6-digit PIN is open yet."` feedback.

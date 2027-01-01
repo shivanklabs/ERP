@@ -23,23 +23,52 @@ import {
 import './qrAttendance.css';
 
 const MAX_DECODE_DIM = 360;
+const QR_HINT_SEEN_KEY = 'campusos:qr-feature-hint-seen:v1';
+
+/**
+ * Purpose: Read whether the one-time Student QR/PIN feature hint has already been seen or dismissed.
+ */
+function hasSeenQrFeatureHint(): boolean {
+  try {
+    return window.localStorage.getItem(QR_HINT_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Purpose: Persist dismissal of the one-time Student QR/PIN feature hint so it never nags after first view/login.
+ */
+function markQrFeatureHintSeen(): void {
+  try {
+    window.localStorage.setItem(QR_HINT_SEEN_KEY, '1');
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+}
 
 /**
  * Purpose: Student live-camera-only QR attendance banner, Strict 2-Frame A/B scanner modal, optional 6-digit PIN fallback, and instant confirmation card.
  * Optimized for low-latency / indoor classrooms: pre-warms GPS & deviceHash, downsamples jsQR decode canvas to 360px, pauses polling in background tabs, and safely resumes camera scan loop after transient errors.
+ * Shows the "New Feature" empty-state hint only once (auto-dismisses after 15s, on "Got it", on "Check Now", or on subsequent visits/logins). Live session banners always appear when active.
  * Strictly forbids gallery/image file upload (no <input type="file">).
- * Inputs: csrf token and onMarked callback to refresh parent attendance percentages.
+ * Inputs: csrf token, optional onMarked callback, and optional onCheckNowNavigate callback for Dashboard redirect.
  * Outputs: Active session banners + camera scanner modal + confirmation card.
- * Side Effects: Accesses navigator.mediaDevices.getUserMedia, geolocation, localStorage device token, and /api/attendance/* endpoints.
+ * Side Effects: Accesses navigator.mediaDevices.getUserMedia, geolocation, localStorage device/hint tokens, and /api/attendance/* endpoints.
  */
 export function StudentQrAttendanceView({
   csrf,
   onMarked,
+  onCheckNowNavigate,
 }: {
   csrf: string;
   onMarked?: () => void;
+  onCheckNowNavigate?: () => void;
 }) {
   const [sessions, setSessions] = useState<StudentActiveSessionDto[]>([]);
+  const [showFeatureHint, setShowFeatureHint] = useState<boolean>(() => !hasSeenQrFeatureHint());
+  const [checkingNow, setCheckingNow] = useState(false);
+  const [checkFeedback, setCheckFeedback] = useState('');
   const [scanTarget, setScanTarget] = useState<StudentActiveSessionDto | null>(null);
   const [mode, setMode] = useState<'camera' | 'pin'>('camera');
   const [pinInput, setPinInput] = useState('');
@@ -58,15 +87,56 @@ export function StudentQrAttendanceView({
   const frameARef = useRef<ParsedTwoFrameChunk | null>(null);
   const frameBRef = useRef<ParsedTwoFrameChunk | null>(null);
 
-  const loadActive = useCallback(async () => {
-    if (document.hidden) return;
+  const loadActive = useCallback(async (): Promise<StudentActiveSessionDto[] | null> => {
+    if (document.hidden) return null;
     try {
       const res = await qrApiRequest<{ items: StudentActiveSessionDto[] }>('/attendance/student/active');
       setSessions(res.items);
+      return res.items;
     } catch {
       // Keep last known sessions during temporary network blip instead of flashing empty banner.
+      return null;
     }
   }, []);
+
+  // Mark one-time feature hint as seen once shown & auto-hide it after 15s so it never nags across sessions.
+  useEffect(() => {
+    if (!showFeatureHint) return;
+    markQrFeatureHintSeen();
+    const timer = window.setTimeout(() => {
+      setShowFeatureHint(false);
+    }, 15_000);
+    return () => window.clearTimeout(timer);
+  }, [showFeatureHint]);
+
+  const dismissFeatureHint = useCallback(() => {
+    markQrFeatureHintSeen();
+    setShowFeatureHint(false);
+  }, []);
+
+  const handleCheckNow = useCallback(async () => {
+    markQrFeatureHintSeen();
+    setCheckingNow(true);
+    setCheckFeedback('');
+    const items = await loadActive();
+    setCheckingNow(false);
+    if (items && items.length > 0) {
+      setShowFeatureHint(false);
+      const nextSession = items.find(
+        (s) => !(s.myRecord?.status === 'PRESENT' && (s.scanMode !== 'DUAL_SCAN' || Boolean(s.myRecord.checkOutAt))),
+      ) ?? items[0];
+      setMode('camera');
+      setSubmitError('');
+      setScanTarget(nextSession);
+      return;
+    }
+    if (onCheckNowNavigate) {
+      setShowFeatureHint(false);
+      onCheckNowNavigate();
+      return;
+    }
+    setCheckFeedback('Checked just now — no live lecture QR or 6-digit PIN is open yet.');
+  }, [loadActive, onCheckNowNavigate]);
 
   useEffect(() => {
     void loadActive();
@@ -293,19 +363,33 @@ export function StudentQrAttendanceView({
         </div>
       )}
 
-      {sessions.length === 0 && !confirmation && (
+      {sessions.length === 0 && !confirmation && (showFeatureHint || checkFeedback) && (
         <div className="qr-student-banner done" style={{ marginBottom: 0 }}>
           <div>
             <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#52524E' }}>
-              Live QR / PIN Attendance
+              {showFeatureHint ? 'New Feature · Live QR / PIN Attendance' : 'Live QR / PIN Attendance'}
             </div>
             <div style={{ fontSize: 13, color: '#52524E', marginTop: 2 }}>
-              No live lecture QR or 6-digit PIN is open right now. When your teacher starts attendance on the smart screen, tap <strong>Mark Attendance</strong> here.
+              {checkFeedback || (
+                <>No live lecture QR or 6-digit PIN is open right now. When your teacher starts attendance on the smart screen, tap <strong>Mark Attendance</strong> here.</>
+              )}
             </div>
           </div>
-          <button type="button" className="btn btn-sm" onClick={() => void loadActive()}>
-            Check Now
-          </button>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-sm btn-primary" disabled={checkingNow} onClick={() => void handleCheckNow()}>
+              {checkingNow ? 'Checking…' : 'Check Now'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                dismissFeatureHint();
+                setCheckFeedback('');
+              }}
+            >
+              Got it
+            </button>
+          </div>
         </div>
       )}
 
