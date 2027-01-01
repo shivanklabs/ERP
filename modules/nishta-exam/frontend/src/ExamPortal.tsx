@@ -194,7 +194,7 @@ export default function ExamPortal({
       setContext(null);
       setDashboard(null);
       window.dispatchEvent(new Event('campusos:auth-changed'));
-      window.location.assign('/erp');
+      window.location.replace('/erp');
     }
   }
 

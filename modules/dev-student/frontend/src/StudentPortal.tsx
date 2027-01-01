@@ -209,7 +209,7 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
       setActor(null);
       setAuthNotice('');
       window.dispatchEvent(new Event('campusos:auth-changed'));
-      window.location.assign('/erp');
+      window.location.replace('/erp');
     }
   }
 

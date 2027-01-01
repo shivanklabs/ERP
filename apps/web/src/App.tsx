@@ -253,17 +253,17 @@ export default function App({
     ) : portal === 'student' ? (
       <StudentPortal portalSwitcher={switcherProp} />
     ) : portal === 'library' ? (
-      <LibraryPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />
+      <LibraryPortal portalSwitcher={switcherProp} />
     ) : portal === 'parent' ? (
-      <ParentPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />
+      <ParentPortal portalSwitcher={switcherProp} />
     ) : portal === 'exam' ? (
-      <ExamPortal onSwitchPortal={switchPortal} portalSwitcher={switcherProp} />
+      <ExamPortal portalSwitcher={switcherProp} />
     ) : (
       <AdminPortal portalSwitcher={switcherProp} />
     );
 
   return (
-    <Suspense fallback={<LoadingState message="Loading portal…" />}>
+    <Suspense key={portal} fallback={<LoadingState message="Loading portal…" />}>
       {content}
     </Suspense>
   );

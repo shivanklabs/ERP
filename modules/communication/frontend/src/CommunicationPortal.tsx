@@ -666,7 +666,13 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
         void apiFetch('/auth/logout', csrf, { method: 'POST' })
           .catch(() => undefined)
           .finally(() => {
-            window.location.href = '/erp';
+            try {
+              window.sessionStorage.removeItem('campusos:admin-user-hint');
+              window.sessionStorage.removeItem('campusos:last-portal-hint');
+            } catch {
+              // Ignore storage errors.
+            }
+            window.location.replace('/erp');
           });
       }}
     >

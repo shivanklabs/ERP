@@ -313,7 +313,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     setAuthError('');
     setCsrf('');
     window.dispatchEvent(new Event('campusos:auth-changed'));
-    window.location.assign('/erp');
+    window.location.replace('/erp');
   }
 
   const loadCustomModules = useCallback(async () => {
