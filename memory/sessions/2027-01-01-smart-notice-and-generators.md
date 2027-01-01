@@ -32,3 +32,8 @@
 - `npm run build`: `college-erp-web` (`tsc --noEmit && vite build`, `4.21s`) + `college-erp-api` (`tsc`, 0 errors)
 - All 11 test suites: **123 pass, 0 fail, 1 skip** (`test:finance` HTTP test env-gated).
 - `render.yaml` & `.github/workflows/keep-alive.yml`: untouched.
+
+## Hotfix Follow-Up — Render Deploy `npm ci` Lockfile Sync (2027-01-01)
+- **Root cause:** PR #120 added `"shared/academics-core"` to root `package.json` `workspaces`, leaving `package-lock.json` out of sync. Render's `npm ci --include=dev` failed on both PR #120 and PR #121 (`Missing: @college-erp/shared-academics-core@0.1.0 from lock file`), leaving live Render stuck on the pre-PR-#120 build (`{"data":{"status":"ok"}}`).
+- **Fix:** Ran `npm install --package-lock-only` (+10/-1 lines in `package-lock.json` strictly registering `@college-erp/shared-academics-core`). Zero new dependencies or version bumps.
+- **Verification:** `npm ci --dry-run --include=dev` exits `0`; `198` compiled JS files in `apps/api/dist` have `0` missing relative imports.
