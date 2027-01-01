@@ -17,3 +17,11 @@ test('hodManagementRoutes includes timetable clash check, course edit/archive, C
   assert.ok(hodRoutesSrc.includes("hodManagementRouter.post('/students/bulk-update'"), 'Bulk roster update required');
   assert.ok(hodRoutesSrc.includes('csvEscapeCell'), 'CSV exports must neutralize formula injection');
 });
+
+test('hodManagementRoutes exposes scoped department catalog and dean-only program management', () => {
+  assert.ok(hodRoutesSrc.includes("hodManagementRouter.get('/departments/:departmentId/catalog'"), 'Department catalog endpoint required');
+  assert.ok(hodRoutesSrc.includes("hodManagementRouter.post('/programs'"), 'Program create endpoint required');
+  assert.ok(hodRoutesSrc.includes("hodManagementRouter.patch('/programs/:programId'"), 'Program update endpoint required');
+  assert.ok(hodRoutesSrc.includes("manifest.highestRole !== 'DEAN'"), 'Program mutations must restrict non-Dean HODs');
+  assert.ok(hodRoutesSrc.includes('getDepartmentCatalogDetail'), 'Catalog endpoint must reuse shared academics-core helper');
+});

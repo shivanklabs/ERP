@@ -10,6 +10,7 @@ import {
 } from '../../../../shared/components/src';
 import type { ApiRequestFn } from './FacultyViews';
 import FacultyRequestsView from '../../../shivank-admin/frontend/src/FacultyRequestsView';
+import { DepartmentCatalogPanel } from '../../../shivank-admin/frontend/src/admin/DepartmentCatalogPanel';
 
 /**
  * Purpose: Download an authenticated CSV endpoint cleanly in-place via Blob URL instead of opening a blank target="_blank" tab.
@@ -42,6 +43,9 @@ interface DeptSummaryRow {
   hodName: string | null;
   hodLoginId: string | null;
   facultyCount: number;
+  programCount?: number;
+  courseCount?: number;
+  classCount?: number;
   studentCount: number;
 }
 
@@ -102,16 +106,19 @@ export default function HodControlPanel({
   api,
   csrf,
   scopeSummary,
+  highestRole,
   onToast,
   onModulesChanged,
 }: {
   api: ApiRequestFn;
   csrf: string;
   scopeSummary: string;
+  highestRole?: string;
   onToast: (msg: string) => void;
   onModulesChanged?: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>('courses');
+  const [tab, setTab] = useState<Tab>('departments');
+  const [exploreDept, setExploreDept] = useState<DeptSummaryRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -363,8 +370,10 @@ export default function HodControlPanel({
     }
   }
 
+  const canManagePrograms = ['DEAN', 'PRINCIPAL', 'IT_CELL_ADMIN'].includes(highestRole ?? '');
+
   const tabs: Array<{ id: Tab; label: string }> = [
-    ...(depts.length > 1 ? [{ id: 'departments' as Tab, label: `Departments (${depts.length})` }] : []),
+    { id: 'departments' as Tab, label: `Departments (${depts.length})` },
     { id: 'courses', label: 'Courses' },
     { id: 'timetable', label: 'Timetable' },
     { id: 'roster', label: 'Roster Editor' },
@@ -372,6 +381,28 @@ export default function HodControlPanel({
     { id: 'requests', label: 'Faculty Requests' },
     { id: 'builder', label: 'Workspace Builder' },
   ];
+
+  if (exploreDept) {
+    return (
+      <DepartmentCatalogPanel
+        department={{
+          _id: exploreDept.id,
+          code: exploreDept.code,
+          name: exploreDept.name,
+          hodName: exploreDept.hodName,
+        }}
+        mode="hod"
+        csrf={csrf}
+        canManagePrograms={canManagePrograms}
+        canManageCourses
+        onBack={() => {
+          setExploreDept(null);
+          void loadDepts();
+        }}
+        onChanged={onToast}
+      />
+    );
+  }
 
   return (
     <>
@@ -424,23 +455,31 @@ export default function HodControlPanel({
           ) : (
             <div className="table-wrap">
               <table className="data-table">
-                <thead><tr><th>Code</th><th>Department</th><th>Current HOD</th><th>Faculty</th><th>Students</th><th>Action</th></tr></thead>
+                <thead><tr><th>Code</th><th>Department</th><th>Current HOD</th><th>Programs</th><th>Courses</th><th>Classes</th><th>Students</th><th>Faculty</th><th>Action</th></tr></thead>
                 <tbody>
                   {depts.map((d) => (
                     <tr key={d.id}>
                       <td className="tabular-nums"><strong>{d.code}</strong></td>
                       <td>{d.name}</td>
                       <td>{d.hodName ? `${d.hodName} (${d.hodLoginId ?? ''})` : 'Not assigned'}</td>
-                      <td className="tabular-nums">{d.facultyCount}</td>
+                      <td className="tabular-nums">{d.programCount ?? 0}</td>
+                      <td className="tabular-nums">{d.courseCount ?? 0}</td>
+                      <td className="tabular-nums">{d.classCount ?? 0}</td>
                       <td className="tabular-nums">{d.studentCount}</td>
+                      <td className="tabular-nums">{d.facultyCount}</td>
                       <td>
-                        <button
-                          type="button"
-                          className="table-action"
-                          onClick={() => { setSelectedDeptId(d.id); setTab('defaulters'); }}
-                        >
-                          Inspect
-                        </button>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <button type="button" className="btn btn-sm btn-primary" onClick={() => setExploreDept(d)}>
+                            Explore
+                          </button>
+                          <button
+                            type="button"
+                            className="table-action"
+                            onClick={() => { setSelectedDeptId(d.id); setTab('defaulters'); }}
+                          >
+                            Defaulters
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

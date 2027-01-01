@@ -386,7 +386,16 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
       toast={toast}
     >
       {section === 'Dashboard' && canUseAdminPortal && <Dashboard csrf={csrf} refresh={dataRefresh} onNavigate={changeSection} />}
-      {section === 'Departments' && <Departments csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />}
+      {section === 'Departments' && (
+        <Departments
+          csrf={csrf}
+          query={query}
+          refresh={dataRefresh}
+          onChanged={afterChange}
+          canManagePrograms={assignments.some((entry) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN'].includes(entry.role))}
+          canManageCourses={canUseAdminPortal}
+        />
+      )}
       {(section === 'Users & Roles' || section === 'Students' || section === 'Faculty') && (
         <Users csrf={csrf} query={query} refresh={dataRefresh} section={section} user={user} onChanged={afterChange} portalSwitcher={portalSwitcher} />
       )}

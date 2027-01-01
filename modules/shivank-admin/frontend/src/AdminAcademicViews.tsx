@@ -20,6 +20,7 @@ type SlotType = 'lecture' | 'lab' | 'tutorial';
 type MarkStatus = 'present' | 'absent' | 'late';
 
 type DepartmentOption = { _id: string; code: string; name: string };
+type ProgramOption = { _id: string; code: string; name: string; departmentId: string };
 
 type CourseOfferingRow = {
   id: string;
@@ -29,9 +30,14 @@ type CourseOfferingRow = {
   departmentId: string;
   departmentCode: string;
   departmentName: string;
+  programId?: string | null;
+  programCode?: string;
   classId: string;
+  section?: string;
   semester: number;
   facultyName: string;
+  description?: string;
+  highlights?: string[];
   syllabusUrl: string;
   enrolledCount: number;
 };
@@ -122,6 +128,7 @@ export function AdminAcademicsView({
 }) {
   const [items, setItems] = useState<CourseOfferingRow[]>([]);
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
+  const [programs, setPrograms] = useState<ProgramOption[]>([]);
   const [facultyNames, setFacultyNames] = useState<string[]>([]);
   const [deptFilter, setDeptFilter] = useState('');
   const [semFilter, setSemFilter] = useState('');
@@ -134,9 +141,13 @@ export function AdminAcademicsView({
   const [title, setTitle] = useState('');
   const [credits, setCredits] = useState('4');
   const [departmentId, setDepartmentId] = useState('');
+  const [programId, setProgramId] = useState('');
   const [classId, setClassId] = useState('');
+  const [section, setSection] = useState('A');
   const [semester, setSemester] = useState('1');
   const [facultyName, setFacultyName] = useState('');
+  const [description, setDescription] = useState('');
+  const [highlights, setHighlights] = useState('');
   const [syllabusUrl, setSyllabusUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState('');
@@ -152,10 +163,12 @@ export function AdminAcademicsView({
       const res = await academicApi<{
         items: CourseOfferingRow[];
         departments: DepartmentOption[];
+        programs?: ProgramOption[];
         facultyNames: string[];
       }>(`/admin/academics?${params.toString()}`, csrf);
       setItems(res.items);
       setDepartments(res.departments);
+      setPrograms(Array.isArray(res.programs) ? res.programs : []);
       setFacultyNames(res.facultyNames);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load courses.');
@@ -176,9 +189,13 @@ export function AdminAcademicsView({
       setTitle(item.title);
       setCredits(String(item.credits));
       setDepartmentId(item.departmentId);
+      setProgramId(item.programId ?? '');
       setClassId(item.classId);
+      setSection(item.section ?? 'A');
       setSemester(String(item.semester));
       setFacultyName(item.facultyName);
+      setDescription(item.description ?? '');
+      setHighlights((item.highlights ?? []).join('\n'));
       setSyllabusUrl(item.syllabusUrl);
     } else {
       setEditing(null);
@@ -186,9 +203,13 @@ export function AdminAcademicsView({
       setTitle('');
       setCredits('4');
       setDepartmentId(departments[0]?._id ?? '');
+      setProgramId('');
       setClassId('');
+      setSection('A');
       setSemester('1');
       setFacultyName('');
+      setDescription('');
+      setHighlights('');
       setSyllabusUrl('');
     }
     setModalOpen(true);
@@ -204,9 +225,13 @@ export function AdminAcademicsView({
         title,
         credits: Number(credits),
         departmentId,
+        programId: programId || null,
         classId,
+        section: section.trim().toUpperCase() || 'A',
         semester: Number(semester),
         facultyName,
+        description: description.trim(),
+        highlights: highlights.split(/[\n,]/).map((s) => s.trim()).filter(Boolean).slice(0, 10),
         syllabusUrl,
       };
       if (editing) {
@@ -356,7 +381,7 @@ export function AdminAcademicsView({
                 <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={160} placeholder="e.g. Node.js Backend Engineering" />
               </FormField>
               <FormField label="Department">
-                <select className="input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} required>
+                <select className="input" value={departmentId} onChange={(e) => { setDepartmentId(e.target.value); setProgramId(''); }} required>
                   <option value="">Select department</option>
                   {departments.map((d) => (
                     <option key={d._id} value={d._id}>
@@ -365,8 +390,21 @@ export function AdminAcademicsView({
                   ))}
                 </select>
               </FormField>
+              <FormField label="Program (optional)">
+                <select className="input" value={programId} onChange={(e) => setProgramId(e.target.value)}>
+                  <option value="">— General / Unlinked —</option>
+                  {programs.filter((p) => !departmentId || p.departmentId === departmentId).map((p) => (
+                    <option key={p._id} value={p._id}>
+                      {p.code} · {p.name}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
               <FormField label="Class ID">
                 <input className="input" value={classId} onChange={(e) => setClassId(e.target.value)} required maxLength={80} placeholder="e.g. BCA-2026-A" />
+              </FormField>
+              <FormField label="Section">
+                <input className="input" value={section} onChange={(e) => setSection(e.target.value.toUpperCase())} maxLength={16} placeholder="A" />
               </FormField>
               <FormField label="Semester">
                 <input className="input" type="number" min={1} max={12} value={semester} onChange={(e) => setSemester(e.target.value)} required />
@@ -392,6 +430,12 @@ export function AdminAcademicsView({
               </FormField>
               <FormField label="Syllabus URL (optional HTTPS)">
                 <input className="input" value={syllabusUrl} onChange={(e) => setSyllabusUrl(e.target.value)} maxLength={500} placeholder="https://..." />
+              </FormField>
+              <FormField label="About This Course / What Is Offered" fullWidth>
+                <textarea className="input" rows={2} maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Core topics, labs, and outcomes offered…" />
+              </FormField>
+              <FormField label="Highlights (comma or new line separated)" fullWidth>
+                <textarea className="input" rows={2} value={highlights} onChange={(e) => setHighlights(e.target.value)} placeholder="Practical Lab, Capstone Project" />
               </FormField>
             </div>
             <div className="modal-actions">

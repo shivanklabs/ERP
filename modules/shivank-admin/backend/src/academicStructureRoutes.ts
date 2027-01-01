@@ -21,6 +21,10 @@ const programCreateSchema = z.object({
   degreeType: z.enum(['UG', 'PG', 'DIPLOMA', 'PHD', 'CERTIFICATE']).default('UG'),
   departmentId: objectIdSchema,
   durationSemesters: z.coerce.number().int().min(1).max(16).default(8),
+  description: z.string().trim().max(1000).optional().default(''),
+  highlights: z.array(z.string().trim().min(1).max(120)).max(10).optional().default([]),
+  eligibility: z.string().trim().max(300).optional().default(''),
+  totalSeats: z.coerce.number().int().min(0).max(10000).optional().default(0),
   isActive: z.boolean().default(true),
 }).strict();
 
@@ -28,6 +32,10 @@ const programUpdateSchema = z.object({
   name: z.string().trim().min(2).max(140).optional(),
   degreeType: z.enum(['UG', 'PG', 'DIPLOMA', 'PHD', 'CERTIFICATE']).optional(),
   durationSemesters: z.coerce.number().int().min(1).max(16).optional(),
+  description: z.string().trim().max(1000).optional(),
+  highlights: z.array(z.string().trim().min(1).max(120)).max(10).optional(),
+  eligibility: z.string().trim().max(300).optional(),
+  totalSeats: z.coerce.number().int().min(0).max(10000).optional(),
   isActive: z.boolean().optional(),
 }).strict();
 
@@ -73,6 +81,10 @@ academicStructureRouter.post('/programs', requireAnyRole('IT_CELL_ADMIN', 'PRINC
       degreeType: input.degreeType,
       departmentId: input.departmentId,
       durationSemesters: input.durationSemesters,
+      description: input.description,
+      highlights: input.highlights,
+      eligibility: input.eligibility,
+      totalSeats: input.totalSeats,
       isActive: input.isActive,
     });
     await AuditLog.create({

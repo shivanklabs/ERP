@@ -675,4 +675,98 @@ describe('Admin & Auth HTTP integration (MongoDB-backed)', () => {
     assert.equal(hodBLogs.status, 200);
     assert.equal(hodBLogs.body.data?.items.every((entry) => entry.actorLabel === hodB1Login), true);
   });
+
+  test('department catalog returns live counts, programs, classes, mentors, and fixed timetable', async () => {
+    const admin = new TestHttpClient(baseUrl);
+    await admin.loginAs(adminLogin, adminPass);
+
+    const prog = await admin.request<{ _id: string; code: string }>('/api/admin/programs', {
+      method: 'POST',
+      body: {
+        code: 'BCA-CAT-1',
+        name: 'Bachelor of Computer Applications',
+        degreeType: 'UG',
+        departmentId: deptAId,
+        durationSemesters: 6,
+        description: 'Applied software engineering, databases, and cloud labs.',
+        highlights: ['Cloud Lab', 'Capstone Project'],
+        eligibility: '10+2 with Math',
+        totalSeats: 60,
+      },
+    });
+    assert.equal(prog.status, 201);
+    const programId = prog.body.data?._id;
+    assert.ok(programId);
+
+    const course = await admin.request<{ id: string }>('/api/admin/academics', {
+      method: 'POST',
+      body: {
+        courseCode: 'BCA-CAT-301',
+        title: 'Distributed Systems',
+        credits: 4,
+        departmentId: deptAId,
+        programId,
+        classId: 'BCA-CAT-A',
+        section: 'A',
+        semester: 3,
+        facultyName: 'Dr. Catalog Tester',
+        description: 'Covers consensus, replication, and microservices.',
+        highlights: ['Hands-on Lab'],
+      },
+    });
+    assert.equal(course.status, 201);
+
+    const slot = await admin.request<{ id: string }>('/api/admin/timetable', {
+      method: 'POST',
+      body: {
+        classId: 'BCA-CAT-A',
+        semester: 3,
+        dayOfWeek: 'MON',
+        startTime: '10:00',
+        endTime: '11:00',
+        courseCode: 'BCA-CAT-301',
+        courseTitle: 'Distributed Systems',
+        facultyName: 'Dr. Catalog Tester',
+        room: 'Room 301',
+        slotType: 'lecture',
+      },
+    });
+    assert.equal(slot.status, 201);
+
+    const listRes = await admin.request<{
+      items: Array<{ _id: string; programCount?: number; courseCount?: number; classCount?: number; studentCount?: number }>;
+    }>('/api/admin/departments?limit=50');
+    assert.equal(listRes.status, 200);
+    const deptA = listRes.body.data?.items.find((d) => d._id === deptAId);
+    assert.ok(deptA);
+    assert.ok((deptA.programCount ?? 0) >= 1);
+    assert.ok((deptA.courseCount ?? 0) >= 1);
+    assert.ok((deptA.classCount ?? 0) >= 1);
+
+    const overview = await admin.request<{
+      counts: { programs: number; courses: number; classes: number; timetableSlots: number };
+      programs: Array<{ code: string; description: string; highlights: string[]; totalSeats: number; courseCount: number }>;
+      courses: Array<{ courseCode: string; programCode: string; section: string; description: string }>;
+      classes: Array<{ classId: string; courseCount: number; timetableCount: number }>;
+      timetable: Array<{ courseCode: string; classId: string }>;
+    }>(`/api/admin/departments/${deptAId}/overview`);
+    assert.equal(overview.status, 200);
+    assert.ok((overview.body.data?.counts.programs ?? 0) >= 1);
+    assert.ok((overview.body.data?.counts.courses ?? 0) >= 1);
+    assert.ok((overview.body.data?.counts.classes ?? 0) >= 1);
+    // Regression check: TimetableSlot has no departmentId field; catalog must still return matching slots.
+    assert.equal(overview.body.data?.timetable.some((t) => t.courseCode === 'BCA-CAT-301' && t.classId === 'BCA-CAT-A'), true);
+    const matchedProg = overview.body.data?.programs.find((p) => p.code === 'BCA-CAT-1');
+    assert.equal(matchedProg?.totalSeats, 60);
+    assert.equal(matchedProg?.courseCount, 1);
+    const matchedCourse = overview.body.data?.courses.find((c) => c.courseCode === 'BCA-CAT-301');
+    assert.equal(matchedCourse?.programCode, 'BCA-CAT-1');
+    assert.equal(matchedCourse?.section, 'A');
+    assert.equal(overview.body.data?.classes.some((cl) => cl.classId === 'BCA-CAT-A' && cl.timetableCount >= 1), true);
+
+    // Cross-department RBAC: HOD of Dept B cannot inspect Dept A overview.
+    const hodB1 = new TestHttpClient(baseUrl);
+    await hodB1.loginAs(hodB1Login, hodB1Pass);
+    assert.equal((await hodB1.request(`/api/admin/departments/${deptAId}/overview`)).status, 404);
+  });
 });

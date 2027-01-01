@@ -17,12 +17,17 @@ import { AuditLog } from '../../database/models/AuditLog.js';
 import { Department } from '../../database/models/Department.js';
 import { USER_ROLES, User, type UserRole } from '../../database/models/User.js';
 import { disconnectUserSockets } from '../../../communication/backend/src/wsHub.js';
-import { AttendanceRecord } from '../../../../shared/academics-core/index.js';
-import { CourseOffering } from '../../../../shared/academics-core/index.js';
+import {
+  AttendanceRecord,
+  CourseOffering,
+  StudentProfile,
+  TimetableSlot,
+  getDepartmentCatalogCounts,
+  getDepartmentCatalogDetail,
+} from '../../../../shared/academics-core/index.js';
 import { GatepassRequest } from '../../../dev-student/database/models/GatepassRequest.js';
 import { StudentAnnouncement } from '../../../dev-student/database/models/StudentAnnouncement.js';
-import { StudentProfile } from '../../../../shared/academics-core/index.js';
-import { TimetableSlot } from '../../../../shared/academics-core/index.js';
+import { CourseTeachingBinding } from '../../../shivank-faculty/database/models/CourseTeachingBinding.js';
 import { Examination } from '../../../nishta-exam/database/models/Examination.js';
 import { Invoice as FinanceInvoice } from '../../../yash-finance/database/models.js';
 import { loadFacultyAccessPolicy, saveFacultyAccessPolicy } from '../../../shivank-faculty/backend/src/facultyService.js';
@@ -362,26 +367,26 @@ adminRouter.get('/departments', requireAnyRole(...adminRoles), async (req, res, 
     const ids = records.map((record) => record._id);
     const hodIds = records.map((record) => record.hodUserId).filter(Boolean);
     const hoods = hodIds.length ? await User.find({ _id: { $in: hodIds }, status: 'active', deletedAt: null }).select('displayName').lean() : [];
-    const facultyCounts = ids.length ? await User.aggregate([{ $match: { status: 'active', deletedAt: null } }, { $unwind: '$assignments' }, { $match: { 'assignments.role': 'FACULTY', 'assignments.departmentId': { $in: ids } } }, { $group: { _id: '$assignments.departmentId', count: { $sum: 1 } } }]) : [];
-    const [studentCounts, courseCounts] = ids.length
-      ? await Promise.all([
-          StudentProfile.aggregate([{ $match: { departmentId: { $in: ids }, deletedAt: null } }, { $group: { _id: '$departmentId', count: { $sum: 1 } } }]),
-          CourseOffering.aggregate([{ $match: { departmentId: { $in: ids }, deletedAt: null } }, { $group: { _id: '$departmentId', count: { $sum: 1 } } }]),
-        ])
-      : [[], []];
-    const deanUsers = ids.length
-      ? await User.find({
-          status: 'active',
-          deletedAt: null,
-          assignments: { $elemMatch: { role: 'DEAN', departmentId: { $in: ids } } },
-        })
-          .select('displayName assignments')
-          .lean()
-      : [];
+    const [facultyCounts, catalogCounts, deanUsers] = await Promise.all([
+      ids.length
+        ? User.aggregate([{ $match: { status: 'active', deletedAt: null } }, { $unwind: '$assignments' }, { $match: { 'assignments.role': 'FACULTY', 'assignments.departmentId': { $in: ids } } }, { $group: { _id: '$assignments.departmentId', count: { $sum: 1 } } }])
+        : Promise.resolve([]),
+      getDepartmentCatalogCounts(ids),
+      ids.length
+        ? User.find({
+            status: 'active',
+            deletedAt: null,
+            assignments: { $elemMatch: { role: 'DEAN', departmentId: { $in: ids } } },
+          })
+            .select('displayName assignments')
+            .lean()
+        : Promise.resolve([]),
+    ]);
     res.json({
       data: {
         items: records.map((record) => {
           const rid = String(record._id);
+          const counts = catalogCounts.get(rid);
           const deanNames = deanUsers
             .filter((u) => (u.assignments ?? []).some((a) => a.role === 'DEAN' && String(a.departmentId ?? '') === rid))
             .map((u) => u.displayName);
@@ -391,8 +396,10 @@ adminRouter.get('/departments', requireAnyRole(...adminRoles), async (req, res, 
             hodName: hoods.find((hod) => String(hod._id) === String(record.hodUserId))?.displayName,
             deanNames,
             facultyCount: facultyCounts.find((item) => String(item._id) === rid)?.count ?? 0,
-            studentCount: studentCounts.find((item) => String(item._id) === rid)?.count ?? 0,
-            courseCount: courseCounts.find((item) => String(item._id) === rid)?.count ?? 0,
+            programCount: counts?.programCount ?? 0,
+            classCount: counts?.classCount ?? 0,
+            studentCount: counts?.studentCount ?? 0,
+            courseCount: counts?.courseCount ?? 0,
           };
         }),
       },
@@ -649,72 +656,74 @@ adminRouter.get('/departments/:id/overview', requireAnyRole(...adminRoles), asyn
       return;
     }
     const deptId = new mongoose.Types.ObjectId(String(department._id));
-    const [facultyUsers, students, courses, timetable] = await Promise.all([
+    const [staffUsers, bindingRows] = await Promise.all([
       User.find({
         status: 'active',
         deletedAt: null,
-        assignments: { $elemMatch: { role: { $in: ['DEAN', 'HOD', 'FACULTY'] }, departmentId: deptId } },
+        assignments: { $elemMatch: { role: { $in: ['DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR'] }, departmentId: deptId } },
       })
         .select('_id loginId displayName email status assignments')
         .sort({ displayName: 1 })
-        .limit(200)
+        .limit(250)
         .lean(),
-      StudentProfile.find({ departmentId: deptId, deletedAt: null })
-        .select('studentId rollNumber fullName classId semester status')
-        .sort({ classId: 1, rollNumber: 1 })
-        .limit(300)
-        .lean(),
-      CourseOffering.find({ departmentId: deptId, deletedAt: null })
-        .select('courseCode title classId semester credits facultyName')
-        .sort({ semester: 1, courseCode: 1 })
-        .limit(200)
-        .lean(),
-      TimetableSlot.find({ departmentId: deptId, deletedAt: null })
-        .select('dayOfWeek startTime endTime courseCode courseTitle classId room facultyName')
-        .sort({ dayOfWeek: 1, startTime: 1 })
-        .limit(200)
+      CourseTeachingBinding.find({ departmentId: deptId, status: 'active', deletedAt: null })
+        .select('courseOfferingId classId section currentFacultyUserId')
         .lean(),
     ]);
 
-    res.json({
-      data: {
-        department: { _id: String(department._id), code: department.code, name: department.name, status: department.status },
-        faculty: facultyUsers.map((u) => {
-          const deptRoles = (u.assignments ?? [])
-            .filter((a) => ['DEAN', 'HOD', 'FACULTY'].includes(a.role) && String(a.departmentId ?? '') === String(deptId))
-            .map((a) => a.role);
-          return { _id: String(u._id), loginId: u.loginId, displayName: u.displayName, email: u.email, status: u.status, roles: deptRoles };
-        }),
-        students: students.map((s) => ({
-          studentId: s.studentId,
-          rollNumber: s.rollNumber,
-          fullName: s.fullName,
-          classId: s.classId,
-          semester: s.semester,
-          status: s.status,
-        })),
-        courses: courses.map((c) => ({
-          _id: String(c._id),
-          courseCode: c.courseCode,
-          title: c.title,
-          classId: c.classId,
-          semester: c.semester,
-          credits: c.credits,
-          facultyName: c.facultyName,
-        })),
-        timetable: timetable.map((t) => ({
-          _id: String(t._id),
-          dayOfWeek: t.dayOfWeek,
-          startTime: t.startTime,
-          endTime: t.endTime,
-          courseCode: t.courseCode,
-          courseTitle: t.courseTitle,
-          classId: t.classId,
-          room: t.room,
-          facultyName: t.facultyName,
-        })),
-      },
+    const missingBindingUserIds = Array.from(
+      new Set(
+        bindingRows
+          .map((b) => String(b.currentFacultyUserId))
+          .filter((uid) => !staffUsers.some((u) => String(u._id) === uid)),
+      ),
+    );
+    const extraUsers = missingBindingUserIds.length
+      ? await User.find({ _id: { $in: missingBindingUserIds }, deletedAt: null })
+          .select('_id loginId displayName email')
+          .lean()
+      : [];
+    const userById = new Map<string, { displayName: string; loginId: string; email: string }>();
+    for (const u of [...staffUsers, ...extraUsers]) {
+      userById.set(String(u._id), { displayName: u.displayName, loginId: u.loginId, email: u.email ?? '' });
+    }
+
+    const catalog = await getDepartmentCatalogDetail(String(department._id), {
+      facultyUsers: staffUsers.map((u) => {
+        const deptAssignments = (u.assignments ?? []).filter(
+          (a) => ['DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR'].includes(a.role) && String(a.departmentId ?? '') === String(deptId),
+        );
+        return {
+          _id: String(u._id),
+          loginId: u.loginId,
+          displayName: u.displayName,
+          email: u.email ?? '',
+          status: u.status,
+          roles: Array.from(new Set(deptAssignments.map((a) => a.role))),
+          classIds: deptAssignments
+            .filter((a) => a.role === 'CLASS_MENTOR' && typeof a.classId === 'string' && a.classId.trim())
+            .map((a) => a.classId!.trim().toUpperCase()),
+        };
+      }),
+      bindings: bindingRows.map((b) => {
+        const u = userById.get(String(b.currentFacultyUserId));
+        return {
+          courseOfferingId: String(b.courseOfferingId),
+          classId: b.classId,
+          section: b.section ?? 'A',
+          currentFacultyUserId: String(b.currentFacultyUserId),
+          facultyName: u?.displayName ?? 'Assigned Faculty',
+          facultyLoginId: u?.loginId ?? '',
+          facultyEmail: u?.email ?? '',
+        };
+      }),
     });
+
+    if (!catalog) {
+      res.status(404).json({ error: 'Department not found.' });
+      return;
+    }
+    res.json({ data: catalog });
   } catch (error) {
     next(error);
   }

@@ -723,6 +723,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
             api={api}
             csrf={csrf}
             scopeSummary={bootstrap.manifest.scopeSummary}
+            highestRole={bootstrap.manifest.highestRole}
             onToast={showToast}
             onModulesChanged={() => { void loadCustomModules(); }}
           />
