@@ -523,6 +523,7 @@ export function AttendanceTimetableView({
   const [attendance, setAttendance] = useState<AttendanceResponse | null>(null);
   const [timetable, setTimetable] = useState<TimetableResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [qrOpenTick, setQrOpenTick] = useState(0);
   const [error, setError] = useState('');
   const [qrRefreshTick, setQrRefreshTick] = useState(0);
 
@@ -586,6 +587,9 @@ export function AttendanceTimetableView({
         </div>
 
         <div className="heading-actions" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setQrOpenTick((n) => n + 1)}>
+            Scan QR / PIN
+          </button>
           <label htmlFor="att-scope-filter" style={{ fontSize: 11, color: '#65758a', fontWeight: 600 }}>View:</label>
           <select
             id="att-scope-filter"
@@ -629,7 +633,7 @@ export function AttendanceTimetableView({
       </div>
 
       <Suspense fallback={null}>
-        <StudentQrAttendanceView csrf={csrf} onMarked={() => setQrRefreshTick((n) => n + 1)} />
+        <StudentQrAttendanceView csrf={csrf} openRequestTick={qrOpenTick} onMarked={() => setQrRefreshTick((n) => n + 1)} />
       </Suspense>
 
       <div className="student-split">

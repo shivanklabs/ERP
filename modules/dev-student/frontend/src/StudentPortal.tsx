@@ -419,6 +419,7 @@ function DashboardView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [noticeTab, setNoticeTab] = useState<'all' | 'exam'>('all');
+  const [qrOpenTick, setQrOpenTick] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -470,7 +471,7 @@ function DashboardView({
         subtitle={`Roll No ${data.profile.rollNumber} · Semester ${data.profile.semester} (${data.profile.academicYear}) · Mentor: ${data.profile.mentorName}`}
         actions={
           <>
-            <button className="btn btn-primary" type="button" onClick={() => onNavigate('attendance')}>Scan QR / Mark Attendance</button>
+            <button className="btn btn-primary" type="button" onClick={() => setQrOpenTick((n) => n + 1)}>Scan QR / Mark Attendance</button>
             <button className="btn" type="button" onClick={() => onNavigate('services')}>Request Gatepass</button>
             <button className="btn" type="button" onClick={() => onNavigate('courses')}>Courses &amp; Assignments</button>
           </>
@@ -478,7 +479,7 @@ function DashboardView({
       />
 
       <Suspense fallback={null}>
-        <StudentQrAttendanceView csrf={csrf} onCheckNowNavigate={() => onNavigate('attendance')} />
+        <StudentQrAttendanceView csrf={csrf} openRequestTick={qrOpenTick} />
       </Suspense>
 
       <StatStrip
