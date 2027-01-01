@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { SwissIcon } from '../../../../../shared/components/src';
+import { SwissIcon, UndoToast } from '../../../../../shared/components/src';
 import {
   escapeHtml,
   examRequest,
@@ -81,6 +81,38 @@ export function ExaminationsView({
 
   const [cancelTarget, setCancelTarget] = useState<ExaminationItem | null>(null);
   const [cancelReason, setCancelReason] = useState('');
+  const [undoExam, setUndoExam] = useState<{ id: string; label: string; expiresAt: number } | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
+
+  async function deleteDraftExam(exam: ExaminationItem) {
+    if (!window.confirm(`Delete draft examination ${exam.examCode}? You can undo for 10 seconds.`)) return;
+    try {
+      await examRequest(`/exam/examinations/${exam._id}`, csrf, { method: 'DELETE' });
+      setUndoExam({ id: exam._id, label: exam.examCode, expiresAt: Date.now() + 10_000 });
+      onToast(`Deleted draft ${exam.examCode}.`);
+      await loadData();
+    } catch (err) {
+      onAuthError(err);
+      onToast(err instanceof Error ? err.message : 'Failed to delete exam.');
+    }
+  }
+
+  async function undoDeleteExam() {
+    if (!undoExam || undoBusy) return;
+    setUndoBusy(true);
+    try {
+      await examRequest(`/exam/examinations/${undoExam.id}/restore`, csrf, { method: 'POST', body: '{}' });
+      const label = undoExam.label;
+      setUndoExam(null);
+      onToast(`Restored ${label}.`);
+      await loadData();
+    } catch (err) {
+      onAuthError(err);
+      onToast(err instanceof Error ? err.message : 'Failed to restore exam.');
+    } finally {
+      setUndoBusy(false);
+    }
+  }
 
   const [showSubjectModal, setShowSubjectModal] = useState(false);
   const [subjectForm, setSubjectForm] = useState({
@@ -423,6 +455,16 @@ export function ExaminationsView({
                             <button type="button" className="btn" style={{ height: 28, padding: '0 9px' }} onClick={() => openEditExamModal(exam)}>
                               Edit
                             </button>
+                            {exam.status === 'DRAFT' && (
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ height: 28, padding: '0 9px', color: 'var(--accent-red)' }}
+                                onClick={() => void deleteDraftExam(exam)}
+                              >
+                                Delete
+                              </button>
+                            )}
                             {exam.status !== 'CANCELLED' && exam.status !== 'COMPLETED' && (
                               <button
                                 type="button"
@@ -1031,6 +1073,15 @@ export function ExaminationsView({
           </div>
         </div>
       )}
+      {undoExam && (
+        <UndoToast
+          label={undoExam.label}
+          expiresAt={undoExam.expiresAt}
+          busy={undoBusy}
+          onUndo={() => void undoDeleteExam()}
+          onExpire={() => setUndoExam(null)}
+        />
+      )}
     </div>
   );
 }
@@ -1287,6 +1338,8 @@ export function TimetableView({
   const [exams, setExams] = useState<ExaminationItem[]>([]);
   const [selectedExamId, setSelectedExamId] = useState('');
   const [slots, setSlots] = useState<TimetableItem[]>([]);
+  const [undoSlot, setUndoSlot] = useState<{ id: string; expiresAt: number } | null>(null);
+  const [undoSlotBusy, setUndoSlotBusy] = useState(false);
   const [showSlotModal, setShowSlotModal] = useState(false);
   const [slotForm, setSlotForm] = useState({
     examinationId: '',
@@ -1340,11 +1393,28 @@ export function TimetableView({
   async function deleteSlot(id: string) {
     try {
       await examRequest(`/exam/timetables/${id}`, csrf, { method: 'DELETE' });
-      onToast('Timetable slot removed.');
+      setUndoSlot({ id, expiresAt: Date.now() + 10_000 });
+      onToast('Timetable slot deleted.');
       await loadTimetable();
     } catch (err) {
       onAuthError(err);
       onToast(err instanceof Error ? err.message : 'Failed to delete slot.');
+    }
+  }
+
+  async function undoDeleteSlot() {
+    if (!undoSlot || undoSlotBusy) return;
+    setUndoSlotBusy(true);
+    try {
+      await examRequest(`/exam/timetables/${undoSlot.id}/restore`, csrf, { method: 'POST', body: '{}' });
+      setUndoSlot(null);
+      onToast('Timetable slot restored.');
+      await loadTimetable();
+    } catch (err) {
+      onAuthError(err);
+      onToast(err instanceof Error ? err.message : 'Failed to restore slot.');
+    } finally {
+      setUndoSlotBusy(false);
     }
   }
 
@@ -1583,6 +1653,15 @@ export function TimetableView({
             </form>
           </div>
         </div>
+      )}
+      {undoSlot && (
+        <UndoToast
+          label="timetable slot"
+          expiresAt={undoSlot.expiresAt}
+          busy={undoSlotBusy}
+          onUndo={() => void undoDeleteSlot()}
+          onExpire={() => setUndoSlot(null)}
+        />
       )}
     </div>
   );

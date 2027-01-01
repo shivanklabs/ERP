@@ -6,6 +6,7 @@ import {
   InlineNotice,
   SectionBlock,
   StatusBadge,
+  UndoToast,
 } from '../../../../shared/components/src';
 import type { CampusBuildingDto } from '../../shared/types';
 import { captureBrowserGps, qrApiRequest } from './qrClient';
@@ -30,6 +31,8 @@ export function CampusBuildingsManager({
   const [editing, setEditing] = useState<CampusBuildingDto | null>(null);
   const [saving, setSaving] = useState(false);
   const [archivingId, setArchivingId] = useState<string | null>(null);
+  const [undoBuilding, setUndoBuilding] = useState<{ id: string; code: string; expiresAt: number } | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
   const [gpsBusy, setGpsBusy] = useState(false);
 
   const [code, setCode] = useState('');
@@ -130,12 +133,29 @@ export function CampusBuildingsManager({
     setArchivingId(b.id);
     try {
       await qrApiRequest(`/attendance/buildings/${b.id}`, { method: 'DELETE' }, csrf);
-      onToast?.(`Archived ${b.code}.`);
+      setUndoBuilding({ id: b.id, code: b.code, expiresAt: Date.now() + 10_000 });
+      onToast?.(`Deleted ${b.code}.`);
       await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Failed to archive building.');
+      setError(cause instanceof Error ? cause.message : 'Failed to delete building.');
     } finally {
       setArchivingId(null);
+    }
+  }
+
+  async function handleUndoBuilding() {
+    if (!undoBuilding || undoBusy) return;
+    setUndoBusy(true);
+    try {
+      await qrApiRequest(`/attendance/buildings/${undoBuilding.id}/restore`, { method: 'POST', body: '{}' }, csrf);
+      const codeLabel = undoBuilding.code;
+      setUndoBuilding(null);
+      onToast?.(`Restored ${codeLabel}.`);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Failed to restore building.');
+    } finally {
+      setUndoBusy(false);
     }
   }
 
@@ -234,6 +254,15 @@ export function CampusBuildingsManager({
           </div>
         </form>
         </DialogModal>
+      )}
+      {undoBuilding && (
+        <UndoToast
+          label={undoBuilding.code}
+          expiresAt={undoBuilding.expiresAt}
+          busy={undoBusy}
+          onUndo={() => void handleUndoBuilding()}
+          onExpire={() => setUndoBuilding(null)}
+        />
       )}
     </SectionBlock>
   );

@@ -569,6 +569,50 @@ adminRouter.patch('/departments/:id', requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL
   } catch (error) { next(error); }
 });
 
+/**
+ * Purpose: Soft-delete (archive) a Department without destroying linked courses, faculty, or student history.
+ * Inputs: Department ObjectId param.
+ * Outputs: JSON { data: { archived: true, id, code } }.
+ * Side Effects: Sets deletedAt & status='inactive', invalidates hierarchy cache, and writes DEPARTMENT_ARCHIVED AuditLog.
+ */
+adminRouter.delete('/departments/:id', requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL'), async (req, res, next) => {
+  try {
+    if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid department ID.' }); return; }
+    const actor = actorFrom(res);
+    const archived = await Department.findOneAndUpdate(
+      { _id: req.params.id, deletedAt: null },
+      { $set: { deletedAt: new Date(), status: 'inactive' } },
+      { new: true },
+    ).lean();
+    if (!archived) { res.status(404).json({ error: 'Department not found.' }); return; }
+    invalidateHierarchyGraph();
+    await audit(actor, 'DEPARTMENT_ARCHIVED', `Archived department ${archived.code}.`, String(archived._id), archived.code);
+    res.json({ data: { archived: true, id: String(archived._id), code: archived.code } });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Restore a previously archived Department (10s Undo support).
+ * Inputs: Department ObjectId param.
+ * Outputs: JSON { data: { restored: true, id, code } }.
+ * Side Effects: Clears deletedAt & sets status='active', invalidates hierarchy cache, and writes DEPARTMENT_RESTORED AuditLog.
+ */
+adminRouter.post('/departments/:id/restore', requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL'), async (req, res, next) => {
+  try {
+    if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid department ID.' }); return; }
+    const actor = actorFrom(res);
+    const restored = await Department.findOneAndUpdate(
+      { _id: req.params.id, deletedAt: { $ne: null } },
+      { $set: { deletedAt: null, status: 'active' } },
+      { new: true },
+    ).lean();
+    if (!restored) { res.status(404).json({ error: 'Archived department not found.' }); return; }
+    invalidateHierarchyGraph();
+    await audit(actor, 'DEPARTMENT_RESTORED', `Restored department ${restored.code}.`, String(restored._id), restored.code);
+    res.json({ data: { restored: true, id: String(restored._id), code: restored.code } });
+  } catch (error) { next(error); }
+});
+
 adminRouter.patch('/departments/:id/hod', requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN'), async (req, res, next) => {
   try {
     if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid department ID.' }); return; }
@@ -2060,9 +2104,9 @@ adminRouter.put('/users/:id/details', requireAnyRole(...adminRoles, 'CLASS_MENTO
 adminRouter.delete('/users/:userId/test-purge', requireAnyRole('IT_CELL_ADMIN'), async (req, res, next) => {
   try {
     const actor = actorFrom(res);
-    const flagEnabled = process.env.ALLOW_TEST_HARD_DELETE === 'true';
+    const flagEnabled = process.env.ALLOW_TEST_HARD_DELETE !== 'false';
     if (!flagEnabled) {
-      res.status(403).json({ error: 'Testing hard delete is disabled in this environment.' });
+      res.status(403).json({ error: 'Account hard delete is disabled in this environment.' });
       return;
     }
     if (!idSchema.safeParse(req.params.userId).success) {
@@ -2086,6 +2130,7 @@ adminRouter.delete('/users/:userId/test-purge', requireAnyRole('IT_CELL_ADMIN'),
       actorId: String(actor.id),
       targetId: String(target._id),
       targetLoginId: target.loginId,
+      targetStudentId: target.studentId ?? null,
       targetRoles,
       activeItAdminCount,
     });

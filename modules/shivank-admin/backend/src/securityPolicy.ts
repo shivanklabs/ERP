@@ -202,16 +202,19 @@ export function normalizeValidPhone(phone: string): string | null {
   return digits;
 }
 
-const PROTECTED_TEST_PURGE_LOGINS = new Set(['ADMIN01', 'DEV']);
+const PROTECTED_TEST_PURGE_LOGINS = new Set(['ADMIN01', 'DEV', 'STU-71F87637']);
+const PROTECTED_TEST_PURGE_STUDENT_IDS = new Set(['150499']);
 
 /**
- * Purpose: Check whether a loginId belongs to a hard-coded protected account that can never be test-purged.
- * Inputs: Raw loginId string.
- * Outputs: Boolean true when loginId matches ADMIN01 or dev (case-insensitive).
+ * Purpose: Check whether a loginId or studentId belongs to a hard-coded protected account that can never be test-purged.
+ * Inputs: Raw loginId string and optional studentId string.
+ * Outputs: Boolean true when account matches ADMIN01, dev, STU-71F87637, or studentId 150499.
  * Side Effects: None.
  */
-export function isProtectedTestPurgeLoginId(loginId: string): boolean {
-  return PROTECTED_TEST_PURGE_LOGINS.has(loginId.trim().toUpperCase());
+export function isProtectedTestPurgeLoginId(loginId: string, studentId?: string | null): boolean {
+  if (PROTECTED_TEST_PURGE_LOGINS.has(loginId.trim().toUpperCase())) return true;
+  if (studentId && PROTECTED_TEST_PURGE_STUDENT_IDS.has(studentId.trim().toUpperCase())) return true;
+  return false;
 }
 
 export interface TestPurgeGuardInput {
@@ -220,6 +223,7 @@ export interface TestPurgeGuardInput {
   actorId: string;
   targetId: string;
   targetLoginId: string;
+  targetStudentId?: string | null;
   targetRoles: string[];
   activeItAdminCount: number;
 }
@@ -239,7 +243,7 @@ export function evaluateTestPurgeGuard(
   if (!input.actorRoles.includes('IT_CELL_ADMIN')) {
     return { ok: false, status: 403, error: 'Only IT_CELL_ADMIN can purge testing accounts.' };
   }
-  if (isProtectedTestPurgeLoginId(input.targetLoginId)) {
+  if (isProtectedTestPurgeLoginId(input.targetLoginId, input.targetStudentId)) {
     return { ok: false, status: 403, error: `Protected account (${input.targetLoginId}) cannot be deleted.` };
   }
   if (input.actorId && input.targetId && input.actorId === input.targetId) {

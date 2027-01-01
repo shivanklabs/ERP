@@ -420,7 +420,7 @@ export function DepartmentCatalogPanel({
   const canPurgeAccount = (targetUserId: string | null | undefined, targetLoginId: string) => {
     if (mode !== 'admin' || !allowTestHardDelete || !targetUserId) return false;
     const upper = targetLoginId.trim().toUpperCase();
-    if (upper === 'ADMIN01' || upper === 'DEV') return false;
+    if (upper === 'ADMIN01' || upper === 'DEV' || upper === 'STU-71F87637' || upper === '150499') return false;
     return targetUserId !== actorId;
   };
 
@@ -701,7 +701,7 @@ export function DepartmentCatalogPanel({
   }
 
   async function archiveCourse(course: CatalogCourse) {
-    if (!window.confirm(`Archive course ${course.courseCode} (${course.classId})?`)) return;
+    if (!window.confirm(`Delete course ${course.courseCode} (${course.classId})? You can undo for 10 seconds.`)) return;
     setArchivingId(course._id);
     try {
       const path =
@@ -709,12 +709,63 @@ export function DepartmentCatalogPanel({
           ? `/admin/academics/${encodeURIComponent(course._id)}`
           : `/faculty/hod/courses/${encodeURIComponent(course._id)}`;
       await request(path, csrf, { method: 'DELETE' });
-      const restorePath = `${path}/restore`;
-      setUndoItem({ label: course.courseCode, restorePath, expiresAt: Date.now() + 10_000 });
-      onChanged(`Archived ${course.courseCode}.`);
+      setUndoItem({ label: course.courseCode, restorePath: `${path}/restore`, expiresAt: Date.now() + 10_000 });
+      onChanged(`Deleted ${course.courseCode}.`);
       await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to archive course.');
+      setError(cause instanceof Error ? cause.message : 'Unable to delete course.');
+    } finally {
+      setArchivingId(null);
+    }
+  }
+
+  /**
+   * Purpose: Soft-delete a Program inside the department and show a 10-second Undo toast.
+   * Inputs: Target CatalogProgram object.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls DELETE /admin/programs/:id or /faculty/hod/programs/:id, reloads catalog, sets undoItem.
+   */
+  async function deleteProgram(program: CatalogProgram) {
+    if (!window.confirm(`Delete program ${program.code} — ${program.name}? You can undo for 10 seconds.`)) return;
+    setArchivingId(program._id);
+    setError('');
+    try {
+      const path =
+        mode === 'admin'
+          ? `/admin/programs/${encodeURIComponent(program._id)}`
+          : `/faculty/hod/programs/${encodeURIComponent(program._id)}`;
+      await request(path, csrf, { method: 'DELETE' });
+      setUndoItem({ label: program.code, restorePath: `${path}/restore`, expiresAt: Date.now() + 10_000 });
+      onChanged(`Deleted program ${program.code}.`);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to delete program.');
+    } finally {
+      setArchivingId(null);
+    }
+  }
+
+  /**
+   * Purpose: Soft-delete a Timetable slot inside the department and show a 10-second Undo toast.
+   * Inputs: Target CatalogTimetable object.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls DELETE /admin/timetable/:id or /faculty/hod/timetable/:id, reloads catalog, sets undoItem.
+   */
+  async function deleteTimetableSlot(slot: CatalogTimetable) {
+    if (!window.confirm(`Delete ${slot.dayOfWeek} ${slot.startTime} ${slot.courseCode} (${slot.classId})?`)) return;
+    setArchivingId(slot._id);
+    setError('');
+    try {
+      const path =
+        mode === 'admin'
+          ? `/admin/timetable/${encodeURIComponent(slot._id)}`
+          : `/faculty/hod/timetable/${encodeURIComponent(slot._id)}`;
+      await request(path, csrf, { method: 'DELETE' });
+      setUndoItem({ label: `${slot.courseCode} (${slot.dayOfWeek})`, restorePath: `${path}/restore`, expiresAt: Date.now() + 10_000 });
+      onChanged(`Deleted ${slot.courseCode} timetable slot.`);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to delete timetable slot.');
     } finally {
       setArchivingId(null);
     }
@@ -845,7 +896,18 @@ export function DepartmentCatalogPanel({
                           </div>
                         </div>
                         {canManagePrograms && (
-                          <button type="button" className="btn btn-sm" onClick={() => openProgramModal(p)}>Edit</button>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button type="button" className="btn btn-sm" onClick={() => openProgramModal(p)}>Edit</button>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ color: 'var(--accent-red)' }}
+                              disabled={archivingId === p._id}
+                              onClick={() => void deleteProgram(p)}
+                            >
+                              {archivingId === p._id ? 'Deleting…' : 'Delete'}
+                            </button>
+                          </div>
                         )}
                       </div>
                       {p.description && <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)' }}>{p.description}</div>}
@@ -901,9 +963,10 @@ export function DepartmentCatalogPanel({
                               className="btn btn-sm"
                               style={{ color: 'var(--accent-red)' }}
                               disabled={archivingId === c._id}
+                              title="Soft-delete course (undo available 10s)"
                               onClick={() => void archiveCourse(c)}
                             >
-                              {archivingId === c._id ? 'Archiving…' : 'Archive'}
+                              {archivingId === c._id ? 'Deleting…' : 'Delete'}
                             </button>
                           </div>
                         )}
@@ -1122,6 +1185,17 @@ export function DepartmentCatalogPanel({
                         <span>·</span>
                         <span>{t.facultyName || '—'}</span>
                         <StatusBadge status={t.slotType} tone="neutral" />
+                        {canManageCourses && (
+                          <button
+                            type="button"
+                            className="table-action"
+                            style={{ color: 'var(--accent-red)' }}
+                            disabled={archivingId === t._id}
+                            onClick={() => void deleteTimetableSlot(t)}
+                          >
+                            {archivingId === t._id ? 'Deleting…' : 'Delete'}
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -1289,7 +1363,7 @@ export function DepartmentCatalogPanel({
                   style={{ color: 'var(--accent-red)', borderColor: 'rgba(178, 58, 58, 0.35)' }}
                   onClick={() => { setPurgeError(''); setConfirmPurgeTarget(drawerStudent.userId!); }}
                 >
-                  Test Delete User
+                  Delete User
                 </button>
               )}
               </div>

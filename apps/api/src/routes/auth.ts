@@ -171,7 +171,7 @@ authRouter.get('/me', requireAuthenticated, (req, res) => {
       data: {
         ...actor,
         mustChangePassword: account?.mustChangePassword ?? false,
-        ...(isItCellAdmin ? { allowTestHardDelete: process.env.ALLOW_TEST_HARD_DELETE === 'true' } : {}),
+        ...(isItCellAdmin ? { allowTestHardDelete: process.env.ALLOW_TEST_HARD_DELETE !== 'false' } : {}),
       },
     });
   }).catch(() => res.status(500).json({ error: 'Could not load account.' }));
