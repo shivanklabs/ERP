@@ -24,3 +24,10 @@
 - Registers live `ExamContractProvider` (`initExamContractProvider`) into `modules/dev-student/backend/src/contracts/crossModuleContracts.ts`.
 - Synthetic seed script available via `npm run seed:exam`.
 - Added `EXAM_ADMIN` role to `USER_ROLES` in `modules/shivank-admin/database/models/User.ts` and `modules/shivank-admin/backend/src/routes.ts`.
+
+## Phase 2–3 Updates (2027-01-01)
+
+- Added `expectedResultDate` / `resultAnnouncementNote` on `Examination`, `seatLabel` on `AdmitCard.entries`, and new `ExamSeatingPlan` model (`examseatingplans`).
+- Added pure `examSeatingMath.ts` (`generateSeatingAllocations` with subject interleaving, deduplication, capacity check) and `examNoticeGenerators.ts` (`announceExpectedResultDate`, `buildDatesheetDraft`, `publishDatesheetCircular`, `generateSeatingPlanDraft`, `publishSeatingPlan` inside `withTransaction` + `NotificationOutbox` + `ParentNotification`).
+- Mounted `/examinations/:examinationId/{announce-result-date,datesheet-draft,publish-datesheet}` and `/seating-plans/{generate,:id/publish}` on `examRouter`.
+- Switched `test:exam` to `tsx --test` (**7/7 passing**).

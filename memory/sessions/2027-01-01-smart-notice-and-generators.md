@@ -1,0 +1,34 @@
+# Session Checkpoint — 2027-01-01: Smart Notice Studio, Scope Sandbox & ERP Generators
+
+- **Branch:** `new-test-design`
+- **Scope:** Phase 1 (Scope-Isolated Smart Notice Studio & Auto-Formalizer), Phase 2 (Exam/Finance Auto-Generators & GridFS Photo/PDF Upload), Phase 3 (Security/Isolation Audit, Bug Fixes & Verification).
+- **Guardrails honored:** Zero hosting/CI changes (`render.yaml`, `.github/workflows/keep-alive.yml` untouched), zero unapproved npm packages, Department-first `shared/academics-core` respected, async `NotificationOutbox` only.
+
+## Key Deliverables
+1. **Smart Notice Studio & Auto-Formalizer (`modules/communication`):**
+   - Extended `CommBroadcast` (`formatMode`, `refNumber`, `formattedBody`, `targetScope`, `resolutionMeta`, `attachments`).
+   - Added `noticeFormalizer.ts`, `audienceScopeService.ts`, `smartNoticeService.ts`, and 3-tab `SmartNoticeComposer.tsx` (**Write & Format** | **Generate from ERP** | **Upload Photo / PDF**).
+   - Added `POST /api/comm/notices/{resolve-audience,preview-format,smart,attachments}` and `GET /api/comm/notices/attachments/:fileId`.
+   - GridFS `noticeAttachments` (3 MB cap, `5mb` route body limit, magic-byte MIME validation, digital PDF text extraction, pluggable OCR adapter, `detectSensitiveAttachmentPrivacyRisk`).
+2. **Exam Cell Generators (`modules/nishta-exam`):**
+   - Added `Examination.expectedResultDate` / `resultAnnouncementNote`, `AdmitCard.entries.seatLabel`, `ExamSeatingPlan`, pure `examSeatingMath.ts`, and `examNoticeGenerators.ts`.
+   - Atomic `withTransaction` publishing syncs seat labels into `AdmitCard` and enqueues seat alerts via `NotificationOutbox`.
+3. **Finance Fee Notice Studio (`modules/yash-finance`):**
+   - Added `feeNoticeStudio.ts` (`POST /api/finance/notices/{preview,send}`) and `FeeNoticeStudio.tsx` tab in `FinancePortal.tsx` targeting overdue/upcoming invoices + verified guardians via `NotificationOutbox` & `ParentNotification`.
+4. **Student Unified Feed (`modules/dev-student`):**
+   - Merged `CommBroadcast` + `StudentAnnouncement` into dashboard announcements feed in `studentService.ts`.
+
+## Phase 3 Bugs Found & Fixed
+- Restricted college-wide notice scope from bare `STAFF` role to verified `scope.isFinanceStaff`.
+- Clamped crafted manual out-of-scope `courseOfferingIds` and out-of-scope program tokens (`PROGRAM_OUT_OF_SCOPE`) strictly to `[]` via `intersectAllowedScope`.
+- Filtered `listBroadcasts` targeted `resolvedUserIds` so students never see other students' targeted notices; exposed `refNumber`, `formatMode`, and `attachments` links in `HodBroadcastsView`.
+- Returned `400` on direct 0-recipient faculty submissions without `requestCommonPortalPush`.
+- Fixed Sunday timetable lookup mapping (`0` returns `null`) and removed discarded `Department.exists(...)` query.
+- Aligned `ParentNotification.insertMany` in Exam & Finance generators strictly to `ParentNotification` schema fields.
+- Extracted pure `canUserDownloadAttachment` guard and switched `test:exam` to `tsx --test`.
+
+## Verification Summary
+- `npm run lint:boundaries`: **271 files scanned across modules/shared/apps, 0 violations**
+- `npm run build`: `college-erp-web` (`tsc --noEmit && vite build`, `4.21s`) + `college-erp-api` (`tsc`, 0 errors)
+- All 11 test suites: **123 pass, 0 fail, 1 skip** (`test:finance` HTTP test env-gated).
+- `render.yaml` & `.github/workflows/keep-alive.yml`: untouched.
