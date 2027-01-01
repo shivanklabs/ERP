@@ -206,7 +206,7 @@ export default function LibraryPortal({
       setContext(null);
       setSection('Catalog');
       window.dispatchEvent(new Event('campusos:auth-changed'));
-      window.location.assign('/erp');
+      window.location.replace('/erp');
     }
   }
 

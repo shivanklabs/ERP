@@ -148,7 +148,7 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
     } catch {
       // Ignore storage errors.
     }
-    location.assign('/erp');
+    window.location.replace('/erp');
   }
 
   const warning = error && <InlineNotice tone="error">{error}</InlineNotice>;

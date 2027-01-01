@@ -150,4 +150,29 @@ describe('Batch 1 & Batch 3 Security Regression Guards', () => {
       server.close();
     }
   });
+
+  it('enforces flat single-slot portal navigation without portal-by-portal back chains', () => {
+    const appSrc = readFileSync(new URL('../../../apps/web/src/App.tsx', import.meta.url), 'utf8');
+    assert.match(appSrc, /<Suspense key=\{portal\}/);
+    assert.match(appSrc, /window\.history\.replaceState\(null, '', '\/erp'\)/);
+    assert.doesNotMatch(appSrc, /pushState\(/);
+    assert.doesNotMatch(appSrc, /onSwitchToAdmin=/);
+
+    const portalFiles = [
+      '../../../modules/shivank-admin/frontend/src/AdminPortal.tsx',
+      '../../../modules/shivank-faculty/frontend/src/FacultyPortal.tsx',
+      '../../../modules/dev-student/frontend/src/StudentPortal.tsx',
+      '../../../modules/saurabh-library/frontend/src/LibraryPortal.tsx',
+      '../../../modules/shivank-parent/frontend/src/ParentPortal.tsx',
+      '../../../modules/nishta-exam/frontend/src/ExamPortal.tsx',
+      '../../../modules/yash-finance/frontend/src/FinancePortal.tsx',
+      '../../../modules/communication/frontend/src/CommunicationPortal.tsx',
+    ];
+    for (const rel of portalFiles) {
+      const src = readFileSync(new URL(rel, import.meta.url), 'utf8');
+      assert.doesNotMatch(src, /location\.assign\(/, `${rel} must use location.replace`);
+      assert.doesNotMatch(src, /location\.href\s*=\s*'\/erp'/, `${rel} must use location.replace`);
+      assert.match(src, /window\.location\.replace\('\/erp'\)/, `${rel} must replace history on sign-out`);
+    }
+  });
 });

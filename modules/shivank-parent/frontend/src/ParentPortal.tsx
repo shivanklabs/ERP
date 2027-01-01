@@ -313,7 +313,7 @@ export default function ParentPortal({
       setContext(null);
       setSection('Overview');
       window.dispatchEvent(new Event('campusos:auth-changed'));
-      window.location.assign('/erp');
+      window.location.replace('/erp');
     }
   }
 
@@ -362,7 +362,9 @@ export default function ParentPortal({
 
     const fallbackSwitcher: PortalSwitchOption[] | undefined =
       portalSwitcher ??
-      (onSwitchToAdmin ? [{ id: 'admin', label: 'Admin Console', onClick: onSwitchToAdmin }] : undefined);
+      (onSwitchToAdmin && actor.assignments.some((a) => ['IT_CELL_ADMIN', 'PRINCIPAL'].includes(a.role))
+        ? [{ id: 'admin', label: 'Admin Console', onClick: onSwitchToAdmin }]
+        : undefined);
 
     return (
       <PortalShell

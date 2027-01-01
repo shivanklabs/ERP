@@ -56,3 +56,9 @@
 ## Critical Live Hotfix — Static Asset Compression Deadlock (2027-01-01)
 - **Root cause:** Live browser check proved `GET /assets/vendor-react-DfCPEHTg.js` (`221 kB`) hung forever (`status: 0`), blanking `/admin`, `/erp`, and `/`! Custom `createCompressionMiddleware()` wrapped `res.write()` without forwarding `drain` events or callbacks, deadlocking `stream.pipe(res)` on every multi-chunk response `> ~100 kB`.
 - **Fix:** Updated `apps/api/src/middleware/compression.ts` to bypass `/assets/` and `/images/` (already compressed at Render/Cloudflare edge) AND forward `drain` + callbacks cleanly on streaming responses. Added real 300 KB multi-chunk HTTP streaming regression test in `shared/academics-core/test/coreIntegrity.test.mjs`.
+
+## Flat Single-Slot Multi-Portal Navigation (2027-01-01)
+- `apps/web/src/App.tsx`: Added `key={portal}` on `<Suspense>` to guarantee full unmount cleanup between portal switches (zero nested/ghost state), kept `replaceState` only (zero `pushState` back-chain), and removed ad-hoc `onSwitchToAdmin` / `onSwitchPortal` escape hatches.
+- All 8 portals (`Admin`, `Faculty`, `Student`, `Library`, `Parent`, `Exam`, `Finance`, `Communication`): switched sign-out from `location.assign` / `location.href =` to `window.location.replace('/erp')` (and cleared session hints) so Back can never resurrect prior logged-in portal states.
+- `modules/shivank-parent/frontend/src/ParentPortal.tsx`: Guarded fallback `"Admin Console"` button strictly to `IT_CELL_ADMIN` / `PRINCIPAL`.
+- Added automated regression guard in `shared/academics-core/test/coreIntegrity.test.mjs`.
