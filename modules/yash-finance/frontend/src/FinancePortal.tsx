@@ -9,6 +9,7 @@ import './finance.css';
 import { AccountBooks, bookTitles } from './AccountBooks';
 import { Batch } from './Batch';
 import { Receipts } from './Receipts';
+import { FeeNoticeStudio } from './FeeNoticeStudio';
 import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
 
 function Table({ headings, children }: { headings: string[]; children: ReactNode }) {
@@ -21,7 +22,7 @@ function Field({ label, name, type = 'text', ...props }: React.InputHTMLAttribut
   return <label className="field">{label}<input className="input" type={type} name={name} required {...props} /></label>;
 }
 
-const sections = { ...bookTitles, ledger: 'Fee ledger', structures: 'Fee structures', fines: 'Library fines', access: 'Staff access', communication: 'Communication' };
+const sections = { ...bookTitles, ledger: 'Fee ledger', structures: 'Fee structures', fines: 'Library fines', notices: 'Fee notices', access: 'Staff access', communication: 'Communication' };
 const amountProps = { type: 'number', step: '0.01', min: '0.01', max: '9999999.99' };
 const paise = (v: string) => Math.round(Number(v || 0) * 100);
 
@@ -174,6 +175,7 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
     { id: 'dues', label: sections.dues, icon: 'clock' },
     { id: 'structures', label: sections.structures, icon: 'academics' },
     { id: 'fines', label: sections.fines, icon: 'report' },
+    { id: 'notices', label: sections.notices, icon: 'bell' },
     { id: 'communication', label: sections.communication, icon: 'bell' },
   ] }];
   nav.push({ label: 'Accounting', items: [
@@ -189,6 +191,7 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
     ledger: 'Review invoices, awards and recorded collections. Search by exact student, invoice or receipt ID.',
     structures: 'Create one code per fee and term. Issued invoices retain their original amounts.',
     fines: 'Enter a student ID to compare pending fines with library records. Reviews do not settle fines.',
+    notices: 'Filter overdue or upcoming pending invoices and send formal reminders to students and verified guardians.',
     access: 'Grant college-wide Finance access to individual staff accounts.',
     communication: 'Cell-scoped official email and staff group chat for Finance Cell.',
   };
@@ -216,6 +219,7 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
       }} />}
       {!modal && warning}
       {notice && <InlineNotice>{notice}</InlineNotice>}
+      {section === 'notices' && <FeeNoticeStudio />}
       {section === 'communication' && <EmbeddedCommDesk mode="cell" cellTarget="FINANCE_CELL" title="Finance Communication Desk" />}
       {section === 'ledger' && <>
         {summary && status !== 'void' && <StatStrip items={[

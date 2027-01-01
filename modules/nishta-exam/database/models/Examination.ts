@@ -17,6 +17,8 @@ const examinationSchema = new Schema(
     endDate: { type: Date, required: true },
     durationMinutes: { type: Number, required: true, min: 15, max: 480, default: 180 },
     instructions: { type: String, trim: true, maxlength: 600, default: '' },
+    expectedResultDate: { type: Date, default: null },
+    resultAnnouncementNote: { type: String, trim: true, maxlength: 400, default: '' },
     status: { type: String, enum: EXAM_STATUSES, default: 'SCHEDULED', index: true },
     cancelReason: { type: String, trim: true, maxlength: 300, default: '' },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },

@@ -1,6 +1,7 @@
 import { today, fiscalStart, trial } from '../../accounts.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import express from 'express';
@@ -22,6 +23,7 @@ import { financeRouter } from '../routes.ts';
 import { initFinance } from '../contracts.ts';
 import { Invoice } from '../../database/models.ts';
 import { statement, line } from '../ledger.ts';
+import { matchPendingInvoiceFilter } from '../feeNoticeStudio.ts';
 
 const bill = { grossPaise: 15001, scholarshipPaise: 5000, title: 'Tuition', receipts: [] };
 test('scholarships reduce the bill without increasing collections', () => {
@@ -39,6 +41,23 @@ test('partial receipts, exact totals and void exclusions', () => {
 });
 test('reject inconsistent balances', () => {
   assert.throws(() => line({ ...bill, receipts: [{ amountPaise: 10002 }] }));
+});
+test('matchPendingInvoiceFilter handles OVERDUE, DUE_WITHIN_DAYS, ALL_PENDING, and zero balance', () => {
+  const now = new Date('2027-01-10T10:00:00Z');
+  assert.equal(matchPendingInvoiceFilter('2027-01-05', 100, { filterMode: 'OVERDUE' }, now), true);
+  assert.equal(matchPendingInvoiceFilter('2027-01-15', 100, { filterMode: 'OVERDUE' }, now), false);
+  assert.equal(matchPendingInvoiceFilter('2027-01-15', 100, { filterMode: 'DUE_WITHIN_DAYS', dueWithinDays: 7 }, now), true);
+  assert.equal(matchPendingInvoiceFilter('2027-01-25', 100, { filterMode: 'DUE_WITHIN_DAYS', dueWithinDays: 7 }, now), false);
+  assert.equal(matchPendingInvoiceFilter('2027-01-25', 100, { filterMode: 'ALL_PENDING' }, now), true);
+  assert.equal(matchPendingInvoiceFilter('2027-01-05', 0, { filterMode: 'OVERDUE' }, now), false);
+});
+test('feeNoticeStudio dispatches overdue notices strictly via NotificationOutbox with verified guardians and AuditLog', () => {
+  const src = readFileSync(new URL('../feeNoticeStudio.ts', import.meta.url), 'utf8');
+  assert.match(src, /verificationStatus: 'verified'/);
+  assert.match(src, /enqueueNotificationOutbox\(/);
+  assert.doesNotMatch(src, /dispatchAccountNotification\(/);
+  assert.match(src, /FEE_NOTICE_SENT/);
+  assert.doesNotMatch(src, /audienceScope:/);
 });
 
 const port = process.env.FINANCE_TEST_MONGO_PORT;

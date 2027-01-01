@@ -166,6 +166,7 @@ app.use(createCompressionMiddleware());
 // Explicit higher JSON limits strictly for legitimate CMS rich-content and bulk import routes;
 // all other routes stay protected by the global 32kb cap below.
 app.use('/api/admin/website', express.json({ limit: '5mb' }));
+app.use('/api/comm/notices/attachments', express.json({ limit: '5mb' }));
 app.use('/api/admin/data', express.json({ limit: '2mb' }));
 app.use('/api/faculty/hod/students/bulk-update', express.json({ limit: '2mb' }));
 app.use('/api/library/manage/books/bulk', express.json({ limit: '2mb' }));

@@ -930,7 +930,7 @@ export function HodBroadcastsView({
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-                    <strong style={{ fontSize: '12px' }}>{item.broadcastCode}</strong>
+                    <strong style={{ fontSize: '12px' }}>{item.refNumber || item.broadcastCode}</strong>
                     <StatusBadge status={item.status} tone={item.status === 'APPROVED' ? 'success' : item.status === 'REJECTED' ? 'danger' : 'warning'} />
                     <StatusBadge status={item.category} tone="neutral" />
                     <StatusBadge status={item.priority} tone={item.priority === 'URGENT' ? 'danger' : item.priority === 'HIGH' ? 'warning' : 'neutral'} />
@@ -942,6 +942,21 @@ export function HodBroadcastsView({
                 </div>
                 <h3 style={{ margin: '0 0 6px', fontSize: '15px' }}>{item.title}</h3>
                 <p style={{ margin: '0 0 10px', fontSize: '13px', whiteSpace: 'pre-wrap' }}>{item.body}</p>
+                {Array.isArray(item.attachments) && item.attachments.length > 0 && (
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                    {item.attachments.map((att) => (
+                      <a
+                        key={att.fileId}
+                        href={`/api/comm/notices/attachments/${att.fileId}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-sm"
+                      >
+                        View {att.kind}: {att.filename}
+                      </a>
+                    ))}
+                  </div>
+                )}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '12px', opacity: 0.8 }}>
                   <span>
                     {item.department?.code ?? 'DEPT'} • {item.targetAudience} • By {item.createdByName} ({item.createdByRole})

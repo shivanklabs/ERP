@@ -9,6 +9,7 @@ import { getFinanceContractForStudent } from '../../saurabh-library/backend/src/
 import { Invoice, Structure, FineReview, FinanceAccess } from '../database/models.js';
 import { registerPosting } from './posting.js';
 import { registerBooks } from './books.js';
+import { registerFeeNoticeStudio } from './feeNoticeStudio.js';
 import { line, paidExpression } from './ledger.js';
 
 export const financeRouter = Router();
@@ -56,6 +57,7 @@ financeRouter.use(async (req, res, next) => {
 
 registerPosting(financeRouter, audit);
 registerBooks(financeRouter, audit);
+registerFeeNoticeStudio(financeRouter, audit);
 
 financeRouter.get('/workspace', async (_req, res) => {
   const actor = actorFrom(res);

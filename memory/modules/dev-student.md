@@ -21,3 +21,9 @@
   - `shared/auth/backend/sessionAuth.ts` exposes `studentId?: string` on `Actor`.
   - `apps/api/src/server.ts` mounts `/api/student` and falls back to root `.env`.
   - `apps/web/src/main.tsx` routes `/` by role (`RootGateway`) and serves `/student/*` (`StudentPortal`) and `/admin/*` (`AdminPortal`).
+
+## Phase 1–3 Unified Notices Update (2027-01-01)
+
+- `studentService.ts` now merges approved `CommBroadcast` notices (matched to `profile.userId` or untargeted department broadcasts) with `StudentAnnouncement` in the Student dashboard feed, displaying `refNumber` prefixes when present.
+- Added `userId?: string` to `HydratedStudentProfile` in `middleware/studentAuth.ts` for targeted broadcast matching.
+- Master student models (`StudentProfile`, `StudentEnrollment`, `AttendanceRecord`) remain canonically owned by `shared/academics-core`.

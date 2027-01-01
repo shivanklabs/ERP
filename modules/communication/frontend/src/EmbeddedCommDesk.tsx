@@ -30,6 +30,7 @@ import type {
   IncomingCommPing,
 } from './types';
 import { ClassGroupsView, HodBroadcastsView } from './GroupsAndNoticesViews';
+import { SmartNoticeComposer } from './SmartNoticeComposer';
 import { EmailDeskView } from './EmailDeskView';
 import './communication.css';
 
@@ -657,16 +658,35 @@ export function EmbeddedCommDesk({
           onNotice={setNotice}
         />
       ) : activeTab === 'notices' && meta ? (
-        <HodBroadcastsView
-          meta={meta}
-          csrf={csrf}
-          broadcasts={broadcasts}
-          groups={groups}
-          apiFetch={apiFetch}
-          onRefresh={() => loadBroadcasts(csrf)}
-          onError={setError}
-          onNotice={setNotice}
-        />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {!isStudentMode && (
+            <SmartNoticeComposer
+              csrf={csrf}
+              apiFetch={apiFetch}
+              actorMeta={meta.actor}
+              canDirectCollegePush={
+                meta.actor.isAdmin ||
+                meta.actor.isPrincipal ||
+                meta.actor.isDean ||
+                meta.actor.isHod ||
+                meta.actor.isExamAdmin
+              }
+              onCreated={() => void loadBroadcasts(csrf)}
+              onError={setError}
+              onNotice={setNotice}
+            />
+          )}
+          <HodBroadcastsView
+            meta={meta}
+            csrf={csrf}
+            broadcasts={broadcasts}
+            groups={groups}
+            apiFetch={apiFetch}
+            onRefresh={() => loadBroadcasts(csrf)}
+            onError={setError}
+            onNotice={setNotice}
+          />
+        </div>
       ) : activeTab === 'directory' ? (
         <SectionBlock title={`Authorized Directory (${filteredDirectory.length})`}>
           <div style={{ marginBottom: '12px', maxWidth: '420px' }}>

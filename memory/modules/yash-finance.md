@@ -13,3 +13,9 @@ Finance-only follow-up on the yash base. Adds group billing with preview, offlin
 ## Integration with main
 
 Open /finance directly with the existing ERP credentials. Finance reuses the shared session and supports temporary password changes. Staff grants follow the account ID through login renames. Finance tests read through the existing Student, Parent and Communication APIs and exercise Library reviews. Other portals and shared routing remain unchanged. Use the Finance ledger to check reversals, since independent Admin calculations may differ.
+
+## Phase 2–3 Fee Notice Studio (2027-01-01)
+
+- Added `backend/feeNoticeStudio.ts` (`matchPendingInvoiceFilter`, `POST /api/finance/notices/{preview,send}`) and `frontend/src/FeeNoticeStudio.tsx` (**Fee notices** tab in `FinancePortal.tsx`).
+- Supports `OVERDUE`, `DUE_WITHIN_DAYS`, and `ALL_PENDING` + optional `semester`/`departmentId` filters, verified guardian resolution via `GuardianStudentLink`, `AuditLog` (`FEE_NOTICE_SENT`), and async `NotificationOutbox` / `ParentNotification` dispatch.
+- `test:finance`: **5 unit pass, 0 fail, 1 env-gated HTTP skip**.

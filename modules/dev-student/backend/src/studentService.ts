@@ -7,6 +7,7 @@ import {
   TimetableSlot,
   WEEK_DAYS,
 } from '../../../../shared/academics-core/index.js';
+import { CommBroadcast } from '../../../communication/database/models/CommBroadcast.js';
 import { AssignmentSubmission } from '../../database/models/AssignmentSubmission.js';
 import { GatepassRequest } from '../../database/models/GatepassRequest.js';
 import { ProfileChangeRequest } from '../../database/models/ProfileChangeRequest.js';
@@ -53,6 +54,7 @@ export async function getStudentDashboard(profile: HydratedStudentProfile) {
     submissions,
     todaySlots,
     announcements,
+    commBroadcasts,
     feeSummary,
     gatepassCount,
     complaintCount,
@@ -74,6 +76,19 @@ export async function getStudentDashboard(profile: HydratedStudentProfile) {
       ],
     })
       .sort({ publishedAt: -1 })
+      .limit(12)
+      .lean(),
+    CommBroadcast.find({
+      deletedAt: null,
+      status: 'APPROVED',
+      $or: [
+        ...(profile.userId ? [{ 'targetScope.resolvedUserIds': profile.userId }] : []),
+        { departmentId: profile.departmentId, targetAudience: { $in: ['ALL_DEPT', 'STUDENTS'] }, 'targetScope.resolvedUserIds': { $size: 0 } },
+        { departmentId: profile.departmentId, targetAudience: { $in: ['ALL_DEPT', 'STUDENTS'] }, targetScope: { $exists: false } },
+      ],
+    })
+      .select('title body refNumber category priority publishedAt createdAt formatMode')
+      .sort({ publishedAt: -1, createdAt: -1 })
       .limit(12)
       .lean(),
     fetchStudentFeeContract(profile.studentId),
@@ -149,14 +164,26 @@ export async function getStudentDashboard(profile: HydratedStudentProfile) {
       title: item.title,
       dueDate: item.dueDate,
     })),
-    announcements: announcements.map((item) => ({
-      id: String(item._id),
-      title: item.title,
-      message: item.message,
-      category: item.category,
-      tone: item.tone,
-      publishedAt: item.publishedAt,
-    })),
+    announcements: [
+      ...announcements.map((item) => ({
+        id: String(item._id),
+        title: item.title,
+        message: item.message,
+        category: item.category,
+        tone: item.tone,
+        publishedAt: item.publishedAt,
+      })),
+      ...commBroadcasts.map((item) => ({
+        id: `bc-${String(item._id)}`,
+        title: item.refNumber ? `[${item.refNumber}] ${item.title}` : item.title,
+        message: item.body,
+        category: item.category,
+        tone: item.priority === 'URGENT' || item.priority === 'HIGH' ? ('warning' as const) : ('info' as const),
+        publishedAt: item.publishedAt ?? item.createdAt,
+      })),
+    ]
+      .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
+      .slice(0, 16),
   };
 }
 

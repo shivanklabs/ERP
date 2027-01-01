@@ -5,6 +5,7 @@ import { evaluateStudentAccessPolicy } from '../studentPolicy.js';
 
 export type HydratedStudentProfile = {
   _id: string;
+  userId?: string;
   studentId: string;
   loginId: string;
   rollNumber: string;
@@ -88,6 +89,7 @@ export async function requireStudentAccess(req: Request, res: Response, next: Ne
 
     res.locals.studentProfile = {
       _id: String(profile._id),
+      userId: profile.userId ? String(profile.userId) : undefined,
       studentId: profile.studentId,
       loginId: profile.studentId,
       rollNumber: profile.rollNumber,
