@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState, type FormEvent } from 'react';
 import ReactDOM from 'react-dom/client';
 import { LoadingState, SwissAuthCard } from '../../../shared/components/src';
-import App from './App';
+import App, { resolveDefaultPortal, type PortalMode } from './App';
 import './styles.css';
 
 const CollegeWebsite = lazy(() => import('./CollegeWebsite'));
@@ -79,73 +79,6 @@ function isErpGatewayPath(pathname: string): boolean {
   return pathname === '/erp' || pathname.startsWith('/erp/') || pathname === '/login' || pathname.startsWith('/login/');
 }
 
-function isStudentOnly(actor: PortalActor): boolean {
-  const roles = actor.assignments.map((entry) => entry.role);
-  const hasAdminOrMentor = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(role));
-  return roles.includes('STUDENT') && Boolean(actor.studentId) && !hasAdminOrMentor;
-}
-
-/**
- * Purpose: Determine whether an authenticated actor should route automatically to the Parent Portal.
- * Inputs: Hydrated PortalActor from /api/auth/me.
- * Outputs: Boolean true when user holds PARENT role without administrative, mentor, or student roles.
- * Side Effects: None.
- */
-function isParentOnly(actor: PortalActor): boolean {
-  const roles = actor.assignments.map((entry) => entry.role);
-  const hasAdminOrMentor = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(role));
-  return roles.includes('PARENT') && !hasAdminOrMentor && !roles.includes('STUDENT');
-}
-
-/**
- * Purpose: Determine whether an authenticated actor should route automatically to the Examination Cell Portal.
- * Inputs: Hydrated PortalActor from /api/auth/me.
- * Outputs: Boolean true when user holds EXAM_ADMIN without administrative, mentor, student, or parent roles.
- * Side Effects: None.
- */
-function isExamOnly(actor: PortalActor): boolean {
-  const roles = actor.assignments.map((entry) => entry.role);
-  const hasAdminOrMentor = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(role));
-  return !hasAdminOrMentor && !roles.includes('STUDENT') && !roles.includes('PARENT') && roles.includes('EXAM_ADMIN');
-}
-
-/**
- * Purpose: Determine whether an authenticated actor should route automatically to the Faculty / HOD Department Desk portal.
- * Inputs: Hydrated PortalActor from /api/auth/me.
- * Outputs: Boolean true when user holds FACULTY or HOD without IT_CELL_ADMIN, PRINCIPAL, DEAN, student, parent, or EXAM_ADMIN roles.
- * Side Effects: None.
- */
-function isFacultyOnly(actor: PortalActor): boolean {
-  const roles = actor.assignments.map((entry) => entry.role);
-  const hasSuperAdmin = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL'].includes(role));
-  return (
-    !hasSuperAdmin &&
-    !roles.includes('STUDENT') &&
-    !roles.includes('PARENT') &&
-    !roles.includes('EXAM_ADMIN') &&
-    (roles.includes('FACULTY') || roles.includes('HOD') || roles.includes('DEAN'))
-  );
-}
-
-/**
- * Purpose: Determine whether an authenticated non-admin staff user should route automatically to the Library Portal.
- * Inputs: Hydrated PortalActor from /api/auth/me.
- * Outputs: Boolean true when user holds STAFF without admin, mentor, student, parent, exam, or faculty roles.
- * Side Effects: None.
- */
-function isLibraryOnly(actor: PortalActor): boolean {
-  const roles = actor.assignments.map((entry) => entry.role);
-  const hasAdminOrMentor = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(role));
-  return (
-    !hasAdminOrMentor &&
-    !roles.includes('STUDENT') &&
-    !roles.includes('PARENT') &&
-    !roles.includes('EXAM_ADMIN') &&
-    !roles.includes('FACULTY') &&
-    roles.includes('STAFF')
-  );
-}
-
 async function fetchJson<T>(path: string, csrf: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method ?? 'GET').toUpperCase();
   const headers = new Headers(init.headers);
@@ -161,20 +94,6 @@ async function fetchJson<T>(path: string, csrf: string, init: RequestInit = {}):
 }
 
 const PORTAL_HINT_KEY = 'campusos:last-portal-hint';
-
-/**
- * Purpose: Read the non-sensitive last-portal routing hint from sessionStorage to avoid a blocking session-check flash on refresh.
- * Inputs: None.
- * Outputs: Cached portal route string or null.
- * Side Effects: Reads window.sessionStorage safely.
- */
-function readPortalHint(): string | null {
-  try {
-    return window.sessionStorage.getItem(PORTAL_HINT_KEY);
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Purpose: Save or clear the non-sensitive last-portal routing hint in sessionStorage.
@@ -197,10 +116,9 @@ function writePortalHint(route: string | null): void {
  * Outputs: Authenticated portal App or SwissAuthCard sign-in view.
  * Side Effects: Checks /api/auth/csrf and /api/auth/me in parallel; stores only a non-sensitive UI route hint in sessionStorage; posts credentials to /api/auth/login on form submit.
  */
-function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => void; onBackToWebsite?: () => void }) {
-  const initialHint = readPortalHint();
+function RootGateway({ onBackToWebsite }: { onRoute?: (path: string) => void; onBackToWebsite?: () => void }) {
   const [checking, setChecking] = useState(false);
-  const [delegateToAdmin, setDelegateToAdmin] = useState(() => initialHint === '/admin');
+  const [authedSession, setAuthedSession] = useState<{ portal: PortalMode; roles: string[] } | null>(null);
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -209,26 +127,10 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
   const [showForgot, setShowForgot] = useState(false);
 
   /**
-   * Purpose: Resolve the authenticated actor's target portal path.
-   * Inputs: Verified PortalActor from /api/auth/me.
-   * Outputs: Target pathname string.
-   * Side Effects: None.
-   */
-  const resolveActorRoute = useCallback((actor: PortalActor): string => {
-    if (window.location.pathname.split('/')[1] === 'finance') return '/finance';
-    if (isStudentOnly(actor) && !actor.mustChangePassword) return '/student/dashboard';
-    if (isParentOnly(actor) && !actor.mustChangePassword) return '/parent/overview';
-    if (isExamOnly(actor) && !actor.mustChangePassword) return '/exam';
-    if (isFacultyOnly(actor) && !actor.mustChangePassword) return '/faculty';
-    if (isLibraryOnly(actor) && !actor.mustChangePassword) return '/library';
-    return '/admin';
-  }, []);
-
-  /**
-   * Purpose: Fetch CSRF token and verify server session in parallel without blocking initial paint when a cached route hint exists.
+   * Purpose: Fetch CSRF token and verify server session in parallel, delegating directly to the user's owning portal inside /erp without exposing portal URLs.
    * Inputs: Optional showSpinner boolean (true only after explicit login submission).
    * Outputs: Promise<void>.
-   * Side Effects: Updates csrf, delegateToAdmin, sessionStorage hint, and triggers navigation.
+   * Side Effects: Clears or updates non-sensitive sessionStorage hint and transitions to App state.
    */
   const checkSession = useCallback(async (showSpinner = false) => {
     if (showSpinner) setChecking(true);
@@ -239,31 +141,27 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
       ]);
       if (meResult.status !== 'fulfilled') {
         writePortalHint(null);
-        setDelegateToAdmin(false);
+        setAuthedSession(null);
         return;
       }
-      const target = resolveActorRoute(meResult.value);
-      writePortalHint(target);
-      if (target === '/admin' || target === '/finance') {
-        setDelegateToAdmin(true);
-        return;
+      const userRoles = (meResult.value.assignments ?? []).map((entry) => entry.role);
+      const nextPortal = resolveDefaultPortal(userRoles);
+      writePortalHint('/erp');
+      if (window.location.pathname !== '/erp' || window.location.hash) {
+        window.history.replaceState(null, '', '/erp');
       }
-      onRoute(target);
+      setAuthedSession({ portal: nextPortal, roles: userRoles });
     } catch {
       writePortalHint(null);
-      setDelegateToAdmin(false);
+      setAuthedSession(null);
     } finally {
       if (showSpinner) setChecking(false);
     }
-  }, [onRoute, resolveActorRoute]);
+  }, []);
 
   useEffect(() => {
-    if (initialHint && initialHint !== '/admin' && initialHint !== '/finance' && window.location.pathname.startsWith('/erp')) {
-      onRoute(initialHint);
-      return;
-    }
     void checkSession(false);
-  }, [checkSession, initialHint, onRoute]);
+  }, [checkSession]);
 
   async function handleLogin(event: FormEvent) {
     event.preventDefault();
@@ -284,7 +182,9 @@ function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => 
     }
   }
 
-  if (delegateToAdmin) return <App />;
+  if (authedSession) {
+    return <App initialPortal={authedSession.portal} initialRoles={authedSession.roles} />;
+  }
 
   if (showFacultyRegister) {
     return (

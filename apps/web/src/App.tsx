@@ -21,13 +21,12 @@ const ParentPortal = lazy(portalLoaders.parent);
 const ExamPortal = lazy(portalLoaders.exam);
 const CommunicationPortal = lazy(portalLoaders.comm);
 
-type PortalMode = 'admin' | 'faculty' | 'student' | 'library' | 'parent' | 'exam' | 'finance' | 'comm';
-const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'CLASS_MENTOR']);
+export type PortalMode = 'admin' | 'faculty' | 'student' | 'library' | 'parent' | 'exam' | 'finance' | 'comm';
 
 /**
- * Purpose: Resolve explicit portal selection from browser pathname or URL hash.
+ * Purpose: Resolve an explicit portal target from pathname/hash when a user visits a direct link.
  * Inputs: None.
- * Outputs: PortalMode when explicitly targeted (/admin, /student, /library, /parent, /exam, or hash), otherwise null.
+ * Outputs: PortalMode when explicitly targeted, otherwise null.
  * Side Effects: Reads window.location.pathname and window.location.hash.
  */
 function readExplicitPortal(): PortalMode | null {
@@ -45,70 +44,142 @@ function readExplicitPortal(): PortalMode | null {
 }
 
 /**
- * Purpose: Root ERP portal shell routing users across Administration, Student, Library, Parent, and Examination Cell portals using one unified topbar switcher.
- * Inputs: None.
- * Outputs: Active portal React element with role-scoped portalSwitcher.
- * Side Effects: Checks /api/auth/me for role-scoped switching and updates URL on portal switches.
+ * Purpose: Determine whether an authenticated user's verified roles allow opening the requested portal chunk.
+ * Inputs: target PortalMode and verified role list from /api/auth/me.
+ * Outputs: Boolean true when authorized; false triggers immediate redirect to main college website (/).
+ * Side Effects: None.
  */
-export default function App() {
-  const [portal, setPortal] = useState<PortalMode>(() => readExplicitPortal() ?? 'admin');
-  const [roles, setRoles] = useState<string[]>(() => {
-    try {
-      const raw = window.sessionStorage.getItem('campusos:admin-user-hint');
-      if (!raw) return [];
-      const parsed = JSON.parse(raw) as { assignments?: Array<{ role: string }> };
-      return (parsed.assignments ?? []).map((entry) => entry.role);
-    } catch {
-      return [];
-    }
-  });
+export function canAccessPortal(target: PortalMode, roles: string[]): boolean {
+  if (roles.includes('IT_CELL_ADMIN')) return true;
+  if (roles.length === 0) return false;
+  switch (target) {
+    case 'admin':
+      return roles.some((r) => ['PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(r));
+    case 'faculty':
+      return roles.some((r) => ['PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR'].includes(r));
+    case 'student':
+      return roles.includes('STUDENT');
+    case 'parent':
+      return roles.includes('PARENT');
+    case 'exam':
+      return roles.some((r) => ['EXAM_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'STUDENT'].includes(r));
+    case 'finance':
+      return roles.includes('STAFF');
+    case 'library':
+      return roles.some((r) => ['STAFF', 'FACULTY', 'HOD', 'DEAN', 'PRINCIPAL', 'STUDENT'].includes(r));
+    case 'comm':
+      return roles.some((r) => ['PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR', 'EXAM_ADMIN', 'STAFF', 'STUDENT'].includes(r));
+    default:
+      return false;
+  }
+}
 
+/**
+ * Purpose: Choose the default owning portal for an authenticated user based on verified server roles.
+ * Inputs: Verified role list from /api/auth/me.
+ * Outputs: Target PortalMode string.
+ * Side Effects: None.
+ */
+export function resolveDefaultPortal(roles: string[]): PortalMode {
+  if (roles.includes('IT_CELL_ADMIN') || roles.includes('PRINCIPAL') || roles.includes('CLASS_MENTOR')) return 'admin';
+  if (roles.includes('EXAM_ADMIN')) return 'exam';
+  if (roles.includes('DEAN') || roles.includes('HOD') || roles.includes('FACULTY')) return 'faculty';
+  if (roles.includes('STUDENT')) return 'student';
+  if (roles.includes('PARENT')) return 'parent';
+  return 'library';
+}
+
+/**
+ * Purpose: Root ERP portal shell with auth-first gate & stealth /erp URL handling.
+ * - Verifies /api/auth/me BEFORE downloading any lazy portal JS chunk (prevents stuck "Loading portal…" on unauthorized/stale routes).
+ * - Immediately redirects unauthenticated or unauthorized direct portal URLs (/admin, /faculty, etc.) back to the main college website (/).
+ * - Keeps active portal strictly in React state so /admin, /student, etc. never stay exposed in the browser URL bar.
+ * Inputs: Optional initialPortal and initialRoles passed by RootGateway after login.
+ * Outputs: Active portal React element or lightweight verifying state.
+ * Side Effects: Calls /api/auth/me when uninitialized; replaces browser URL with /erp; redirects unauthorized visitors to /.
+ */
+export default function App({
+  initialPortal,
+  initialRoles,
+}: {
+  initialPortal?: PortalMode;
+  initialRoles?: string[];
+}) {
+  const hasSeed = Boolean(initialPortal && initialRoles && initialRoles.length > 0);
+  const [portal, setPortal] = useState<PortalMode>(() => initialPortal ?? resolveDefaultPortal(initialRoles ?? []));
+  const [roles, setRoles] = useState<string[]>(() => initialRoles ?? []);
+  const [authorized, setAuthorized] = useState<boolean>(hasSeed);
+
+  // Clear any one-shot chunk reload guard once the shell mounts cleanly so future deploys recover automatically.
   useEffect(() => {
-    const syncFromLocation = () => {
-      const explicit = readExplicitPortal();
-      setPortal(explicit ?? 'admin');
-    };
-    window.addEventListener('popstate', syncFromLocation);
-    window.addEventListener('hashchange', syncFromLocation);
-    return () => {
-      window.removeEventListener('popstate', syncFromLocation);
-      window.removeEventListener('hashchange', syncFromLocation);
-    };
+    try {
+      window.sessionStorage.removeItem('campusos:chunk-reload-attempted');
+    } catch {
+      // Ignore storage errors.
+    }
   }, []);
 
+  // Keep the browser URL bar cleanly at /erp so internal portal paths are never exposed.
   useEffect(() => {
+    if (!authorized) return;
+    if (window.location.pathname !== '/erp' || window.location.hash) {
+      window.history.replaceState(null, '', '/erp');
+    }
+  }, [authorized, portal]);
+
+  useEffect(() => {
+    if (hasSeed) return;
     let active = true;
-    const syncRoles = () => {
+    const requested = readExplicitPortal();
+
+    const redirectToWebsite = () => {
+      try {
+        window.sessionStorage.removeItem('campusos:admin-user-hint');
+        window.sessionStorage.removeItem('campusos:last-portal-hint');
+      } catch {
+        // Ignore storage errors.
+      }
+      window.location.replace('/');
+    };
+
+    const verifyAndRoute = () => {
       fetch('/api/auth/me', { credentials: 'include' })
         .then((res) => (res.ok ? res.json() : null))
         .then((payload: { data?: { assignments?: Array<{ role: string }> } } | null) => {
           if (!active) return;
           const userRoles = (payload?.data?.assignments ?? []).map((entry) => entry.role);
+          if (userRoles.length === 0) {
+            redirectToWebsite();
+            return;
+          }
+          if (requested && !canAccessPortal(requested, userRoles)) {
+            redirectToWebsite();
+            return;
+          }
+          const nextPortal = requested ?? resolveDefaultPortal(userRoles);
           setRoles(userRoles);
-          if (!readExplicitPortal() && userRoles.length > 0 && !userRoles.some((role) => ADMIN_ROLES.has(role))) {
-            let nextPortal: PortalMode = 'library';
-            if (userRoles.includes('EXAM_ADMIN')) nextPortal = 'exam';
-            else if (userRoles.includes('STUDENT')) nextPortal = 'student';
-            else if (userRoles.includes('PARENT')) nextPortal = 'parent';
-            else if (userRoles.includes('DEAN') || userRoles.includes('HOD') || userRoles.includes('FACULTY')) nextPortal = 'faculty';
-            setPortal(nextPortal);
-            if (window.location.pathname.startsWith('/erp')) {
-              window.history.replaceState(null, '', `/${nextPortal}`);
-            }
+          setPortal(nextPortal);
+          setAuthorized(true);
+          if (window.location.pathname !== '/erp' || window.location.hash) {
+            window.history.replaceState(null, '', '/erp');
           }
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (active) redirectToWebsite();
+        });
     };
-    syncRoles();
-    window.addEventListener('campusos:auth-changed', syncRoles);
+
+    verifyAndRoute();
+    window.addEventListener('campusos:auth-changed', verifyAndRoute);
     return () => {
       active = false;
-      window.removeEventListener('campusos:auth-changed', syncRoles);
+      window.removeEventListener('campusos:auth-changed', verifyAndRoute);
     };
-  }, []);
+  }, [hasSeed]);
 
   // Keep browser document.title synced with the active portal when switching.
   useEffect(() => {
+    if (!authorized) return;
     const titles: Record<PortalMode, string> = {
       admin: 'CampusOS | Admin Portal',
       faculty: 'CampusOS | Faculty Portal',
@@ -120,40 +191,44 @@ export default function App() {
       comm: 'CampusOS | Communication Desk',
     };
     document.title = titles[portal] ?? 'CampusOS | College ERP';
-  }, [portal]);
+  }, [portal, authorized]);
 
   // Warm sibling portal chunks once after idle for IT_CELL_ADMIN so switching portals feels instantaneous.
   useEffect(() => {
-    if (!roles.includes('IT_CELL_ADMIN')) return;
+    if (!authorized || !roles.includes('IT_CELL_ADMIN')) return;
     const timer = window.setTimeout(() => {
       (Object.keys(portalLoaders) as PortalMode[]).forEach((key) => {
         if (key !== portal) void portalLoaders[key]().catch(() => undefined);
       });
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [roles, portal]);
+  }, [authorized, roles, portal]);
 
   /**
-   * Purpose: Switch the active portal view with startTransition so React keeps UI responsive instead of flashing a blocking fallback.
+   * Purpose: Switch the active portal purely in React state (keeping the URL bar cleanly at /erp).
    * Inputs: next target PortalMode.
    * Outputs: None.
-   * Side Effects: Updates browser history and triggers non-blocking portal transition.
+   * Side Effects: Triggers non-blocking portal transition without exposing portal paths in URL.
    */
   function switchPortal(next: PortalMode) {
-    const targetPath = next === 'admin' ? '/admin' : `/${next}`;
-    if (window.location.pathname !== targetPath) {
-      window.history.pushState(null, '', targetPath);
+    if (!canAccessPortal(next, roles)) {
+      window.location.replace('/');
+      return;
+    }
+    if (window.location.pathname !== '/erp' || window.location.hash) {
+      window.history.replaceState(null, '', '/erp');
     }
     startTransition(() => {
       setPortal(next);
     });
   }
 
+  if (!authorized) {
+    return <LoadingState message="Verifying access…" />;
+  }
+
   const isItCellAdmin = roles.includes('IT_CELL_ADMIN');
   const portalSwitcher: PortalSwitchOption[] = [];
-  // Only IT_CELL_ADMIN receives cross-portal switching (including standalone Comm Desk).
-  // All other roles use the embedded Communication section inside their own portal sidebar
-  // so they never leave their portal or lose context when navigating back.
   if (isItCellAdmin) {
     portalSwitcher.push(
       { id: 'admin', label: 'Admin', active: portal === 'admin', onClick: () => switchPortal('admin') },

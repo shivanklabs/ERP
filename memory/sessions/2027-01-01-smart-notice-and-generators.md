@@ -43,3 +43,9 @@
 - **Gap #2 (`nishta-exam`):** Scoped `FACULTY` in `listResults` strictly to `facultyDepartmentIds(actor)` (`403` when unassigned).
 - **Gap #3 (`apps/api` & `shivank-admin`):** Replaced login & `/forgot/request` account-enumerating errors with generic messages; updated `adminHttp.test.ts`; bumped generated temporary passwords from `6` to `10` characters in `routes.ts`, `facultyAccountRequestRoutes.ts`, and `facultyReplacementRoutes.ts`.
 - **Gap #4 (`shivank-admin`):** Added `requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR')` to `GET /api/admin/programs` and `GET /api/admin/academic-terms`.
+
+## Stealth `/erp` Routing & Unauthorized Website Redirect (2027-01-01)
+- `apps/web/src/App.tsx`: Verifies `/api/auth/me` and `canAccessPortal(requested, roles)` **before** downloading any lazy portal JS chunk (fixes stuck `"Loading portal…"` on `/admin` after deploys or unauthorized pokes); redirects unauthenticated or wrong-role direct portal URLs straight to `/` (`window.location.replace('/')`); hides active portal path cleanly behind `/erp` via `history.replaceState`; clears `campusos:chunk-reload-attempted` after clean mount.
+- `apps/web/src/main.tsx`: Removed stale `sessionStorage` jump-to-`/admin` shortcut and dead route helpers; `RootGateway` delegates directly to `<App initialPortal initialRoles />` at `/erp`.
+- `modules/dev-student/frontend/src/StudentPortal.tsx`: Keeps tab navigation purely in React state (no `/student/...` URL push).
+- `modules/yash-finance/frontend/src/FinancePortal.tsx`: Logout redirects to `/erp` instead of `/finance`.
