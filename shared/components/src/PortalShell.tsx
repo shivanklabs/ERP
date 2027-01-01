@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { SwissIcon, type SwissIconName } from './Icons';
 import { SwissBrand } from './Primitives';
+import { QuickSearchModal, type QuickSearchResultItem } from './QuickSearchModal';
 import { SearchSuggestInput, type SearchSuggestionItem } from './SearchSuggestInput';
 
 export type NavItemSpec = {
@@ -58,6 +59,7 @@ export function PortalShell({
   searchPlaceholder = 'Search this page',
   searchSuggestions,
   onSearchSelect,
+  onQuickSearchSelect,
   portalSwitcher,
   onNotificationsClick,
   hasUnreadNotifications = false,
@@ -82,6 +84,7 @@ export function PortalShell({
   searchPlaceholder?: string;
   searchSuggestions?: SearchSuggestionItem[];
   onSearchSelect?: (item: SearchSuggestionItem) => void;
+  onQuickSearchSelect?: (item: QuickSearchResultItem) => void;
   portalSwitcher?: PortalSwitchOption[];
   onNotificationsClick?: () => void;
   hasUnreadNotifications?: boolean;
@@ -92,6 +95,18 @@ export function PortalShell({
   children: ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setQuickOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   /**
    * Purpose: Select a navigation item and close the mobile drawer when active.
@@ -210,6 +225,18 @@ export function PortalShell({
               )
             )}
 
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-label="Open quick search (Ctrl+K)"
+              title="Quick Search (Ctrl+K)"
+              onClick={() => setQuickOpen(true)}
+              style={{ height: 36, color: 'var(--ink-muted)' }}
+            >
+              <SwissIcon name="search" size={14} />
+              <span className="quick-search-kbd">Ctrl+K</span>
+            </button>
+
             {onNotificationsClick && (
               <button
                 type="button"
@@ -245,6 +272,15 @@ export function PortalShell({
 
         <main className="content">{children}</main>
       </div>
+
+      <QuickSearchModal
+        open={quickOpen}
+        onClose={() => setQuickOpen(false)}
+        onSelectItem={(item) => {
+          if (onQuickSearchSelect) onQuickSearchSelect(item);
+          else if (onSearchChange) onSearchChange(item.title);
+        }}
+      />
 
       {toast && (
         <div className="toast" role="status">

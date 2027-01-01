@@ -10,6 +10,15 @@ export {
   type SearchSuggestionItem,
 } from './SearchSuggestInput';
 export {
+  ProfileDetailDrawer,
+  type ProfileDrawerField,
+  type ProfileDrawerAction,
+} from './ProfileDetailDrawer';
+export {
+  QuickSearchModal,
+  type QuickSearchResultItem,
+} from './QuickSearchModal';
+export {
   DialogModal,
   EmptyState,
   FilterToolbar,

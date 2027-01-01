@@ -334,11 +334,13 @@ export function EmptyState({
   detail,
   title,
   description,
+  action,
 }: {
   message?: string;
   detail?: string;
   title?: string;
   description?: string;
+  action?: ReactNode;
 }) {
   const heading = message ?? title ?? '';
   const body = detail ?? description;
@@ -346,6 +348,7 @@ export function EmptyState({
     <div className="empty-state">
       <div className="empty-title">{heading}</div>
       {body && <div className="empty-detail">{body}</div>}
+      {action && <div style={{ marginTop: 12 }}>{action}</div>}
     </div>
   );
 }

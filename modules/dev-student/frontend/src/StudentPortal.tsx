@@ -478,6 +478,34 @@ function DashboardView({
         }
       />
 
+      <div className="todays-focus-strip" aria-label="Today's quick actions">
+        <div>
+          <div className="todays-focus-label">Today&apos;s Focus</div>
+          <div className="secondary-text tabular-nums" style={{ fontSize: 12.5 }}>
+            Attendance: <strong>{data.metrics.overallAttendancePercent !== null ? `${data.metrics.overallAttendancePercent}%` : '—'}</strong>
+            {' · '}
+            {data.metrics.pendingAssignments} pending assignment(s)
+            {' · '}
+            {data.announcements.length} notice(s)
+          </div>
+        </div>
+        <div className="todays-focus-actions">
+          <button className="btn btn-sm btn-primary" type="button" onClick={() => setQrOpenTick((n) => n + 1)}>
+            Scan QR / PIN
+          </button>
+          <button className="btn btn-sm" type="button" onClick={() => onNavigate('attendance')}>
+            Today&apos;s Schedule
+          </button>
+          <button
+            className="btn btn-sm"
+            type="button"
+            onClick={() => document.getElementById('student-notices-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          >
+            Notices ({data.announcements.length})
+          </button>
+        </div>
+      </div>
+
       <Suspense fallback={null}>
         <StudentQrAttendanceView csrf={csrf} openRequestTick={qrOpenTick} />
       </Suspense>
@@ -538,7 +566,7 @@ function DashboardView({
       </div>
 
       <div className="swiss-grid-12" style={{ marginBottom: 0 }}>
-        <div className="col-6">
+        <div className="col-6" id="student-notices-section">
           <SectionBlock
             title="Notices & Updates"
             caption="Campus announcements and examination alerts"

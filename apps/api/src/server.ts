@@ -19,6 +19,7 @@ import { startNotificationOutboxWorker, stopNotificationOutboxWorker } from '../
 import { createCompressionMiddleware } from './middleware/compression.js';
 import { InMemoryCacheAdapter, type CacheAdapter } from '../../../shared/auth/backend/cacheAdapter.js';
 import { authRouter } from './routes/auth.js';
+import { quickSearchRouter } from './routes/quickSearch.js';
 import { createWebsitePublicRouter } from '../../../modules/shivank-admin/backend/src/websitePublicRoutes.js';
 import { createFacultyAccountRequestPublicRouter } from '../../../modules/shivank-admin/backend/src/facultyAccountRequestRoutes.js';
 import { adminRouter } from '../../../modules/shivank-admin/backend/src/routes.js';
@@ -368,6 +369,7 @@ app.get('/api/health', async (_req, res) => {
   });
 });
 app.use('/api/auth', authRouter);
+app.use('/api/quick-search', quickSearchRouter);
 app.use('/api/public', createWebsitePublicRouter(publicInquiryLimiter));
 app.use('/api/public', createFacultyAccountRequestPublicRouter(publicInquiryLimiter));
 app.use('/api/admin', adminRouter);

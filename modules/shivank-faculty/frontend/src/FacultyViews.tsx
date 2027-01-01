@@ -212,7 +212,7 @@ export function FacultyDashboardView({
 }: {
   api: ApiRequestFn;
   manifest: WorkspaceManifest;
-  onNavigate: (id: WorkspaceManifest['navigation'][number]['id']) => void;
+  onNavigate: (id: WorkspaceManifest['navigation'][number]['id'] | 'communication' | 'hod_control') => void;
 }) {
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [deptSummary, setDeptSummary] = useState<Array<{
@@ -318,6 +318,34 @@ export function FacultyDashboardView({
           You are viewing the Faculty Portal with direct IT Cell Admin access. All sensitive operations are audited.
         </InlineNotice>
       )}
+
+      <div className="todays-focus-strip" aria-label="Today's quick actions">
+        <div>
+          <div className="todays-focus-label">Today&apos;s Focus</div>
+          <div className="secondary-text" style={{ fontSize: 12.5 }}>
+            {['HOD', 'DEAN', 'PRINCIPAL', 'IT_CELL_ADMIN'].includes(manifest.highestRole)
+              ? 'Manage your department, courses, approvals, or start attendance in one click.'
+              : `${data?.metrics.todayClassesCount ?? 0} class(es) scheduled · Start QR attendance or message your class directly.`}
+          </div>
+        </div>
+        <div className="todays-focus-actions">
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => onNavigate('attendance')}>
+            Start QR Attendance
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => onNavigate('communication')}>
+            Send Class Notice
+          </button>
+          {['HOD', 'DEAN', 'PRINCIPAL', 'IT_CELL_ADMIN'].includes(manifest.highestRole) && (
+            <button type="button" className="btn btn-sm" onClick={() => onNavigate('hod_control')}>
+              Open My Department
+            </button>
+          )}
+          <button type="button" className="btn btn-sm" onClick={() => onNavigate('timetable')}>
+            Timetable
+          </button>
+        </div>
+      </div>
+
       {manifest.capabilities.students.read && (
         <div style={{ marginBottom: 16 }}>
           <SectionBlock

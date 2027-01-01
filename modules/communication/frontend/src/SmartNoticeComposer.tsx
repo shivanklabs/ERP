@@ -337,7 +337,7 @@ export function SmartNoticeComposer({
       onNotice(
         res.status === 'PENDING_HOD'
           ? `Submitted for HOD approval (${res.refNumber || 'Pending'}).`
-          : `Sent${res.refNumber ? ` (${res.refNumber})` : ''} to ${res.recipientsCount} recipient(s) via live portal + Outbox.`,
+          : `Sent${res.refNumber ? ` (${res.refNumber})` : ''} to ${res.recipientsCount} recipient(s) · alerts queued.`,
       );
       setTitle('');
       setRawBody('');

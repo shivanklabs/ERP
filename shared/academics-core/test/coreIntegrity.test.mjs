@@ -190,4 +190,71 @@ describe('Batch 1 & Batch 3 Security Regression Guards', () => {
     assert.match(qrView, /campusos:qr-feature-hint-seen:v1/);
     assert.match(qrView, /Refresh Live Sessions/);
   });
+
+  it('returns full department profile cards (leadership, staffDetails, student contact/guardian/attendance) without clipped directory tables', () => {
+    const catalogSrc = readFileSync(new URL('../departmentCatalog.ts', import.meta.url), 'utf8');
+    const adminRoutes = readFileSync(new URL('../../../modules/shivank-admin/backend/src/routes.ts', import.meta.url), 'utf8');
+    const hodRoutes = readFileSync(new URL('../../../modules/shivank-faculty/backend/src/hodManagementRoutes.ts', import.meta.url), 'utf8');
+    const adminDepts = readFileSync(new URL('../../../modules/shivank-admin/frontend/src/admin/AdminDepartmentsView.tsx', import.meta.url), 'utf8');
+    const catalogUi = readFileSync(new URL('../../../modules/shivank-admin/frontend/src/admin/DepartmentCatalogPanel.tsx', import.meta.url), 'utf8');
+
+    assert.match(catalogSrc, /leadership:\s*\{\s*hod,\s*deans\s*\}/);
+    assert.match(catalogSrc, /AttendanceRecord\.aggregate/);
+    assert.match(catalogSrc, /guardianContactName/);
+    assert.match(catalogSrc, /guardianPhone/);
+    assert.match(catalogSrc, /currentAddress/);
+    assert.match(adminRoutes, /\.select\('_id loginId displayName email avatarUrl status assignments staffDetails'\)/);
+    assert.match(hodRoutes, /\.select\('_id loginId displayName email avatarUrl status assignments staffDetails'\)/);
+    assert.doesNotMatch(hodRoutes, /\.select\([^)]*passwordHash/);
+    assert.match(adminDepts, /Open Department/);
+    assert.doesNotMatch(adminDepts, /<th>Programs<\/th>/);
+    assert.match(catalogUi, /StaffSummaryCard/);
+    assert.match(catalogUi, /StudentSummaryCard/);
+    assert.match(catalogUi, /ProfileDetailDrawer/);
+    assert.match(catalogUi, /1\. Department Leadership/);
+    assert.match(catalogUi, /6\. Students/);
+    assert.match(catalogUi, /\+ Add First Program/);
+  });
+
+  it('enforces strict RBAC isolation in Quick Search (student, faculty, HOD, admin) and excludes passwordHash', async () => {
+    const qsSrc = readFileSync(new URL('../../../apps/api/src/routes/quickSearch.ts', import.meta.url), 'utf8');
+    assert.match(qsSrc, /requireAuthenticated/);
+    assert.doesNotMatch(qsSrc, /\.select\([^)]*passwordHash/);
+    assert.match(qsSrc, /CourseTeachingBinding/);
+    assert.match(qsSrc, /limit\(5\)/);
+
+    const { resolveQuickSearchScope } = await import('../../../apps/api/src/routes/quickSearch.ts');
+    const deptA = '507f1f77bcf86cd799439011';
+
+    assert.equal(
+      resolveQuickSearchScope({ id: '1', loginId: 'IT1', displayName: 'Admin', assignments: [{ role: 'IT_CELL_ADMIN' }] }).tier,
+      'college',
+    );
+    const hodScope = resolveQuickSearchScope({
+      id: '2',
+      loginId: 'HOD1',
+      displayName: 'HOD A',
+      assignments: [{ role: 'HOD', departmentId: deptA }],
+    });
+    assert.equal(hodScope.tier, 'department');
+    assert.deepEqual(hodScope.departmentIds, [deptA]);
+
+    assert.equal(
+      resolveQuickSearchScope({ id: '3', loginId: 'HOD2', displayName: 'Unassigned HOD', assignments: [{ role: 'HOD' }] }).tier,
+      'none',
+    );
+    assert.equal(
+      resolveQuickSearchScope({ id: '4', loginId: 'FAC1', displayName: 'Faculty', assignments: [{ role: 'FACULTY', departmentId: deptA }] }).tier,
+      'faculty',
+    );
+    const stuScope = resolveQuickSearchScope({
+      id: '5',
+      loginId: 'STU1',
+      displayName: 'Student',
+      studentId: 'STU-2026-001',
+      assignments: [{ role: 'STUDENT', classId: 'BCA-2026-A' }],
+    });
+    assert.equal(stuScope.tier, 'student');
+    assert.equal(stuScope.studentId, 'STU-2026-001');
+  });
 });
