@@ -91,7 +91,7 @@ function actorDepartmentIds(actor: Actor): string[] {
 function generateSixCharPassword(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
   let result = '';
-  for (let i = 0; i < 6; i += 1) {
+  for (let i = 0; i < 10; i += 1) {
     result += alphabet[randomInt(alphabet.length)];
   }
   return result;

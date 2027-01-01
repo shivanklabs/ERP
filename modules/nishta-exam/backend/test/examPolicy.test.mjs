@@ -181,3 +181,9 @@ test('examNoticeGenerators persists seating via withTransaction, updates AdmitCa
   assert.match(src, /expectedResultDate: parsedDate/);
   assert.doesNotMatch(src, /audienceScope:/);
 });
+
+test('listResults scopes FACULTY strictly to assigned departments (Gap #2)', () => {
+  const src = readFileSync(new URL('../src/examMarksResultService.ts', import.meta.url), 'utf8');
+  assert.match(src, /const deptIds = facultyDepartmentIds\(actor\);/);
+  assert.match(src, /filter\.departmentId = \{ \$in: deptIds \};/);
+});

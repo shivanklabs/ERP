@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { canReadStudentLibraryFineLedger } from '../src/contracts.ts';
 import {
   buildCsvDocument,
   computeOverdueWithPolicy,
@@ -67,5 +68,30 @@ describe('saurabh-library CSV import & export safety', () => {
     assert.equal(escapeCsvCell('@SUM(A1)'), `"'@SUM(A1)"`);
     const doc = buildCsvDocument(['Book', 'Fine'], [['=evil', 25]]);
     assert.ok(doc.includes(`"'=evil"`));
+  });
+});
+
+describe('saurabh-library fine ledger authorization (Gap #1)', () => {
+  it('blocks cross-department faculty and unverified STAFF while allowing self, admin, verified finance, and dept leaders', () => {
+    assert.equal(canReadStudentLibraryFineLedger({
+      isSelfStudent: false, isAdminOrPrincipal: false, isVerifiedFinanceStaff: false,
+      scopedDepartmentIds: ['dept-mech'], targetDepartmentId: 'dept-bca',
+    }), false);
+    assert.equal(canReadStudentLibraryFineLedger({
+      isSelfStudent: false, isAdminOrPrincipal: false, isVerifiedFinanceStaff: false,
+      scopedDepartmentIds: [], targetDepartmentId: 'dept-bca',
+    }), false);
+    assert.equal(canReadStudentLibraryFineLedger({
+      isSelfStudent: true, isAdminOrPrincipal: false, isVerifiedFinanceStaff: false,
+      scopedDepartmentIds: [], targetDepartmentId: 'dept-bca',
+    }), true);
+    assert.equal(canReadStudentLibraryFineLedger({
+      isSelfStudent: false, isAdminOrPrincipal: false, isVerifiedFinanceStaff: true,
+      scopedDepartmentIds: [], targetDepartmentId: 'dept-bca',
+    }), true);
+    assert.equal(canReadStudentLibraryFineLedger({
+      isSelfStudent: false, isAdminOrPrincipal: false, isVerifiedFinanceStaff: false,
+      scopedDepartmentIds: ['dept-bca'], targetDepartmentId: 'dept-bca',
+    }), true);
   });
 });

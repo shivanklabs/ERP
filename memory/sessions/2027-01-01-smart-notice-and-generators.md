@@ -37,3 +37,9 @@
 - **Root cause:** PR #120 added `"shared/academics-core"` to root `package.json` `workspaces`, leaving `package-lock.json` out of sync. Render's `npm ci --include=dev` failed on both PR #120 and PR #121 (`Missing: @college-erp/shared-academics-core@0.1.0 from lock file`), leaving live Render stuck on the pre-PR-#120 build (`{"data":{"status":"ok"}}`).
 - **Fix:** Ran `npm install --package-lock-only` (+10/-1 lines in `package-lock.json` strictly registering `@college-erp/shared-academics-core`). Zero new dependencies or version bumps.
 - **Verification:** `npm ci --dry-run --include=dev` exits `0`; `198` compiled JS files in `apps/api/dist` have `0` missing relative imports.
+
+## Red-Team Security Hardening Follow-Up (2027-01-01)
+- **Gap #1 (`saurabh-library`):** Restricted `getFinanceContractForStudent` via pure `canReadStudentLibraryFineLedger` (blocks cross-dept `FACULTY` and unverified `STAFF`; allows self, `IT_CELL_ADMIN`, `PRINCIPAL`, verified `FinanceAccess`, or owning-dept `HOD`/`DEAN`/`DepartmentLibrarian`).
+- **Gap #2 (`nishta-exam`):** Scoped `FACULTY` in `listResults` strictly to `facultyDepartmentIds(actor)` (`403` when unassigned).
+- **Gap #3 (`apps/api` & `shivank-admin`):** Replaced login & `/forgot/request` account-enumerating errors with generic messages; updated `adminHttp.test.ts`; bumped generated temporary passwords from `6` to `10` characters in `routes.ts`, `facultyAccountRequestRoutes.ts`, and `facultyReplacementRoutes.ts`.
+- **Gap #4 (`shivank-admin`):** Added `requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR')` to `GET /api/admin/programs` and `GET /api/admin/academic-terms`.

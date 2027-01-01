@@ -49,7 +49,7 @@ const termUpdateSchema = z.object({
 }).strict();
 
 // Programs CRUD
-academicStructureRouter.get('/programs', async (req, res, next) => {
+academicStructureRouter.get('/programs', requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR'), async (req, res, next) => {
   try {
     const filter: Record<string, unknown> = { deletedAt: null };
     if (typeof req.query.departmentId === 'string' && mongoose.isValidObjectId(req.query.departmentId)) {
@@ -133,7 +133,7 @@ academicStructureRouter.delete('/programs/:id', requireAnyRole('IT_CELL_ADMIN', 
 });
 
 // AcademicTerms CRUD
-academicStructureRouter.get('/academic-terms', async (_req, res, next) => {
+academicStructureRouter.get('/academic-terms', requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR'), async (_req, res, next) => {
   try {
     const items = await AcademicTerm.find({ deletedAt: null }).sort({ startDate: -1 }).lean();
     res.setHeader('Cache-Control', 'private, max-age=30');
