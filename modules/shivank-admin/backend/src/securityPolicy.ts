@@ -202,19 +202,16 @@ export function normalizeValidPhone(phone: string): string | null {
   return digits;
 }
 
-const PROTECTED_TEST_PURGE_LOGINS = new Set(['ADMIN01', 'DEV', 'STU-71F87637']);
-const PROTECTED_TEST_PURGE_STUDENT_IDS = new Set(['150499']);
+const PROTECTED_TEST_PURGE_LOGINS = new Set(['ADMIN01']);
 
 /**
- * Purpose: Check whether a loginId or studentId belongs to a hard-coded protected account that can never be test-purged.
- * Inputs: Raw loginId string and optional studentId string.
- * Outputs: Boolean true when account matches ADMIN01, dev, STU-71F87637, or studentId 150499.
+ * Purpose: Check whether a loginId belongs to a hard-coded protected account that can never be deleted.
+ * Inputs: Raw loginId string.
+ * Outputs: Boolean true when account matches ADMIN01 (case-insensitive).
  * Side Effects: None.
  */
-export function isProtectedTestPurgeLoginId(loginId: string, studentId?: string | null): boolean {
-  if (PROTECTED_TEST_PURGE_LOGINS.has(loginId.trim().toUpperCase())) return true;
-  if (studentId && PROTECTED_TEST_PURGE_STUDENT_IDS.has(studentId.trim().toUpperCase())) return true;
-  return false;
+export function isProtectedTestPurgeLoginId(loginId: string, _studentId?: string | null): boolean {
+  return PROTECTED_TEST_PURGE_LOGINS.has(loginId.trim().toUpperCase());
 }
 
 export interface TestPurgeGuardInput {

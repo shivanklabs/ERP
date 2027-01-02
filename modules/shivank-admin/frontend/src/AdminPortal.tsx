@@ -760,8 +760,7 @@ function Users({
       if (!user.allowTestHardDelete) return false;
       if (!user.assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')) return false;
       const loginUpper = target.loginId.trim().toUpperCase();
-      const studentUpper = (target.studentId ?? '').trim().toUpperCase();
-      if (loginUpper === 'ADMIN01' || loginUpper === 'DEV' || loginUpper === 'STU-71F87637' || studentUpper === '150499') return false;
+      if (loginUpper === 'ADMIN01') return false;
       return target._id !== user.id;
     },
     [user],

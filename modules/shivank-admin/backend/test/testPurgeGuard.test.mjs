@@ -10,13 +10,12 @@ const routesSource = readFileSync(resolve(testDir, '../src/routes.ts'), 'utf8');
 const serverSource = readFileSync(resolve(testDir, '../../../../apps/api/src/server.ts'), 'utf8');
 const authSource = readFileSync(resolve(testDir, '../../../../apps/api/src/routes/auth.ts'), 'utf8');
 
-test('isProtectedTestPurgeLoginId matches ADMIN01 and dev case-insensitively', () => {
+test('isProtectedTestPurgeLoginId locks ADMIN01 case-insensitively and allows deleting non-ADMIN01 accounts', () => {
   assert.equal(isProtectedTestPurgeLoginId('ADMIN01'), true);
   assert.equal(isProtectedTestPurgeLoginId('admin01'), true);
-  assert.equal(isProtectedTestPurgeLoginId('dev'), true);
-  assert.equal(isProtectedTestPurgeLoginId(' DEV '), true);
-  assert.equal(isProtectedTestPurgeLoginId('STU-71F87637'), true);
-  assert.equal(isProtectedTestPurgeLoginId('ANY-LOGIN', '150499'), true);
+  assert.equal(isProtectedTestPurgeLoginId(' ADMIN01 '), true);
+  assert.equal(isProtectedTestPurgeLoginId('dev'), false);
+  assert.equal(isProtectedTestPurgeLoginId('STU-71F87637', '150499'), false);
   assert.equal(isProtectedTestPurgeLoginId('25BCAFSD009'), false);
   assert.equal(isProtectedTestPurgeLoginId('FAC-CSE-02'), false);
 });
@@ -51,7 +50,7 @@ test('evaluateTestPurgeGuard blocks non-IT_CELL_ADMIN roles with 403', () => {
   }
 });
 
-test('evaluateTestPurgeGuard blocks ADMIN01, dev, self, and last active IT_CELL_ADMIN', () => {
+test('evaluateTestPurgeGuard blocks ADMIN01, self, and last active IT_CELL_ADMIN', () => {
   const base = {
     flagEnabled: true,
     actorRoles: ['IT_CELL_ADMIN'],
@@ -62,7 +61,7 @@ test('evaluateTestPurgeGuard blocks ADMIN01, dev, self, and last active IT_CELL_
     activeItAdminCount: 2,
   };
 
-  for (const protectedLogin of ['ADMIN01', 'admin01', 'dev', 'DEV']) {
+  for (const protectedLogin of ['ADMIN01', 'admin01']) {
     const res = evaluateTestPurgeGuard({ ...base, targetLoginId: protectedLogin });
     assert.equal(res.ok, false);
     if (!res.ok) assert.equal(res.status, 403);
