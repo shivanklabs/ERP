@@ -1,11 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   DialogModal,
   EmptyState,
   InlineNotice,
+  KeepAliveTab,
   PortalShell,
   SwissAuthCard,
+  clearErpNavState,
+  usePersistedPortalNav,
   type NavGroupSpec,
   type PortalSwitchOption,
   type SearchSuggestionItem,
@@ -67,6 +70,12 @@ const GROUP_LABELS: Record<'overview' | 'work' | 'academics' | 'operations', str
   operations: 'Operations',
 };
 
+const ALL_FACULTY_STATIC_NAVS: readonly string[] = [
+  ...Object.keys(RESOURCE_ICONS),
+  'hod_control',
+  'communication',
+];
+
 const HodControlPanel = lazy(() => import('./HodControlPanel'));
 const DynamicCustomModuleView = lazy(() => import('./DynamicCustomModuleView'));
 import type { AssignedCustomModule } from './DynamicCustomModuleView';
@@ -99,7 +108,14 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
   const [authBusy, setAuthBusy] = useState(false);
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
-  const [activeNav, setActiveNav] = useState<string>('dashboard');
+  const {
+    activeTab: activeNav,
+    setActiveTab: setActiveNav,
+    isVisited: isNavVisited,
+    resetNav: resetFacultyNav,
+  } = usePersistedPortalNav<string>('faculty-portal', 'dashboard', ALL_FACULTY_STATIC_NAVS, 6);
+  const activeNavRef = useRef<string>(activeNav);
+  activeNavRef.current = activeNav;
   const [customModules, setCustomModules] = useState<AssignedCustomModule[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestionItem[]>([]);
@@ -194,7 +210,15 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
         setAuthError('');
         setBootstrap(bootBody.data);
         const firstAllowed = bootBody.data.manifest.navigation[0]?.id ?? 'dashboard';
-        setActiveNav((prev) => (bootBody.data.manifest.navigation.some((n) => n.id === prev) ? prev : firstAllowed));
+        const prevNav = activeNavRef.current;
+        const canKeepPrev =
+          prevNav === 'communication' ||
+          prevNav.startsWith('custom:') ||
+          (prevNav === 'hod_control' && ['HOD', 'DEAN', 'PRINCIPAL', 'IT_CELL_ADMIN'].includes(bootBody.data.manifest.highestRole)) ||
+          bootBody.data.manifest.navigation.some((n) => n.id === prevNav);
+        if (!canKeepPrev) {
+          setActiveNav(firstAllowed);
+        }
       }
     } catch (cause) {
       setAuthError(cause instanceof Error ? `Unable to reach the Faculty Portal API: ${cause.message}` : 'Unable to reach the Faculty Portal API.');
@@ -314,6 +338,8 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     } catch {
       // Ignore storage errors.
     }
+    resetFacultyNav();
+    clearErpNavState();
     setBootstrap(null);
     setMustChangePassword(false);
     setCurrentPassword('');
@@ -722,7 +748,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
           </form>
         </DialogModal>
       )}
-      {activeCustomModule ? (
+      {activeCustomModule && (
         <Suspense fallback={<EmptyState message="Loading assigned module…" />}>
           <DynamicCustomModuleView
             api={api}
@@ -730,46 +756,68 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
             onToast={showToast}
           />
         </Suspense>
-      ) : activeNav === 'hod_control' && ['HOD', 'DEAN', 'PRINCIPAL', 'IT_CELL_ADMIN'].includes(bootstrap.manifest.highestRole) ? (
-        <Suspense fallback={<EmptyState message="Loading Department Management…" />}>
-          <HodControlPanel
-            api={api}
-            csrf={csrf}
-            scopeSummary={bootstrap.manifest.scopeSummary}
-            highestRole={bootstrap.manifest.highestRole}
-            onToast={showToast}
-            onModulesChanged={() => { void loadCustomModules(); }}
-          />
-        </Suspense>
-      ) : activeNav === 'communication' ? (
+      )}
+      {['HOD', 'DEAN', 'PRINCIPAL', 'IT_CELL_ADMIN'].includes(bootstrap.manifest.highestRole) && (
+        <KeepAliveTab active={activeNav === 'hod_control'} visited={isNavVisited('hod_control')}>
+          <Suspense fallback={<EmptyState message="Loading Department Management…" />}>
+            <HodControlPanel
+              api={api}
+              csrf={csrf}
+              scopeSummary={bootstrap.manifest.scopeSummary}
+              highestRole={bootstrap.manifest.highestRole}
+              onToast={showToast}
+              onModulesChanged={() => { void loadCustomModules(); }}
+            />
+          </Suspense>
+        </KeepAliveTab>
+      )}
+      <KeepAliveTab active={activeNav === 'communication'} visited={isNavVisited('communication')}>
         <EmbeddedCommDesk mode="faculty" />
-      ) : bootstrap.manifest.navigation.length === 0 ? (
+      </KeepAliveTab>
+      {bootstrap.manifest.navigation.length === 0 && !activeCustomModule && activeNav !== 'hod_control' && activeNav !== 'communication' && (
         <InlineNotice tone="warning" title="No modules assigned">
           The IT Cell Administrator has not enabled any Faculty Portal modules for your role yet.
         </InlineNotice>
-      ) : activeNav === 'dashboard' ? (
-        <FacultyDashboardView api={api} manifest={bootstrap.manifest} onNavigate={(id) => setActiveNav(id)} />
-      ) : activeNav === 'tasks' ? (
-        <FacultyTasksView api={api} manifest={bootstrap.manifest} currentUserId={bootstrap.user.id} onToast={showToast} />
-      ) : activeNav === 'directory' ? (
-        <FacultyDirectoryView api={api} searchQuery={searchQuery} manifest={bootstrap.manifest} />
-      ) : activeNav === 'attendance' ? (
-        <FacultyAttendanceDesk api={api} manifest={bootstrap.manifest} onToast={showToast} />
-      ) : activeNav === 'assignments' ? (
-        <FacultyAssignmentsDesk api={api} manifest={bootstrap.manifest} onToast={showToast} />
-      ) : activeNav === 'marks' ? (
-        <FacultyMarksDesk api={api} manifest={bootstrap.manifest} onToast={showToast} />
-      ) : activeNav && activeNav !== 'hod_control' && !activeNav.startsWith('custom:') ? (
-        <FacultyScopedResourceView
-          resource={activeNav as 'courses' | 'students' | 'timetable' | 'announcements' | 'gatepasses' | 'reports'}
-          api={api}
-          manifest={bootstrap.manifest}
-          searchQuery={searchQuery}
-          onToast={showToast}
-        />
-      ) : (
-        <EmptyState title="Select a section" description="Choose an authorized workspace section from the sidebar." />
       )}
+      {bootstrap.manifest.navigation.length > 0 && (
+        <>
+          <KeepAliveTab active={activeNav === 'dashboard'} visited={isNavVisited('dashboard')}>
+            <FacultyDashboardView api={api} manifest={bootstrap.manifest} onNavigate={(id) => setActiveNav(id)} />
+          </KeepAliveTab>
+          <KeepAliveTab active={activeNav === 'tasks'} visited={isNavVisited('tasks')}>
+            <FacultyTasksView api={api} manifest={bootstrap.manifest} currentUserId={bootstrap.user.id} onToast={showToast} />
+          </KeepAliveTab>
+          <KeepAliveTab active={activeNav === 'directory'} visited={isNavVisited('directory')}>
+            <FacultyDirectoryView api={api} searchQuery={searchQuery} manifest={bootstrap.manifest} />
+          </KeepAliveTab>
+          <KeepAliveTab active={activeNav === 'attendance'} visited={isNavVisited('attendance')}>
+            <FacultyAttendanceDesk api={api} manifest={bootstrap.manifest} onToast={showToast} />
+          </KeepAliveTab>
+          <KeepAliveTab active={activeNav === 'assignments'} visited={isNavVisited('assignments')}>
+            <FacultyAssignmentsDesk api={api} manifest={bootstrap.manifest} onToast={showToast} />
+          </KeepAliveTab>
+          <KeepAliveTab active={activeNav === 'marks'} visited={isNavVisited('marks')}>
+            <FacultyMarksDesk api={api} manifest={bootstrap.manifest} onToast={showToast} />
+          </KeepAliveTab>
+          {(['courses', 'students', 'timetable', 'announcements', 'gatepasses', 'reports'] as const).map((res) => (
+            <KeepAliveTab key={res} active={activeNav === res} visited={isNavVisited(res)}>
+              <FacultyScopedResourceView
+                resource={res}
+                api={api}
+                manifest={bootstrap.manifest}
+                searchQuery={searchQuery}
+                onToast={showToast}
+              />
+            </KeepAliveTab>
+          ))}
+        </>
+      )}
+      {!activeCustomModule &&
+        activeNav !== 'hod_control' &&
+        activeNav !== 'communication' &&
+        !ALL_FACULTY_STATIC_NAVS.includes(activeNav) && (
+          <EmptyState title="Select a section" description="Choose an authorized workspace section from the sidebar." />
+        )}
     </PortalShell>
   );
 }

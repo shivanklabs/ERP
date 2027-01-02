@@ -3,9 +3,12 @@ import {
   EmptyState,
   FormField,
   InlineNotice,
+  KeepAliveTab,
   PortalShell,
   SectionBlock,
   SwissAuthCard,
+  clearErpNavState,
+  usePersistedPortalNav,
   type NavGroupSpec,
   type PortalSwitchOption,
   type SearchSuggestionItem,
@@ -64,6 +67,7 @@ const MENU_ITEMS: Array<{
 ];
 
 const GUARDIAN_MANAGER_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR']);
+const ALL_PARENT_SECTIONS: readonly ParentSection[] = MENU_ITEMS.map((item) => item.section);
 
 /**
  * Purpose: Compute 1-2 uppercase initials from a user display name for child switcher chips.
@@ -176,7 +180,12 @@ export default function ParentPortal({
   const [loginError, setLoginError] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
 
-  const [section, setSection] = useState<ParentSection>('Overview');
+  const {
+    activeTab: section,
+    setActiveTab: setSection,
+    isVisited: isSectionVisited,
+    resetNav: resetParentNav,
+  } = usePersistedPortalNav<ParentSection>('parent-portal', 'Overview', ALL_PARENT_SECTIONS, 6);
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [query, setQuery] = useState('');
   const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestionItem[]>([]);
@@ -314,6 +323,8 @@ export default function ParentPortal({
       } catch {
         // Ignore storage errors.
       }
+      resetParentNav();
+      clearErpNavState();
       setActor(null);
       setContext(null);
       setSection('Overview');
@@ -497,7 +508,7 @@ export default function ParentPortal({
           </SectionBlock>
         )}
 
-      {section === 'All Wards' && (
+      <KeepAliveTab active={section === 'All Wards'} visited={isSectionVisited('All Wards')}>
         <AllWardsOverviewView
           refresh={refresh}
           onSelectChild={(id) => {
@@ -505,44 +516,64 @@ export default function ParentPortal({
             setSection('Overview');
           }}
         />
+      </KeepAliveTab>
+      {activeChild && (
+        <>
+          <KeepAliveTab active={section === 'Overview'} visited={isSectionVisited('Overview')}>
+            <ChildOverviewView child={activeChild} refresh={refresh} onNavigate={(next) => setSection(next as ParentSection)} />
+          </KeepAliveTab>
+          <KeepAliveTab active={section === 'Attendance'} visited={isSectionVisited('Attendance')}>
+            <ChildAttendanceView child={activeChild} refresh={refresh} />
+          </KeepAliveTab>
+          <KeepAliveTab active={section === 'Academic Progress'} visited={isSectionVisited('Academic Progress')}>
+            <ChildAcademicsView child={activeChild} refresh={refresh} />
+          </KeepAliveTab>
+          <KeepAliveTab active={section === 'Published Results'} visited={isSectionVisited('Published Results')}>
+            <ChildResultsView child={activeChild} refresh={refresh} />
+          </KeepAliveTab>
+          <KeepAliveTab active={section === 'Fee Status'} visited={isSectionVisited('Fee Status')}>
+            <ChildFeesView child={activeChild} refresh={refresh} />
+          </KeepAliveTab>
+          <KeepAliveTab active={section === 'Library Summary'} visited={isSectionVisited('Library Summary')}>
+            <ChildLibraryView child={activeChild} refresh={refresh} />
+          </KeepAliveTab>
+        </>
       )}
-      {activeChild && section === 'Overview' && (
-        <ChildOverviewView child={activeChild} refresh={refresh} onNavigate={(next) => setSection(next as ParentSection)} />
-      )}
-      {activeChild && section === 'Attendance' && <ChildAttendanceView child={activeChild} refresh={refresh} />}
-      {activeChild && section === 'Academic Progress' && <ChildAcademicsView child={activeChild} refresh={refresh} />}
-      {activeChild && section === 'Published Results' && <ChildResultsView child={activeChild} refresh={refresh} />}
-      {activeChild && section === 'Fee Status' && <ChildFeesView child={activeChild} refresh={refresh} />}
-      {activeChild && section === 'Library Summary' && <ChildLibraryView child={activeChild} refresh={refresh} />}
-      {context && section === 'Notifications' && (
-        <ParentNotificationsView
-          csrf={csrf}
-          context={context}
-          refresh={refresh}
-          onAcknowledged={() => {
-            setRefresh((val) => val + 1);
-            void refreshSession();
-          }}
-        />
-      )}
-      {context && section === 'Inquiries & PTM' && (
-        <ParentInquiriesView
-          csrf={csrf}
-          context={context}
-          refresh={refresh}
-          onSubmitted={() => setRefresh((val) => val + 1)}
-        />
-      )}
-      {context && section === 'Guardian Links' && <GuardianLinksOverviewView context={context} />}
-      {context && section === 'Contact Preferences' && (
-        <ParentProfilePreferencesView
-          csrf={csrf}
-          context={context}
-          onUpdated={() => {
-            setRefresh((val) => val + 1);
-            void refreshSession();
-          }}
-        />
+      {context && (
+        <>
+          <KeepAliveTab active={section === 'Notifications'} visited={isSectionVisited('Notifications')}>
+            <ParentNotificationsView
+              csrf={csrf}
+              context={context}
+              refresh={refresh}
+              onAcknowledged={() => {
+                setRefresh((val) => val + 1);
+                void refreshSession();
+              }}
+            />
+          </KeepAliveTab>
+          <KeepAliveTab active={section === 'Inquiries & PTM'} visited={isSectionVisited('Inquiries & PTM')}>
+            <ParentInquiriesView
+              csrf={csrf}
+              context={context}
+              refresh={refresh}
+              onSubmitted={() => setRefresh((val) => val + 1)}
+            />
+          </KeepAliveTab>
+          <KeepAliveTab active={section === 'Guardian Links'} visited={isSectionVisited('Guardian Links')}>
+            <GuardianLinksOverviewView context={context} />
+          </KeepAliveTab>
+          <KeepAliveTab active={section === 'Contact Preferences'} visited={isSectionVisited('Contact Preferences')}>
+            <ParentProfilePreferencesView
+              csrf={csrf}
+              context={context}
+              onUpdated={() => {
+                setRefresh((val) => val + 1);
+                void refreshSession();
+              }}
+            />
+          </KeepAliveTab>
+        </>
       )}
     </PortalShell>
   );

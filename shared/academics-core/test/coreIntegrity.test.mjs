@@ -295,4 +295,71 @@ describe('Batch 1 & Batch 3 Security Regression Guards', () => {
     const panelSrc = readFileSync(new URL('../../../modules/shivank-admin/frontend/src/admin/DepartmentCatalogPanel.tsx', import.meta.url), 'utf8');
     assert.match(panelSrc, /Enrolled Courses \(/);
   });
+
+  it('preserves stealth /erp tab state with KeepAliveTab, F5 restore, and flat Browser Back/Forward without portal remount', async () => {
+    const appSrc = readFileSync(new URL('../../../apps/web/src/App.tsx', import.meta.url), 'utf8');
+    const shellSrc = readFileSync(new URL('../../components/src/PortalShell.tsx', import.meta.url), 'utf8');
+    const mainSrc = readFileSync(new URL('../../../apps/web/src/main.tsx', import.meta.url), 'utf8');
+    const navStateSrc = readFileSync(new URL('../../components/src/erpNavState.ts', import.meta.url), 'utf8');
+
+    assert.doesNotMatch(appSrc, /pushState\(/);
+    assert.match(appSrc, /readActivePortal\(/);
+    assert.match(appSrc, /saveActivePortal\(/);
+    assert.match(mainSrc, /readActivePortal\(/);
+
+    assert.doesNotMatch(shellSrc, /<div key=\{activeNavId\}/);
+    assert.match(shellSrc, /campusosErp:\s*true/);
+    assert.match(shellSrc, /window\.addEventListener\('popstate'/);
+    assert.match(shellSrc, /scrollByTabRef\.current\.set\(prevId,\s*window\.scrollY\)/);
+    assert.match(shellSrc, /window\.scrollTo\(\{\s*top:\s*savedY\s*\}\)/);
+
+    assert.match(navStateSrc, /validTabs\.includes\(saved as T\)/);
+    assert.match(navStateSrc, /export function clearErpNavState/);
+
+    // Verify allowlist validation & sign-out cleanup behavior with a mock sessionStorage.
+    const store = new Map();
+    const prevWindow = globalThis.window;
+    globalThis.window = {
+      sessionStorage: {
+        get length() { return store.size; },
+        key: (i) => Array.from(store.keys())[i] ?? null,
+        getItem: (k) => store.get(k) ?? null,
+        setItem: (k, v) => { store.set(k, String(v)); },
+        removeItem: (k) => { store.delete(k); },
+      },
+    };
+    try {
+      const { saveActivePortal, readActivePortal, saveLastNavTab, readLastNavTab, clearErpNavState } = await import('../../components/src/erpNavState.ts');
+      saveActivePortal('finance');
+      assert.equal(readActivePortal(), 'finance');
+      saveLastNavTab('finance', 'notices');
+      assert.equal(readLastNavTab('finance', ['ledger', 'notices']), 'notices');
+      assert.equal(readLastNavTab('finance', ['ledger']), null);
+      store.set('unrelated:key', 'keep-me');
+      clearErpNavState();
+      assert.equal(readActivePortal(), null);
+      assert.equal(readLastNavTab('finance', ['ledger', 'notices']), null);
+      assert.equal(store.get('unrelated:key'), 'keep-me');
+    } finally {
+      if (prevWindow === undefined) delete globalThis.window;
+      else globalThis.window = prevWindow;
+    }
+
+    const portalFiles = [
+      '../../../modules/shivank-admin/frontend/src/AdminPortal.tsx',
+      '../../../modules/shivank-faculty/frontend/src/FacultyPortal.tsx',
+      '../../../modules/dev-student/frontend/src/StudentPortal.tsx',
+      '../../../modules/saurabh-library/frontend/src/LibraryPortal.tsx',
+      '../../../modules/shivank-parent/frontend/src/ParentPortal.tsx',
+      '../../../modules/nishta-exam/frontend/src/ExamPortal.tsx',
+      '../../../modules/yash-finance/frontend/src/FinancePortal.tsx',
+      '../../../modules/communication/frontend/src/CommunicationPortal.tsx',
+    ];
+    for (const rel of portalFiles) {
+      const src = readFileSync(new URL(rel, import.meta.url), 'utf8');
+      assert.match(src, /usePersistedPortalNav/, `${rel} must use usePersistedPortalNav`);
+      assert.match(src, /KeepAliveTab/, `${rel} must preserve tab state via KeepAliveTab`);
+      assert.match(src, /clearErpNavState\(\)/, `${rel} must clear persisted nav state on sign-out`);
+    }
+  });
 });

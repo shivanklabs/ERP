@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  DialogModal, EmptyState, FilterToolbar, InlineNotice, PageHeader, PaginationBar,
+  DialogModal, EmptyState, FilterToolbar, InlineNotice, KeepAliveTab, PageHeader, PaginationBar,
   PortalShell, SectionBlock, StatStrip, StatusBadge, SwissAuthCard,
+  clearErpNavState, usePersistedPortalNav,
   type NavGroupSpec, type PortalSwitchOption,
 } from '../../../../shared/components/src';
 import { api, money, download, type Fine, type Ledger, type Row, type Workspace } from './api';
@@ -23,6 +24,8 @@ function Field({ label, name, type = 'text', ...props }: React.InputHTMLAttribut
 }
 
 const sections = { ...bookTitles, ledger: 'Fee ledger', structures: 'Fee structures', fines: 'Library fines', notices: 'Fee notices', access: 'Staff access', communication: 'Communication' };
+const ALL_FINANCE_SECTIONS = Object.keys(sections) as Array<keyof typeof sections>;
+const ALL_BOOK_TITLES = Object.keys(bookTitles) as Array<keyof typeof bookTitles>;
 const amountProps = { type: 'number', step: '0.01', min: '0.01', max: '9999999.99' };
 const paise = (v: string) => Math.round(Number(v || 0) * 100);
 
@@ -30,7 +33,12 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
   const [workspace, setWorkspace] = useState<Workspace>();
   const [signIn, setSignIn] = useState(false);
   const [change, setChange] = useState(false);
-  const [section, setSection] = useState<keyof typeof sections>('ledger');
+  const {
+    activeTab: section,
+    setActiveTab: setSection,
+    isVisited: isSectionVisited,
+    resetNav: resetFinanceNav,
+  } = usePersistedPortalNav<keyof typeof sections>('finance', 'ledger', ALL_FINANCE_SECTIONS, 6);
   const [ledger, setLedger] = useState<Ledger>();
   const [fines, setFines] = useState<Fine[]>();
   const [staff, setStaff] = useState<{ userId: string; loginId: string }[]>([]);
@@ -75,8 +83,6 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
     let current = true;
     const params = new URLSearchParams({ page: String(page), q, status });
     if (code) params.set('code', code);
-    setLedger(undefined);
-    setFines(undefined);
     setError('');
     async function load() {
       if (section === 'ledger') {
@@ -148,6 +154,8 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
     } catch {
       // Ignore storage errors.
     }
+    resetFinanceNav();
+    clearErpNavState();
     window.location.replace('/erp');
   }
 
@@ -204,9 +212,7 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
     portalSwitcher={portalSwitcher} searchQuery={search} onSearchChange={setSearch} onSignOut={logout}
     searchPlaceholder={section === 'ledger' ? 'Student, invoice or receipt ID' : section === 'fines' ? 'Student ID' : 'Search this page'}>
     <div className="finance-desk">
-      {section in bookTitles ? <AccountBooks key={section} view={section as keyof typeof bookTitles} admin={workspace.admin}
-        search={search} open={ref => { navigate('ledger'); setSearch(ref); setQ(ref); }} /> :
-      <PageHeader eyebrow="ACCOUNTS OFFICE" title={sections[section]} subtitle={subtitle[section]} actions={<>
+      {!(section in bookTitles) && <PageHeader eyebrow="ACCOUNTS OFFICE" title={sections[section]} subtitle={subtitle[section]} actions={<>
         {section === 'ledger' && workspace.structures.length > 0 && <button className="btn" onClick={() => setBatch(true)}>Group billing</button>}
         {create &&
         <button className="btn btn-primary" onClick={() => {
@@ -219,9 +225,19 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
       }} />}
       {!modal && warning}
       {notice && <InlineNotice>{notice}</InlineNotice>}
-      {section === 'notices' && <FeeNoticeStudio />}
-      {section === 'communication' && <EmbeddedCommDesk mode="cell" cellTarget="FINANCE_CELL" title="Finance Communication Desk" />}
-      {section === 'ledger' && <>
+      {ALL_BOOK_TITLES.map((book) => (
+        <KeepAliveTab key={book} active={section === book} visited={isSectionVisited(book)}>
+          <AccountBooks view={book} admin={workspace.admin}
+            search={search} open={ref => { navigate('ledger'); setSearch(ref); setQ(ref); }} />
+        </KeepAliveTab>
+      ))}
+      <KeepAliveTab active={section === 'notices'} visited={isSectionVisited('notices')}>
+        <FeeNoticeStudio />
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'communication'} visited={isSectionVisited('communication')}>
+        <EmbeddedCommDesk mode="cell" cellTarget="FINANCE_CELL" title="Finance Communication Desk" />
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'ledger'} visited={isSectionVisited('ledger')}>
         {summary && status !== 'void' && <StatStrip items={[
           { label: 'Net billed', value: money(summary.billed / 100), note: summary.count + ' matching invoices' },
           { label: 'Collected', value: money(summary.paid / 100), note: 'Recorded receipts' },
@@ -245,28 +261,34 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
             </Table>}
           {summary && <PaginationBar page={page} pages={Math.max(1, Math.ceil(summary.count / 20))} summary={summary.count + ' invoices'} onPageChange={setPage} />}
         </SectionBlock>
-      </>}
-      {section === 'structures' && <SectionBlock title="Fee schedule" flushBody>
-        {!structures.length ? <EmptyState message="No matching fee structures" /> : <Table headings={['Code','Fee','Semester','Due date','Gross INR']}>
-          {structures.map(s => <tr key={s.code}><td>{s.code}</td><td>{s.title}</td><td>{s.semester}</td><td>{s.dueDate}</td><td className="amount">{money(s.grossPaise / 100)}</td></tr>)}
-        </Table>}
-      </SectionBlock>}
-      {section === 'access' && <SectionBlock title="Authorized staff" flushBody>
-        {!accounts.length ? <EmptyState message="No matching staff grants" /> : <Table headings={['Login ID','Access']}>
-          {accounts.map(a => <tr key={a.userId}><td>{a.loginId}</td><td><button className="btn btn-sm" disabled={busy}
-            onClick={() => void save('access', { userId: a.userId, loginId: a.loginId, enabled: false }, 'Access revoked.')}>Revoke</button></td></tr>)}
-        </Table>}
-      </SectionBlock>}
-      {section === 'fines' && <SectionBlock title="Pending library fines">
-        <Field label="Student ID" value={search} onChange={e => setSearch(e.target.value)} maxLength={80} />
-        {fines && (fines.length ? <Table headings={['Issue','Book','Fine INR','Review','Decision']}>
-          {fines.map(f => <tr key={f.issueCode}><td>{f.issueCode}</td><td>{f.bookTitle}</td><td className="amount">{money(f.fineAmountInr)}</td>
-            <td><StatusBadge status={f.review ?? 'pending'} /></td><td>{['matched','disputed'].map(decision =>
-              <button className="btn btn-sm" disabled={busy || q !== search.trim() || f.review === decision} key={decision}
-                onClick={() => void save('reviews', { studentId: q, issueCode: f.issueCode, amountPaise: Math.round(f.fineAmountInr * 100), decision }, 'Review recorded.')}>
-                {decision === 'matched' ? 'Match' : 'Dispute'}</button>)}</td></tr>)}
-        </Table> : <EmptyState message="No pending fines" />)}
-      </SectionBlock>}
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'structures'} visited={isSectionVisited('structures')}>
+        <SectionBlock title="Fee schedule" flushBody>
+          {!structures.length ? <EmptyState message="No matching fee structures" /> : <Table headings={['Code','Fee','Semester','Due date','Gross INR']}>
+            {structures.map(s => <tr key={s.code}><td>{s.code}</td><td>{s.title}</td><td>{s.semester}</td><td>{s.dueDate}</td><td className="amount">{money(s.grossPaise / 100)}</td></tr>)}
+          </Table>}
+        </SectionBlock>
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'access'} visited={isSectionVisited('access')}>
+        <SectionBlock title="Authorized staff" flushBody>
+          {!accounts.length ? <EmptyState message="No matching staff grants" /> : <Table headings={['Login ID','Access']}>
+            {accounts.map(a => <tr key={a.userId}><td>{a.loginId}</td><td><button className="btn btn-sm" disabled={busy}
+              onClick={() => void save('access', { userId: a.userId, loginId: a.loginId, enabled: false }, 'Access revoked.')}>Revoke</button></td></tr>)}
+          </Table>}
+        </SectionBlock>
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'fines'} visited={isSectionVisited('fines')}>
+        <SectionBlock title="Pending library fines">
+          <Field label="Student ID" value={search} onChange={e => setSearch(e.target.value)} maxLength={80} />
+          {fines && (fines.length ? <Table headings={['Issue','Book','Fine INR','Review','Decision']}>
+            {fines.map(f => <tr key={f.issueCode}><td>{f.issueCode}</td><td>{f.bookTitle}</td><td className="amount">{money(f.fineAmountInr)}</td>
+              <td><StatusBadge status={f.review ?? 'pending'} /></td><td>{['matched','disputed'].map(decision =>
+                <button className="btn btn-sm" disabled={busy || q !== search.trim() || f.review === decision} key={decision}
+                  onClick={() => void save('reviews', { studentId: q, issueCode: f.issueCode, amountPaise: Math.round(f.fineAmountInr * 100), decision }, 'Review recorded.')}>
+                  {decision === 'matched' ? 'Match' : 'Dispute'}</button>)}</td></tr>)}
+          </Table> : <EmptyState message="No pending fines" />)}
+        </SectionBlock>
+      </KeepAliveTab>
       {modal && <DialogModal title={typeof modal === 'object' ? 'Invoice & receipts' : modal === 'structures' ? 'New fee structure' : modal === 'access' ? 'Grant Finance access' : 'Issue invoice'}
         onClose={() => { if (!busy) { setModal(undefined); setError(''); } }}>
         {warning}

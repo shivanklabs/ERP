@@ -1,5 +1,5 @@
 import { Suspense, lazy, startTransition, useEffect, useState } from 'react';
-import { LoadingState, type PortalSwitchOption } from '../../../shared/components/src';
+import { LoadingState, readActivePortal, saveActivePortal, type PortalSwitchOption } from '../../../shared/components/src';
 
 const portalLoaders = {
   finance: () => import('../../../modules/yash-finance/frontend/src/FinancePortal'),
@@ -156,7 +156,10 @@ export default function App({
             redirectToWebsite();
             return;
           }
-          const nextPortal = requested ?? resolveDefaultPortal(userRoles);
+          const savedPortal = readActivePortal() as PortalMode | null;
+          const validSaved = savedPortal && canAccessPortal(savedPortal, userRoles) ? savedPortal : null;
+          const nextPortal = requested ?? validSaved ?? resolveDefaultPortal(userRoles);
+          saveActivePortal(nextPortal);
           setRoles(userRoles);
           setPortal(nextPortal);
           setAuthorized(true);
@@ -215,6 +218,7 @@ export default function App({
       window.location.replace('/');
       return;
     }
+    saveActivePortal(next);
     if (window.location.pathname !== '/erp' || window.location.hash) {
       window.history.replaceState(null, '', '/erp');
     }

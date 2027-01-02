@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   FormField,
+  KeepAliveTab,
   PortalShell,
   SwissAuthCard,
   SwissIcon,
+  clearErpNavState,
+  usePersistedPortalNav,
   type NavGroupSpec,
   type PortalSwitchOption,
   type SearchSuggestionItem,
@@ -52,6 +55,20 @@ type NavEntry = {
   group: 'overview' | 'operations' | 'evaluation' | 'insights';
 };
 
+const ALL_EXAM_SECTIONS: readonly ExamSection[] = [
+  'Dashboard',
+  'Examinations',
+  'Student Records',
+  'Timetable',
+  'Admit Cards',
+  'Marks & Approval',
+  'Results',
+  'Revaluation',
+  'Notifications',
+  'Communication',
+  'Reports & Analytics',
+];
+
 export default function ExamPortal({
   onSwitchPortal,
   portalSwitcher,
@@ -63,7 +80,12 @@ export default function ExamPortal({
   const [actor, setActor] = useState<CurrentActor | null>(null);
   const [context, setContext] = useState<ExamContextData | null>(null);
   const [dashboard, setDashboard] = useState<ExamDashboardData | null>(null);
-  const [section, setSection] = useState<ExamSection>('Dashboard');
+  const {
+    activeTab: section,
+    setActiveTab: setSection,
+    isVisited: isSectionVisited,
+    resetNav: resetExamNav,
+  } = usePersistedPortalNav<ExamSection>('examination-cell', 'Dashboard', ALL_EXAM_SECTIONS, 6);
   const [loadingSession, setLoadingSession] = useState(true);
 
   const [loginId, setLoginId] = useState('');
@@ -200,6 +222,8 @@ export default function ExamPortal({
       } catch {
         // Ignore storage errors.
       }
+      resetExamNav();
+      clearErpNavState();
       setActor(null);
       setContext(null);
       setDashboard(null);
@@ -405,7 +429,7 @@ export default function ExamPortal({
       onSignOut={() => void handleLogout()}
       toast={toast}
     >
-      {section === 'Dashboard' && (
+      <KeepAliveTab active={section === 'Dashboard'} visited={isSectionVisited('Dashboard')}>
         <div className="view-grid">
           <div className="page-heading">
             <div>
@@ -573,39 +597,38 @@ export default function ExamPortal({
             </section>
           )}
         </div>
-      )}
+      </KeepAliveTab>
 
-      {section === 'Examinations' && (
+      <KeepAliveTab active={section === 'Examinations'} visited={isSectionVisited('Examinations')}>
         <ExaminationsView csrf={csrf} context={context} onToast={showToast} onAuthError={handleAuthError} />
-      )}
-      {section === 'Student Records' && (
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Student Records'} visited={isSectionVisited('Student Records')}>
         <StudentRecordsView csrf={csrf} context={context} onToast={showToast} onAuthError={handleAuthError} />
-      )}
-      {section === 'Timetable' && (
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Timetable'} visited={isSectionVisited('Timetable')}>
         <TimetableView csrf={csrf} context={context} onToast={showToast} onAuthError={handleAuthError} />
-      )}
-      {section === 'Admit Cards' && (
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Admit Cards'} visited={isSectionVisited('Admit Cards')}>
         <AdmitCardsView csrf={csrf} context={context} onToast={showToast} onAuthError={handleAuthError} />
-      )}
-      {section === 'Marks & Approval' && (
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Marks & Approval'} visited={isSectionVisited('Marks & Approval')}>
         <MarksManagementView csrf={csrf} context={context} onToast={showToast} onAuthError={handleAuthError} />
-      )}
-      {section === 'Results' && (
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Results'} visited={isSectionVisited('Results')}>
         <ResultsView csrf={csrf} context={context} onToast={showToast} onAuthError={handleAuthError} />
-      )}
-      {section === 'Revaluation' && (
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Revaluation'} visited={isSectionVisited('Revaluation')}>
         <RevaluationView csrf={csrf} context={context} onToast={showToast} onAuthError={handleAuthError} />
-      )}
-      {section === 'Communication' && (
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Communication'} visited={isSectionVisited('Communication')}>
         <EmbeddedCommDesk mode="cell" cellTarget="EXAM_CELL" title="Exam Cell Communication Desk" />
-      )}
-
-      {section === 'Notifications' && (
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Notifications'} visited={isSectionVisited('Notifications')}>
         <NotificationsView csrf={csrf} context={context} onToast={showToast} onAuthError={handleAuthError} />
-      )}
-      {section === 'Reports & Analytics' && (
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Reports & Analytics'} visited={isSectionVisited('Reports & Analytics')}>
         <ReportsAnalyticsView csrf={csrf} context={context} onToast={showToast} onAuthError={handleAuthError} />
-      )}
+      </KeepAliveTab>
     </PortalShell>
   );
 }

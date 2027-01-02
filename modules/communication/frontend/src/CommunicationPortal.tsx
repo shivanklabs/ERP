@@ -4,6 +4,7 @@ import {
   EmptyState,
   FormField,
   InlineNotice,
+  KeepAliveTab,
   PageHeader,
   PortalShell,
   SearchSuggestInput,
@@ -11,6 +12,8 @@ import {
   StatStrip,
   StatusBadge,
   SwissAuthCard,
+  clearErpNavState,
+  usePersistedPortalNav,
   type NavGroupSpec,
   type PortalSwitchOption,
   type SearchSuggestionItem,
@@ -86,10 +89,18 @@ async function apiFetch<T>(path: string, csrf: string, init: RequestInit = {}): 
  * Outputs: Full PortalShell workspace with inbox, live thread desk, new request modal, and scoped directory.
  * Side Effects: Loads /api/auth/csrf, /api/comm/meta, threads, directory, and maintains authenticated WebSocket at /api/comm/ws.
  */
+type CommNav = 'inbox' | 'groups' | 'faculty-groups' | 'notices' | 'directory';
+const ALL_COMM_NAVS: readonly CommNav[] = ['inbox', 'groups', 'faculty-groups', 'notices', 'directory'];
+
 export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher?: PortalSwitchOption[] }) {
   const [csrf, setCsrf] = useState('');
   const [meta, setMeta] = useState<CommMetaResponse | null>(null);
-  const [activeNav, setActiveNav] = useState<'inbox' | 'groups' | 'faculty-groups' | 'notices' | 'directory'>('inbox');
+  const {
+    activeTab: activeNav,
+    setActiveTab: setActiveNav,
+    isVisited: isNavVisited,
+    resetNav: resetCommNav,
+  } = usePersistedPortalNav<CommNav>('official-communication', 'inbox', ALL_COMM_NAVS, 6);
   const [threads, setThreads] = useState<CommThreadListItem[]>([]);
   const [groups, setGroups] = useState<CommGroupSummary[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
@@ -712,6 +723,8 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
             } catch {
               // Ignore storage errors.
             }
+            resetCommNav();
+            clearErpNavState();
             window.location.replace('/erp');
           });
       }}
@@ -799,47 +812,54 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
         <SectionBlock title="Loading">
           <p>Connecting to department-isolated communication desk…</p>
         </SectionBlock>
-      ) : activeNav === 'groups' && meta ? (
-        <ClassGroupsView
-          mode="STUDENT_CHAT"
-          meta={meta}
-          csrf={csrf}
-          groups={groups}
-          selectedGroupId={selectedGroupId}
-          groupDetail={groupDetail}
-          apiFetch={apiFetch}
-          onSelectGroup={(id) => loadGroupDetail(csrf, id)}
-          onRefreshGroups={() => loadGroups(csrf)}
-          onError={setError}
-          onNotice={setNotice}
-        />
-      ) : activeNav === 'faculty-groups' && meta && !isStudentMode ? (
-        <ClassGroupsView
-          mode="FACULTY_OFFICIAL"
-          meta={meta}
-          csrf={csrf}
-          groups={groups}
-          selectedGroupId={selectedGroupId}
-          groupDetail={groupDetail}
-          apiFetch={apiFetch}
-          onSelectGroup={(id) => loadGroupDetail(csrf, id)}
-          onRefreshGroups={() => loadGroups(csrf)}
-          onError={setError}
-          onNotice={setNotice}
-        />
-      ) : activeNav === 'notices' && meta ? (
-        <HodBroadcastsView
-          meta={meta}
-          csrf={csrf}
-          broadcasts={broadcasts}
-          groups={groups}
-          apiFetch={apiFetch}
-          onRefresh={() => loadBroadcasts(csrf)}
-          onError={setError}
-          onNotice={setNotice}
-        />
-      ) : activeNav === 'directory' ? (
-        <SectionBlock title={`Authorized Recipients (${filteredDirectory.length})`}>
+      ) : meta ? (
+        <>
+          <KeepAliveTab active={activeNav === 'groups'} visited={isNavVisited('groups')}>
+            <ClassGroupsView
+              mode="STUDENT_CHAT"
+              meta={meta}
+              csrf={csrf}
+              groups={groups}
+              selectedGroupId={selectedGroupId}
+              groupDetail={groupDetail}
+              apiFetch={apiFetch}
+              onSelectGroup={(id) => loadGroupDetail(csrf, id)}
+              onRefreshGroups={() => loadGroups(csrf)}
+              onError={setError}
+              onNotice={setNotice}
+            />
+          </KeepAliveTab>
+          {!isStudentMode && (
+            <KeepAliveTab active={activeNav === 'faculty-groups'} visited={isNavVisited('faculty-groups')}>
+              <ClassGroupsView
+                mode="FACULTY_OFFICIAL"
+                meta={meta}
+                csrf={csrf}
+                groups={groups}
+                selectedGroupId={selectedGroupId}
+                groupDetail={groupDetail}
+                apiFetch={apiFetch}
+                onSelectGroup={(id) => loadGroupDetail(csrf, id)}
+                onRefreshGroups={() => loadGroups(csrf)}
+                onError={setError}
+                onNotice={setNotice}
+              />
+            </KeepAliveTab>
+          )}
+          <KeepAliveTab active={activeNav === 'notices'} visited={isNavVisited('notices')}>
+            <HodBroadcastsView
+              meta={meta}
+              csrf={csrf}
+              broadcasts={broadcasts}
+              groups={groups}
+              apiFetch={apiFetch}
+              onRefresh={() => loadBroadcasts(csrf)}
+              onError={setError}
+              onNotice={setNotice}
+            />
+          </KeepAliveTab>
+          <KeepAliveTab active={activeNav === 'directory'} visited={isNavVisited('directory')}>
+            <SectionBlock title={`Authorized Recipients (${filteredDirectory.length})`}>
           <div style={{ marginBottom: '12px', maxWidth: '420px' }}>
             <SearchSuggestInput
               value={directorySearch}
@@ -924,7 +944,8 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
             </div>
           )}
         </SectionBlock>
-      ) : meta ? (
+          </KeepAliveTab>
+          <KeepAliveTab active={activeNav === 'inbox'} visited={isNavVisited('inbox')}>
         <EmailDeskView
           meta={meta}
           isStudentMode={isStudentMode}
@@ -948,6 +969,8 @@ export default function CommunicationPortal({ portalSwitcher }: { portalSwitcher
           onUpdateStatus={handleUpdateStatus}
           onOpenCompose={() => setComposeOpen(true)}
         />
+          </KeepAliveTab>
+        </>
       ) : null}
 
       {composeOpen && meta && (

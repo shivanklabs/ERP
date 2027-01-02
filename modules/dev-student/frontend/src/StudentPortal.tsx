@@ -3,12 +3,15 @@ import {
   EmptyState,
   FormField,
   InlineNotice,
+  KeepAliveTab,
   PageHeader,
   PortalShell,
   SectionBlock,
   StatStrip,
   StatusBadge,
   SwissAuthCard,
+  clearErpNavState,
+  usePersistedPortalNav,
   type NavGroupSpec,
   type PortalSwitchOption,
   type SwissIconName,
@@ -86,6 +89,8 @@ function routeFromPathname(pathname: string): StudentRoute {
   return 'dashboard';
 }
 
+const ALL_STUDENT_ROUTES: readonly StudentRoute[] = NAV_ITEMS.map((item) => item.route);
+
 /**
  * Purpose: Main Student Portal shell built on the Swiss Academic Design System.
  * Inputs: Optional portalSwitcher options for integrated topbar navigation across ERP portals.
@@ -96,7 +101,12 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
   const [csrf, setCsrf] = useState('');
   const [actor, setActor] = useState<CurrentActor | null>(null);
   const [loadingSession, setLoadingSession] = useState(true);
-  const [route, setRoute] = useState<StudentRoute>(() => routeFromPathname(window.location.pathname));
+  const {
+    activeTab: route,
+    setActiveTab: setRoute,
+    isVisited: isRouteVisited,
+    resetNav: resetStudentNav,
+  } = usePersistedPortalNav<StudentRoute>('student-portal', 'dashboard', ALL_STUDENT_ROUTES, 6);
 
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
@@ -220,6 +230,8 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
       } catch {
         // Ignore storage errors.
       }
+      resetStudentNav();
+      clearErpNavState();
       setActor(null);
       setAuthNotice('');
       window.dispatchEvent(new Event('campusos:auth-changed'));
@@ -400,16 +412,36 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
         </div>
       )}
       <div key={activeStudentId}>
-        {route === 'dashboard' && <DashboardView csrf={csrf} query={query} onNavigate={navigate} onAuthError={handleAuthError} />}
-        {route === 'profile' && <ProfileView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
-        {route === 'attendance' && <AttendanceTimetableView csrf={csrf} query={query} onAuthError={handleAuthError} />}
-        {route === 'courses' && <CoursesAssignmentsView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
-        {route === 'results' && <ResultsView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
-        {route === 'fees' && <FeesView csrf={csrf} query={query} studentName={activeStudentName} studentId={activeStudentId} onSuccess={flash} onAuthError={handleAuthError} />}
-        {route === 'library' && <LibraryView csrf={csrf} query={query} studentName={activeStudentName} studentId={activeStudentId} onSuccess={flash} onAuthError={handleAuthError} />}
-        {route === 'placement' && <PlacementView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
-        {route === 'services' && <ServicesView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
-        {route === 'communication' && <EmbeddedCommDesk mode="student" />}
+        <KeepAliveTab active={route === 'dashboard'} visited={isRouteVisited('dashboard')}>
+          <DashboardView csrf={csrf} query={query} onNavigate={navigate} onAuthError={handleAuthError} />
+        </KeepAliveTab>
+        <KeepAliveTab active={route === 'profile'} visited={isRouteVisited('profile')}>
+          <ProfileView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />
+        </KeepAliveTab>
+        <KeepAliveTab active={route === 'attendance'} visited={isRouteVisited('attendance')}>
+          <AttendanceTimetableView csrf={csrf} query={query} onAuthError={handleAuthError} />
+        </KeepAliveTab>
+        <KeepAliveTab active={route === 'courses'} visited={isRouteVisited('courses')}>
+          <CoursesAssignmentsView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />
+        </KeepAliveTab>
+        <KeepAliveTab active={route === 'results'} visited={isRouteVisited('results')}>
+          <ResultsView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />
+        </KeepAliveTab>
+        <KeepAliveTab active={route === 'fees'} visited={isRouteVisited('fees')}>
+          <FeesView csrf={csrf} query={query} studentName={activeStudentName} studentId={activeStudentId} onSuccess={flash} onAuthError={handleAuthError} />
+        </KeepAliveTab>
+        <KeepAliveTab active={route === 'library'} visited={isRouteVisited('library')}>
+          <LibraryView csrf={csrf} query={query} studentName={activeStudentName} studentId={activeStudentId} onSuccess={flash} onAuthError={handleAuthError} />
+        </KeepAliveTab>
+        <KeepAliveTab active={route === 'placement'} visited={isRouteVisited('placement')}>
+          <PlacementView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />
+        </KeepAliveTab>
+        <KeepAliveTab active={route === 'services'} visited={isRouteVisited('services')}>
+          <ServicesView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />
+        </KeepAliveTab>
+        <KeepAliveTab active={route === 'communication'} visited={isRouteVisited('communication')}>
+          <EmbeddedCommDesk mode="student" />
+        </KeepAliveTab>
       </div>
     </PortalShell>
   );
