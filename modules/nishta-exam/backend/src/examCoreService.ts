@@ -1057,7 +1057,7 @@ export async function generateAdmitCards(
     }));
 
     const deptName = (reg.departmentId as unknown as { name?: string } | null)?.name ?? 'Academic Department';
-    const admitCardNumber = `AC-${exam.examCode}-${reg.rollNumber}`.slice(0, 40);
+    const admitCardNumber = `AC-${exam.examCode.slice(0, 16)}-${reg.rollNumber}`.slice(0, 40);
 
     await AdmitCard.findOneAndUpdate(
       { examinationId: exam._id, studentId: reg.studentId, deletedAt: null },
@@ -1079,7 +1079,7 @@ export async function generateAdmitCards(
           issuedBy: actor.id,
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, new: true, runValidators: true },
     );
     generatedCount++;
   }

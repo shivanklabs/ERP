@@ -198,11 +198,14 @@ adminSystemRouter.get('/system/sessions', requireAnyRole('IT_CELL_ADMIN'), async
 
     const grouped = new Map<string, { sessionCount: number; earliestExpiry: Date; latestExpiry: Date }>();
     for (const doc of rawSessions) {
-      if (typeof doc.session !== 'string') continue;
       let userId: string | undefined;
       try {
-        const parsed = JSON.parse(doc.session) as { userId?: unknown };
-        if (typeof parsed.userId === 'string' && idSchema.safeParse(parsed.userId).success) {
+        const parsed = (
+          typeof doc.session === 'string'
+            ? JSON.parse(doc.session)
+            : doc.session
+        ) as { userId?: unknown } | null | undefined;
+        if (parsed && typeof parsed.userId === 'string' && idSchema.safeParse(parsed.userId).success) {
           userId = parsed.userId;
         }
       } catch {

@@ -174,6 +174,7 @@ export default function ParentPortal({
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
 
   const [section, setSection] = useState<ParentSection>('Overview');
   const [selectedStudentId, setSelectedStudentId] = useState('');
@@ -274,6 +275,8 @@ export default function ParentPortal({
    */
   async function handleLogin(event: FormEvent) {
     event.preventDefault();
+    if (loginBusy) return;
+    setLoginBusy(true);
     setLoginError('');
     try {
       const freshToken = await parentRequest<{ token: string }>('/auth/csrf', '');
@@ -287,6 +290,8 @@ export default function ParentPortal({
       window.dispatchEvent(new Event('campusos:auth-changed'));
     } catch (cause) {
       setLoginError(cause instanceof Error ? cause.message : 'Sign in failed.');
+    } finally {
+      setLoginBusy(false);
     }
   }
 
@@ -338,7 +343,9 @@ export default function ParentPortal({
             <input id="parent-password" className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           </FormField>
           {loginError && <div className="login-error" role="alert">{loginError}</div>}
-          <button type="submit" className="btn btn-primary">Sign in securely</button>
+          <button type="submit" className="btn btn-primary" disabled={loginBusy}>
+            {loginBusy ? 'Signing in…' : 'Sign in securely'}
+          </button>
         </form>
         <div className="helper">Guardian accounts are provisioned and verified by college administration or your ward’s Class Mentor.</div>
       </SwissAuthCard>

@@ -101,6 +101,7 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
   const [authNotice, setAuthNotice] = useState('');
   const [toast, setToast] = useState('');
   const [query, setQuery] = useState('');
@@ -147,7 +148,10 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
   }, [refreshSession]);
 
   useEffect(() => {
-    const onPopState = () => setRoute(routeFromPathname(window.location.pathname));
+    const onPopState = () => {
+      if (window.location.pathname.toLowerCase() === '/erp') return;
+      setRoute(routeFromPathname(window.location.pathname));
+    };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
@@ -176,6 +180,8 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
    */
   async function handleLogin(event: FormEvent) {
     event.preventDefault();
+    if (loginBusy) return;
+    setLoginBusy(true);
     setLoginError('');
     try {
       const freshToken = await studentRequest<{ token: string }>('/auth/csrf', '');
@@ -190,6 +196,8 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
       setRoute('dashboard');
     } catch (cause) {
       setLoginError(cause instanceof Error ? cause.message : 'Sign in failed.');
+    } finally {
+      setLoginBusy(false);
     }
   }
 
@@ -257,9 +265,18 @@ export default function StudentPortal({ portalSwitcher }: { portalSwitcher?: Por
             />
           </FormField>
           {loginError && <div className="login-error" role="alert">{loginError}</div>}
-          <button className="btn btn-primary" type="submit">Sign in securely</button>
+          <button className="btn btn-primary" type="submit" disabled={loginBusy}>
+            {loginBusy ? 'Signing in…' : 'Sign in securely'}
+          </button>
         </form>
-        <a className="portal-switch-link" href="/erp">Staff / Administration Sign In →</a>
+        <button
+          type="button"
+          className="portal-switch-link"
+          style={{ background: 'none', border: 0, cursor: 'pointer', padding: 0 }}
+          onClick={() => window.location.replace('/erp')}
+        >
+          Staff / Administration Sign In →
+        </button>
       </SwissAuthCard>
     );
   }

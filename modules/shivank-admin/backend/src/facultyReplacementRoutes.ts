@@ -1,11 +1,10 @@
-import { randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { actorFrom, deleteUserSessions, requireAnyRole, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { AuditLog } from '../../database/models/AuditLog.js';
-import { formatUsernameLoginId } from '../../../../shared/academics-core/index.js';
+import { formatUsernameLoginId, generateTempPassword } from '../../../../shared/academics-core/index.js';
 import { Department } from '../../database/models/Department.js';
 import { FacultyReplacementRequest } from '../../database/models/FacultyReplacementRequest.js';
 import { User, type UserRole } from '../../database/models/User.js';
@@ -83,18 +82,13 @@ function actorDepartmentIds(actor: Actor): string[] {
 }
 
 /**
- * Purpose: Generate a random 6-character alphanumeric password for newly provisioned replacement faculty.
+ * Purpose: Generate a consistent 10-character unambiguous temporary password via shared helper.
  * Inputs: None.
- * Outputs: 6-character password string.
+ * Outputs: 10-character alphanumeric password string.
  * Side Effects: None.
  */
 function generateSixCharPassword(): string {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
-  let result = '';
-  for (let i = 0; i < 10; i += 1) {
-    result += alphabet[randomInt(alphabet.length)];
-  }
-  return result;
+  return generateTempPassword();
 }
 
 /**

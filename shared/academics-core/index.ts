@@ -46,4 +46,5 @@ export {
   formatNextStudentId,
   formatNextStaffId,
   formatUsernameLoginId,
+  generateTempPassword,
 } from './idGenerator.js';

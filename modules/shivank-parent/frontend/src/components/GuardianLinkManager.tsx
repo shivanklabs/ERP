@@ -37,6 +37,7 @@ export function GuardianLinkManager({ csrf, query }: { csrf: string; query: stri
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeMessage, setNoticeMessage] = useState('');
   const [credentials, setCredentials] = useState<{ loginId: string; initialPassword: string; parentProfileId: string } | null>(null);
+  const [copiedCredField, setCopiedCredField] = useState<'' | 'id' | 'password'>('');
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -675,31 +676,57 @@ export function GuardianLinkManager({ csrf, query }: { csrf: string; query: stri
             <div className="notice-banner warn">Copy the temporary password now. It will not be displayed again.</div>
             <div style={{ display: 'grid', gap: 10 }}>
               <div className="field">
-                <label>Parent Login ID</label>
-                <input className="input" readOnly value={credentials.loginId} />
+                <label>Parent Login / Profile ID</label>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input className="input tabular-nums" readOnly value={credentials.loginId} />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ flexShrink: 0, height: 'auto' }}
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(credentials.loginId).catch(() => undefined);
+                      try { window.sessionStorage.setItem('campusos:last-login-id', credentials.loginId); } catch { /* ignore */ }
+                      setCopiedCredField('id');
+                    }}
+                  >
+                    {copiedCredField === 'id' ? 'Copied' : 'Copy ID'}
+                  </button>
+                </div>
               </div>
               <div className="field">
-                <label>Parent Profile ID</label>
-                <input className="input" readOnly value={credentials.parentProfileId} />
-              </div>
-              <div className="field">
-                <label>Temporary Password</label>
-                <input className="input" readOnly value={credentials.initialPassword} />
+                <label>Temporary Password (10 characters)</label>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input className="input tabular-nums" readOnly value={credentials.initialPassword} />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ flexShrink: 0, height: 'auto' }}
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(credentials.initialPassword).catch(() => undefined);
+                      setCopiedCredField('password');
+                    }}
+                  >
+                    {copiedCredField === 'password' ? 'Copied' : 'Copy Password'}
+                  </button>
+                </div>
               </div>
             </div>
             <div className="modal-actions">
+              <button type="button" className="btn" onClick={() => setCredentials(null)}>Close</button>
               <button
                 type="button"
                 className="btn btn-primary"
                 onClick={() => {
                   void navigator.clipboard?.writeText(
                     `Login ID: ${credentials.loginId}\nTemporary password: ${credentials.initialPassword}`,
-                  );
+                  ).catch(() => undefined);
+                  try { window.sessionStorage.setItem('campusos:last-login-id', credentials.loginId); } catch { /* ignore */ }
                   setCredentials(null);
-                  flash('Temporary credentials copied.');
+                  setCopiedCredField('');
+                  flash(`Copied credentials for ${credentials.loginId}.`);
                 }}
               >
-                Copy and close
+                Copy both &amp; close
               </button>
             </div>
           </div>

@@ -69,6 +69,8 @@ export default function ExamPortal({
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [passwordError, setPasswordError] = useState('');
   const [toast, setToast] = useState('');
@@ -137,6 +139,8 @@ export default function ExamPortal({
 
   async function handleLogin(e: FormEvent) {
     e.preventDefault();
+    if (loginBusy) return;
+    setLoginBusy(true);
     setLoginError('');
     try {
       const csrfRes = await examRequest<{ token: string }>('/auth/csrf', '');
@@ -150,16 +154,20 @@ export default function ExamPortal({
       window.dispatchEvent(new Event('campusos:auth-changed'));
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : 'Sign-in failed.');
+    } finally {
+      setLoginBusy(false);
     }
   }
 
   async function handleChangePassword(e: FormEvent) {
     e.preventDefault();
+    if (passwordBusy) return;
     setPasswordError('');
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
       setPasswordError('New passwords do not match.');
       return;
     }
+    setPasswordBusy(true);
     try {
       await examRequest('/auth/change-password', csrf, {
         method: 'POST',
@@ -174,6 +182,8 @@ export default function ExamPortal({
       window.dispatchEvent(new Event('campusos:auth-changed'));
     } catch (err) {
       setPasswordError(err instanceof Error ? err.message : 'Unable to update password.');
+    } finally {
+      setPasswordBusy(false);
     }
   }
 
@@ -258,7 +268,7 @@ export default function ExamPortal({
               className="input"
               required
               autoComplete="username"
-              placeholder="e.g. EXA-CELL-001 or STU24CSE001"
+              placeholder="e.g. SAURABH101"
               value={loginId}
               onChange={(e) => setLoginId(e.target.value.toUpperCase())}
             />
@@ -273,8 +283,8 @@ export default function ExamPortal({
               onChange={(e) => setPassword(e.target.value)}
             />
           </FormField>
-          <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
-            Sign In to Exam Cell
+          <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={loginBusy}>
+            {loginBusy ? 'Signing in…' : 'Sign In to Exam Cell'}
           </button>
         </form>
       </SwissAuthCard>
@@ -285,7 +295,7 @@ export default function ExamPortal({
     return (
       <SwissAuthCard portalLabel="Examination Cell" mark="E">
         <h1>Change Temporary Password</h1>
-        <p>Update your temporary password (12+ chars with upper, lower, and digit) before accessing Examination Cell records.</p>
+        <p>Update your temporary password (minimum 6 characters) before accessing Examination Cell records.</p>
         {passwordError && <div className="login-error" role="alert">{passwordError}</div>}
         <form className="login-form" onSubmit={handleChangePassword}>
           <FormField label="Current Password">
@@ -317,8 +327,8 @@ export default function ExamPortal({
               onChange={(e) => setPasswordForm((p) => ({ ...p, confirmPassword: e.target.value }))}
             />
           </FormField>
-          <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
-            Save Password &amp; Continue
+          <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={passwordBusy}>
+            {passwordBusy ? 'Saving…' : 'Save Password & Continue'}
           </button>
         </form>
       </SwissAuthCard>

@@ -191,7 +191,9 @@ export default function DynamicCustomModuleView({
   }
 
   async function handleReview(rowId: string, decision: 'approved' | 'rejected') {
-    const remarks = window.prompt(`${decision === 'approved' ? 'Approval' : 'Rejection'} remarks (optional):`, '') ?? '';
+    const remarksInput = window.prompt(`${decision === 'approved' ? 'Approval' : 'Rejection'} remarks (optional):`, '');
+    if (remarksInput === null) return;
+    const remarks = remarksInput.trim();
     setBusy(true);
     try {
       await api(`/faculty/workspace/modules/${moduleDef.id}/records/${rowId}/review`, {

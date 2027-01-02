@@ -1259,7 +1259,7 @@ async function executeBookIssue(
       availableCopies: { $gt: 0 },
     },
     { $inc: { availableCopies: -1 }, $set: { updatedBy: actor.id } },
-    { new: true },
+    { new: true, runValidators: true },
   ).lean();
 
   if (!updatedBook) {
@@ -1435,16 +1435,20 @@ export async function returnIssuedBook(actor: Actor, issueId: string, notes?: st
         ...(notes ? { notes } : {}),
       },
     },
-    { new: true },
+    { new: true, runValidators: true },
   );
   if (!updatedIssue) {
     throw new LibraryError(409, 'This book was already returned.');
   }
 
   const returnedBook = await LibraryBook.findOneAndUpdate(
-    { _id: issue.bookId },
+    {
+      _id: issue.bookId,
+      deletedAt: null,
+      $expr: { $lt: ['$availableCopies', '$totalCopies'] },
+    },
     { $inc: { availableCopies: 1 }, $set: { updatedBy: actor.id } },
-    { new: true },
+    { new: true, runValidators: true },
   ).lean();
 
   // Notify the oldest pending waitlist entry for this book via In-App alert.

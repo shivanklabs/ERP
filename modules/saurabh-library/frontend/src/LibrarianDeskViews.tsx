@@ -827,12 +827,17 @@ export function CirculationDeskView({
    */
   async function handleRenew(issue: IssueRecord) {
     const daysInput = window.prompt('Extend due date by how many days (1-14)?', '7');
-    if (!daysInput) return;
+    if (daysInput === null) return;
+    const extraDays = Number(daysInput.trim());
+    if (!Number.isInteger(extraDays) || extraDays < 1 || extraDays > 14) {
+      setError('Enter a whole number of days between 1 and 14.');
+      return;
+    }
     try {
       const result = await libraryRequest<{ dueAt: string }>(
         `/library/manage/issues/${issue._id}/renew`,
         csrf,
-        { method: 'POST', body: JSON.stringify({ extraDays: Number(daysInput) }) },
+        { method: 'POST', body: JSON.stringify({ extraDays }) },
       );
       await load();
       onChanged(`Renewed until ${formatShortDate(result.dueAt)}.`);
@@ -1257,11 +1262,16 @@ export function DepartmentRequestsView({
       `Approve & issue "${reqRecord.bookTitle}" to ${reqRecord.borrowerName}? Loan days (1-30):`,
       String(reqRecord.requestedDays),
     );
-    if (!days) return;
+    if (days === null) return;
+    const loanDays = Number(days.trim());
+    if (!Number.isInteger(loanDays) || loanDays < 1 || loanDays > 30) {
+      setError('Enter a whole number of loan days between 1 and 30.');
+      return;
+    }
     try {
       await libraryRequest(`/library/manage/requests/${reqRecord._id}/fulfill`, csrf, {
         method: 'POST',
-        body: JSON.stringify({ loanDays: Number(days) }),
+        body: JSON.stringify({ loanDays }),
       });
       await load();
       onChanged('Borrow request approved and book issued.');

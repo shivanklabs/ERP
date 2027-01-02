@@ -312,7 +312,7 @@ export async function upsertMarksBatch(
           submittedAt: input.submitForApproval ? new Date() : existingMark?.submittedAt ?? null,
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, new: true, runValidators: true },
     );
     savedCount++;
   }

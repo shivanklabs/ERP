@@ -1,8 +1,29 @@
+import { randomInt } from 'node:crypto';
+
 /**
- * Purpose: Pure deterministic ID formatters for CampusOS institutional identifiers (zero random hex/numeric suffixes).
- * Generates sequential Student IDs (<YY><PROGRAM><3-digit>), Staff IDs (<ROLE>-<DEPT>-<2-digit>),
+ * Purpose: Pure deterministic ID formatters + shared 10-char temp password generator for CampusOS.
+ * Generates readable username Login IDs (<FIRSTNAME><101+>), sequential Student/Staff IDs,
  * and standardized Class IDs (<PROGRAM_CODE>-S<SEM>-<SECTION>).
  */
+
+const CHAR_UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const CHAR_LOWER = 'abcdefghjkmnpqrstuvwxyz';
+const CHAR_DIGITS = '23456789';
+const UNMB_CHARSET = `${CHAR_UPPER}${CHAR_LOWER}${CHAR_DIGITS}`;
+
+/**
+ * Purpose: Generate a consistent 10-character unambiguous temporary password across all account creation and reset flows.
+ * Inputs: None.
+ * Outputs: 10-character alphanumeric password string (excludes lookalikes 0/O/1/l/I).
+ * Side Effects: None.
+ */
+export function generateTempPassword(): string {
+  let result = '';
+  for (let i = 0; i < 10; i += 1) {
+    result += UNMB_CHARSET[randomInt(UNMB_CHARSET.length)];
+  }
+  return result;
+}
 
 /**
  * Purpose: Strip non-alphanumeric characters and uppercase a code token for compact deterministic IDs.

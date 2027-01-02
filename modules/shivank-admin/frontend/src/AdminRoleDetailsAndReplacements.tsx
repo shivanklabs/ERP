@@ -363,9 +363,16 @@ export function FacultyReplacementDesk({
   }
 
   async function decide(item: ReplacementRequestItem, status: 'approved' | 'rejected') {
+    if (busy) return;
+    let reviewRemarks = 'Approved by Admin';
+    if (status === 'rejected') {
+      const promptValue = window.prompt('Enter rejection reason (optional):');
+      if (promptValue === null) return;
+      reviewRemarks = promptValue.trim();
+    }
+    setBusy(true);
     setError('');
     setNotice('');
-    const reviewRemarks = status === 'rejected' ? (window.prompt('Enter rejection reason (optional):') ?? '') : 'Approved by Admin';
     try {
       const res = await fetch(`/api/admin/faculty-replacements/${item._id}/decision`, {
         method: 'PATCH',
@@ -384,6 +391,8 @@ export function FacultyReplacementDesk({
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Action failed.');
+    } finally {
+      setBusy(false);
     }
   }
 
