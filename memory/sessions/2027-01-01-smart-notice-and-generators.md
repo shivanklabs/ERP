@@ -156,3 +156,9 @@
   - `HodControlPanel.tsx`: **Delete** + 10s Undo on `Courses` and `Timetable`.
   - `ExamOperationsViews.tsx`: **Delete** (DRAFT-only) + 10s Undo on `Examinations`, plus 10s Undo on `Timetable`.
   - `CampusBuildingsManager.tsx`: **10s Undo** on building archive/delete.
+
+
+## Unlock `dev` Delete Button (Keep `ADMIN01` Locked) (2027-01-02)
+- Per explicit user instruction, removed `dev` / `STU-71F87637` / `150499` from `PROTECTED_TEST_PURGE_LOGINS` (`securityPolicy.ts`) and UI guards (`AdminPortal.tsx`, `DepartmentCatalogPanel.tsx`).
+- Only `ADMIN01`, self, and last active `IT_CELL_ADMIN` remain permanently hard-locked (`403` + hidden button).
+- Updated `modules/shivank-admin/backend/test/testPurgeGuard.test.mjs`.

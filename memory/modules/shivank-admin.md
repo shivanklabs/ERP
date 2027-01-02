@@ -69,6 +69,6 @@
 
 ## Permanent Admin-Only User Cascade Delete (2027-01-02)
 - Flipped `ALLOW_TEST_HARD_DELETE` kill-switch to **default-ON** (`process.env.ALLOW_TEST_HARD_DELETE !== 'false'`) so `IT_CELL_ADMIN` always sees **`Delete User`** without extra env setup (still disableable anytime by setting `ALLOW_TEST_HARD_DELETE=false`).
-- Hard-protected accounts permanently locked at both backend (`403`) and UI: `ADMIN01`, `dev`, **`STU-71F87637` (`Dev`, Student ID `150499`)**, self, and last active `IT_CELL_ADMIN`.
+- Hard-protected accounts permanently locked at both backend (`403`) and UI: `ADMIN01`, self, and last active `IT_CELL_ADMIN` (`dev` / `STU-71F87637` unlocked per explicit user request on 2027-01-02).
 - Rate limit adjusted to `40 / 15m` keyed by `userId` (`apps/api/src/server.ts`).
 - Also added soft-delete + 10s Undo toast (`UndoToast` in `shared/components`) across `Department`, `Program`, `Course`, `Timetable`, `Draft Exam`, and `Campus Building`.

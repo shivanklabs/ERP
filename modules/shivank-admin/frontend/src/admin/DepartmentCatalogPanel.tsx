@@ -420,7 +420,7 @@ export function DepartmentCatalogPanel({
   const canPurgeAccount = (targetUserId: string | null | undefined, targetLoginId: string) => {
     if (mode !== 'admin' || !allowTestHardDelete || !targetUserId) return false;
     const upper = targetLoginId.trim().toUpperCase();
-    if (upper === 'ADMIN01' || upper === 'DEV' || upper === 'STU-71F87637' || upper === '150499') return false;
+    if (upper === 'ADMIN01') return false;
     return targetUserId !== actorId;
   };
 
