@@ -1,18 +1,22 @@
-import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import type { Actor } from '../../../../../shared/auth/backend/sessionAuth.js';
 import { AuditLog } from '../../../../shivank-admin/database/models/AuditLog.js';
 import { User } from '../../../../shivank-admin/database/models/User.js';
-import { AcademicHoliday } from '../../../../../shared/academics-core/index.js';
+import {
+  AcademicHoliday,
+  AttendanceRecord,
+  CourseOffering,
+  StudentEnrollment,
+  StudentProfile,
+  TimetableSlot,
+  WEEK_DAYS,
+  formatUsernameLoginId,
+  generateTempPassword,
+} from '../../../../../shared/academics-core/index.js';
 import { AssignmentSubmission } from '../../../../dev-student/database/models/AssignmentSubmission.js';
-import { AttendanceRecord } from '../../../../../shared/academics-core/index.js';
-import { CourseOffering } from '../../../../../shared/academics-core/index.js';
 import { StudentAnnouncement } from '../../../../dev-student/database/models/StudentAnnouncement.js';
 import { StudentAssignment } from '../../../../dev-student/database/models/StudentAssignment.js';
-import { StudentEnrollment } from '../../../../../shared/academics-core/index.js';
-import { StudentProfile } from '../../../../../shared/academics-core/index.js';
-import { TimetableSlot, WEEK_DAYS } from '../../../../../shared/academics-core/index.js';
 import {
   fetchStudentExamContract,
   fetchStudentFeeContract,
@@ -86,26 +90,40 @@ function escapeRegex(input: string): string {
  * Outputs: Unique uppercase login ID string.
  * Side Effects: Queries User collection to prevent collisions.
  */
-async function allocateUniqueParentLoginId(): Promise<string> {
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const candidate = `PAR-${randomBytes(4).toString('hex').toUpperCase()}`;
-    if (!(await User.exists({ loginId: candidate }))) return candidate;
+/**
+ * Purpose: Allocate a unified readable username-style ID (e.g. RAMESH101) used as both parent loginId and parentProfileId.
+ * Inputs: Parent fullName string.
+ * Outputs: Unique uppercase username ID string.
+ * Side Effects: Queries User and ParentProfile collections to prevent collisions.
+ */
+async function allocateUniqueParentLoginId(fullName: string): Promise<string> {
+  const seed = formatUsernameLoginId(fullName, [], 'PARENT');
+  const stem = seed.replace(/\d+$/, '');
+  const [existingUsers, existingProfiles] = await Promise.all([
+    User.find({ loginId: { $regex: `^${stem}\\d+$` } }).select('loginId').lean(),
+    ParentProfile.find({ parentProfileId: { $regex: `^${stem}\\d+$` } }).select('parentProfileId').lean(),
+  ]);
+  const taken = [
+    ...existingUsers.map((u) => u.loginId),
+    ...existingProfiles.map((p) => p.parentProfileId),
+  ];
+  const candidate = formatUsernameLoginId(fullName, taken, 'PARENT');
+  if (
+    !(await User.exists({ loginId: candidate })) &&
+    !(await ParentProfile.exists({ parentProfileId: candidate }))
+  ) {
+    return candidate;
+  }
+  for (let suffix = 101; suffix <= 9999; suffix += 1) {
+    const next = `${stem}${suffix}`;
+    if (
+      !(await User.exists({ loginId: next })) &&
+      !(await ParentProfile.exists({ parentProfileId: next }))
+    ) {
+      return next;
+    }
   }
   throw new ParentServiceError(500, 'Could not allocate a unique parent login ID.');
-}
-
-/**
- * Purpose: Allocate a unique parentProfileId with the PARP prefix for a new ParentProfile record.
- * Inputs: None.
- * Outputs: Unique uppercase parentProfileId string.
- * Side Effects: Queries ParentProfile collection to prevent collisions.
- */
-async function allocateUniqueParentProfileId(): Promise<string> {
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const candidate = `PARP-${randomBytes(4).toString('hex').toUpperCase()}`;
-    if (!(await ParentProfile.exists({ parentProfileId: candidate }))) return candidate;
-  }
-  throw new ParentServiceError(500, 'Could not allocate a unique parent profile ID.');
 }
 
 /**
@@ -1070,9 +1088,9 @@ export async function provisionParentWithLink(
     throw new ParentServiceError(403, 'You do not have department or class scope to link a guardian to this student.');
   }
 
-  const loginId = await allocateUniqueParentLoginId();
-  const parentProfileId = await allocateUniqueParentProfileId();
-  const temporaryPassword = randomBytes(18).toString('base64url');
+  const loginId = await allocateUniqueParentLoginId(input.fullName);
+  const parentProfileId = loginId;
+  const temporaryPassword = generateTempPassword();
   const passwordHash = await bcrypt.hash(temporaryPassword, 12);
 
   const user = await User.create({

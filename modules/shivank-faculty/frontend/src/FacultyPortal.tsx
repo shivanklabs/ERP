@@ -96,6 +96,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
   const [newPassword, setNewPassword] = useState('');
   const [showTempPasswords, setShowTempPasswords] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [activeNav, setActiveNav] = useState<string>('dashboard');
@@ -212,6 +213,8 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
    */
   async function handleSignIn(event: FormEvent) {
     event.preventDefault();
+    if (authBusy) return;
+    setAuthBusy(true);
     setAuthError('');
     try {
       const csrfRes = await fetch('/api/auth/csrf', { credentials: 'include' });
@@ -238,6 +241,8 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
       window.dispatchEvent(new Event('campusos:auth-changed'));
     } catch (cause) {
       setAuthError(cause instanceof Error ? `Could not sign in: ${cause.message}` : 'Could not sign in. Please try again.');
+    } finally {
+      setAuthBusy(false);
     }
   }
 
@@ -249,6 +254,8 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
    */
   async function handleChangePassword(event: FormEvent) {
     event.preventDefault();
+    if (authBusy) return;
+    setAuthBusy(true);
     setAuthError('');
     try {
       const csrfRes = await fetch('/api/auth/csrf', { credentials: 'include' });
@@ -277,6 +284,8 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
       window.dispatchEvent(new Event('campusos:auth-changed'));
     } catch (cause) {
       setAuthError(cause instanceof Error ? `Could not update password: ${cause.message}` : 'Could not update password. Please try again.');
+    } finally {
+      setAuthBusy(false);
     }
   }
 
@@ -388,7 +397,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     return (
       <SwissAuthCard portalLabel="Faculty Portal">
         <h1>Update temporary password</h1>
-        <p>Enter the 6-character temporary password you used to sign in, then choose a new password.</p>
+        <p>Enter the 10-character temporary password you used to sign in, then choose a new password.</p>
         <form className="login-form" autoComplete="off" onSubmit={(e) => { void handleChangePassword(e); }}>
           <div className="field">
             <label htmlFor="faculty-current-password">Temporary / Current Password</label>
@@ -399,7 +408,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
               type={showTempPasswords ? 'text' : 'password'}
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="Enter 6-char temporary password"
+              placeholder="Enter 10-char temporary password"
               autoComplete="off"
               name="temp-current-pass"
             />
@@ -427,7 +436,9 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
             <span>Show passwords</span>
           </label>
           {authError && <div className="login-error" role="alert">{authError}</div>}
-          <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>Update password</button>
+          <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={authBusy}>
+            {authBusy ? 'Updating…' : 'Update password'}
+          </button>
           <button type="button" className="btn btn-sm" onClick={() => { void handleSignOut(); }}>Sign out</button>
         </form>
       </SwissAuthCard>
@@ -454,7 +465,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
               required
               value={loginId}
               onChange={(e) => setLoginId(e.target.value)}
-              placeholder="e.g. FAC-RAJESH-KUMAR"
+              placeholder="e.g. RAJESH101"
               autoComplete="username"
             />
           </div>
@@ -472,7 +483,9 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
             />
           </div>
           {authError && <div className="login-error" role="alert">{authError}</div>}
-          <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>Sign in</button>
+          <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={authBusy}>
+            {authBusy ? 'Signing in…' : 'Sign in'}
+          </button>
           <button
             type="button"
             className="btn"

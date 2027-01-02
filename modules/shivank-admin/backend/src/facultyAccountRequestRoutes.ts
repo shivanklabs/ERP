@@ -1,4 +1,3 @@
-import { randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router, type RequestHandler } from 'express';
 import mongoose from 'mongoose';
@@ -13,7 +12,7 @@ import {
 } from '../../database/models/FacultyAccountRequest.js';
 import { User, type UserRole } from '../../database/models/User.js';
 import { isDeliverableEmailDomain, normalizeValidPhone } from './securityPolicy.js';
-import { formatUsernameLoginId } from '../../../../shared/academics-core/index.js';
+import { formatUsernameLoginId, generateTempPassword } from '../../../../shared/academics-core/index.js';
 import { resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 import { enqueueNotificationOutbox } from '../../../../shared/utils/notificationOutbox.js';
 import { invalidateHierarchyGraph } from '../../../../shared/auth/backend/hierarchyGraph.js';
@@ -65,18 +64,13 @@ const reviewSchema = z.object({
 const objectIdSchema = z.string().regex(/^[a-f\d]{24}$/i);
 
 /**
- * Purpose: Generate a 6-character unambiguous temporary password for approved faculty accounts.
+ * Purpose: Generate a consistent 10-character unambiguous temporary password via shared helper.
  * Inputs: None.
- * Outputs: 6-character alphanumeric string.
+ * Outputs: 10-character alphanumeric password string.
  * Side Effects: None.
  */
 function generateSixCharPassword(): string {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
-  let result = '';
-  for (let i = 0; i < 10; i += 1) {
-    result += alphabet[randomInt(alphabet.length)];
-  }
-  return result;
+  return generateTempPassword();
 }
 
 /**

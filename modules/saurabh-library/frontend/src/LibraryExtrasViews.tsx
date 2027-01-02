@@ -278,6 +278,7 @@ export function LibrarianPolicyClearanceView({
   const [savingPolicy, setSavingPolicy] = useState(false);
 
   const [lookupId, setLookupId] = useState('');
+  const [checkingClearance, setCheckingClearance] = useState(false);
   const [lookupResult, setLookupResult] = useState<{
     departmentClearance: ClearanceReport;
     collegeWideClearance: ClearanceReport;
@@ -378,7 +379,8 @@ export function LibrarianPolicyClearanceView({
    */
   async function checkClearance(event: FormEvent) {
     event.preventDefault();
-    if (!lookupId.trim()) return;
+    if (!lookupId.trim() || checkingClearance) return;
+    setCheckingClearance(true);
     try {
       const result = await libraryRequest<{
         departmentClearance: ClearanceReport;
@@ -389,13 +391,15 @@ export function LibrarianPolicyClearanceView({
     } catch (cause) {
       setLookupResult(null);
       setError(cause instanceof Error ? cause.message : 'Unable to verify borrower clearance.');
+    } finally {
+      setCheckingClearance(false);
     }
   }
 
   return (
     <>
       <LibraryHeading
-        eyebrow="POLICY · NO-DUES · ALERT OUTBOX"
+        eyebrow="POLICY · NO-DUES · ALERTS"
         title={`Governance · ${departmentName}`}
         subtitle="Configure role borrow limits & holiday grace days, verify student No-Dues clearance, and inspect alert logs."
       />
@@ -468,11 +472,11 @@ export function LibrarianPolicyClearanceView({
               style={{ flex: 1 }}
               value={lookupId}
               onChange={(e) => setLookupId(e.target.value)}
-              placeholder="Enter Login ID (STU-...) or Student ID"
+              placeholder="Enter Login ID (e.g. SAURABH101) or Student ID"
               required
             />
-            <button className="btn btn-primary" type="submit">
-              Check
+            <button className="btn btn-primary" type="submit" disabled={checkingClearance}>
+              {checkingClearance ? 'Checking…' : 'Check'}
             </button>
           </form>
           {lookupResult && (
@@ -487,7 +491,7 @@ export function LibrarianPolicyClearanceView({
       <section className="panel table-panel">
         <div className="panel-heading">
           <div>
-            <div className="panel-title">Recent Reminder & Alert Outbox</div>
+            <div className="panel-title">Recent Reminders &amp; Alerts</div>
             <div className="panel-caption">
               SMS Webhook: {providerFlags.sms ? 'Configured' : 'Not configured'} · WhatsApp Webhook: {providerFlags.whatsapp ? 'Configured' : 'Not configured'}
             </div>

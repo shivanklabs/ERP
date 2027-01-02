@@ -332,15 +332,26 @@ export default function HodControlPanel({
     if (newSem === null) return;
     const newRoll = window.prompt('Roll Number:', s.rollNumber);
     if (newRoll === null) return;
+    const trimmedClass = newClass.trim().toUpperCase();
+    const trimmedRoll = newRoll.trim().toUpperCase();
+    const parsedSem = Number(newSem.trim());
+    if (!trimmedClass || !trimmedRoll) {
+      setError('Class ID and Roll Number cannot be empty.');
+      return;
+    }
+    if (!Number.isInteger(parsedSem) || parsedSem < 1 || parsedSem > 12) {
+      setError('Semester must be a whole number between 1 and 12.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
       await api(`/faculty/hod/students/${encodeURIComponent(s.studentId)}`, {
         method: 'PATCH',
         body: JSON.stringify({
-          classId: newClass.trim().toUpperCase(),
-          semester: Number(newSem) || s.semester,
-          rollNumber: newRoll.trim().toUpperCase(),
+          classId: trimmedClass,
+          semester: parsedSem,
+          rollNumber: trimmedRoll,
           reason: 'HOD roster update',
         }),
       });

@@ -95,7 +95,7 @@ export function FeeNoticeStudio() {
       }>('finance/notices/send', payload);
 
       setNotice(
-        `Dispatched ${res.refNumber} to ${res.studentsNotified} student(s)${includeParents ? ` and ${res.parentsNotified} guardian(s)` : ''} via portal + Outbox (${money(res.totalPendingRupees)} pending).`,
+        `Dispatched ${res.refNumber} to ${res.studentsNotified} student(s)${includeParents ? ` and ${res.parentsNotified} guardian(s)` : ''} (${money(res.totalPendingRupees)} pending). External alerts are queued for delivery.`,
       );
     } catch (e) {
       setError((e as Error).message);
@@ -107,7 +107,7 @@ export function FeeNoticeStudio() {
   return (
     <SectionBlock
       title="Fee Notice Studio"
-      caption="Filter overdue or upcoming pending invoices, review matched students & verified guardians, and dispatch formal reminders via NotificationOutbox."
+      caption="Filter overdue or upcoming pending invoices, review matched students & verified guardians, and send formal reminders directly."
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {error && <InlineNotice tone="error">{error}</InlineNotice>}

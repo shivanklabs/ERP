@@ -1,4 +1,3 @@
-import { randomBytes, randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import mongoose from 'mongoose';
@@ -25,6 +24,7 @@ import {
   StudentProfile,
   TimetableSlot,
   formatUsernameLoginId,
+  generateTempPassword,
   getDepartmentCatalogCounts,
   getDepartmentCatalogDetail,
 } from '../../../../shared/academics-core/index.js';
@@ -57,18 +57,13 @@ import {
 export const adminRouter = Router();
 
 /**
- * Purpose: Generate a 10-character cryptographic alphanumeric temporary password for newly created or reset user accounts.
+ * Purpose: Generate a consistent 10-character unambiguous temporary password via shared helper.
  * Inputs: None.
  * Outputs: 10-character password string.
  * Side Effects: None.
  */
 function generateSixCharPassword(): string {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
-  let result = '';
-  for (let i = 0; i < 10; i += 1) {
-    result += alphabet[randomInt(alphabet.length)];
-  }
-  return result;
+  return generateTempPassword();
 }
 const adminRoles = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD'];
 const defaults: Record<string, string[]> = {
@@ -1597,6 +1592,65 @@ adminRouter.put('/students/:studentId/profile', requireAnyRole(...adminRoles, 'C
         status: saved?.status ?? input.status,
       },
     });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Allow IT_CELL_ADMIN to rename any non-ADMIN01 account's loginId to a readable unique username ID.
+ * Inputs: Path param :id (User ObjectId) and JSON body { newLoginId }.
+ * Outputs: JSON { data: { _id, oldLoginId, loginId } }.
+ * Side Effects: Updates User.loginId (preserving userId session & FK links) and writes LOGIN_ID_RENAMED_BY_ADMIN AuditLog.
+ */
+adminRouter.patch('/users/:id/login-id', requireAnyRole('IT_CELL_ADMIN'), async (req, res, next) => {
+  try {
+    if (!idSchema.safeParse(req.params.id).success) {
+      res.status(400).json({ error: 'Invalid account ID.' });
+      return;
+    }
+    const parsed = z.object({
+      newLoginId: z
+        .string()
+        .trim()
+        .min(3, 'Login ID must be at least 3 characters.')
+        .max(40, 'Login ID must be at most 40 characters.')
+        .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$/, 'Use only letters, numbers, dot (.), underscore (_), or hyphen (-).'),
+    }).safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid Login ID.' });
+      return;
+    }
+    const target = await User.findOne({ _id: req.params.id, deletedAt: null });
+    if (!target) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+    if (target.loginId.trim().toUpperCase() === 'ADMIN01') {
+      res.status(403).json({ error: 'The protected ADMIN01 login ID cannot be changed.' });
+      return;
+    }
+    const nextLoginId = parsed.data.newLoginId.toUpperCase();
+    if (nextLoginId === target.loginId) {
+      res.json({ data: { _id: String(target._id), oldLoginId: target.loginId, loginId: target.loginId } });
+      return;
+    }
+    const conflict = await User.exists({ loginId: nextLoginId, _id: { $ne: target._id } });
+    if (conflict) {
+      res.status(409).json({ error: `Login ID ${nextLoginId} is already in use.` });
+      return;
+    }
+    const oldLoginId = target.loginId;
+    target.loginId = nextLoginId;
+    await target.save();
+    await audit(
+      actorFrom(res),
+      'LOGIN_ID_RENAMED_BY_ADMIN',
+      `Renamed login ID from ${oldLoginId} to ${nextLoginId} for ${target.displayName}.`,
+      String(target._id),
+      nextLoginId,
+      { oldLoginId, newLoginId: nextLoginId },
+    );
+    invalidateHierarchyGraph();
+    res.json({ data: { _id: String(target._id), oldLoginId, loginId: nextLoginId } });
   } catch (error) { next(error); }
 });
 

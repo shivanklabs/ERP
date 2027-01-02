@@ -207,13 +207,35 @@ export default function FacultyRequestsView({
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
               <button
                 type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(approvedInfo.loginId).catch(() => undefined);
+                  try { window.sessionStorage.setItem('campusos:last-login-id', approvedInfo.loginId); } catch { /* ignore */ }
+                  onChanged(`Copied Login ID: ${approvedInfo.loginId}`);
+                }}
+              >
+                Copy ID
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(approvedInfo.initialPassword).catch(() => undefined);
+                  onChanged('Temporary password copied.');
+                }}
+              >
+                Copy Password
+              </button>
+              <button
+                type="button"
                 className="btn btn-sm btn-primary"
                 onClick={() => {
-                  void navigator.clipboard?.writeText(shareText);
+                  void navigator.clipboard?.writeText(shareText).catch(() => undefined);
+                  try { window.sessionStorage.setItem('campusos:last-login-id', approvedInfo.loginId); } catch { /* ignore */ }
                   onChanged('Credentials copied to clipboard.');
                 }}
               >
-                Copy Credentials
+                Copy All
               </button>
               {waHref && (
                 <a className="btn btn-sm" href={waHref} target="_blank" rel="noreferrer">

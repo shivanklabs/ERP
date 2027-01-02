@@ -97,6 +97,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
   const [toast, setToast] = useState('');
   const [query, setQuery] = useState('');
   const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestionItem[]>([]);
@@ -212,6 +213,8 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
    */
   async function handleLogin(event: FormEvent) {
     event.preventDefault();
+    if (loginBusy) return;
+    setLoginBusy(true);
     setLoginError('');
     try {
       const freshToken = await request<{ token: string }>('/auth/csrf', '');
@@ -222,6 +225,8 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
       window.dispatchEvent(new Event('campusos:auth-changed'));
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : 'Sign in failed.');
+    } finally {
+      setLoginBusy(false);
     }
   }
 
@@ -289,7 +294,9 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
             />
           </div>
           {loginError && <div className="login-error" role="alert">{loginError}</div>}
-          <button className="btn btn-primary" type="submit">Sign in securely</button>
+          <button className="btn btn-primary" type="submit" disabled={loginBusy}>
+            {loginBusy ? 'Signing in…' : 'Sign in securely'}
+          </button>
         </form>
         <div className="helper">
           Access is managed by your college IT Cell. Contact them if your account is inactive or you need a password reset.
@@ -1416,7 +1423,7 @@ function Users({
   }
 
   // Single unified FACULTY role for all teachers; class/subject charge is assigned by HOD.
-  const allowedRoles = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'STUDENT', 'PARENT', 'STAFF'];
+  const allowedRoles = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'EXAM_ADMIN', 'FACULTY', 'STUDENT', 'PARENT', 'STAFF'];
   const assignments = user.assignments;
   const mayCreateStudents = assignments.some((entry) => entry.role === 'CLASS_MENTOR');
 
@@ -1736,7 +1743,47 @@ function Users({
                 <input className="input" readOnly value={profileModal.studentId} />
               </FormField>
               <FormField label="Login ID">
-                <input className="input" readOnly value={profileModal.loginId || 'Not linked'} />
+                {user.assignments.some((entry) => entry.role === 'IT_CELL_ADMIN') &&
+                profileModal.loginId &&
+                profileModal.loginId.toUpperCase() !== 'ADMIN01' ? (
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <input
+                      className="input tabular-nums"
+                      value={profileModal.loginId}
+                      onChange={(e) => setProfileModal({ ...profileModal, loginId: e.target.value.toUpperCase() })}
+                      maxLength={40}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ flexShrink: 0, height: 'auto' }}
+                      disabled={profileBusy}
+                      onClick={async () => {
+                        const targetRow = items.find((u) => u.studentId === profileModal.studentId);
+                        if (!targetRow) return;
+                        setProfileBusy(true);
+                        setProfileError('');
+                        try {
+                          const res = await request<{ loginId: string }>(`/admin/users/${targetRow._id}/login-id`, csrf, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ newLoginId: profileModal.loginId }),
+                          });
+                          setProfileModal({ ...profileModal, loginId: res.loginId });
+                          await load();
+                          onChanged(`Updated Login ID to ${res.loginId}.`);
+                        } catch (err) {
+                          setProfileError(err instanceof Error ? err.message : 'Unable to rename Login ID.');
+                        } finally {
+                          setProfileBusy(false);
+                        }
+                      }}
+                    >
+                      Save ID
+                    </button>
+                  </div>
+                ) : (
+                  <input className="input" readOnly value={profileModal.loginId || 'Not linked'} />
+                )}
               </FormField>
               <FormField label="Full name">
                 <input
@@ -1876,6 +1923,44 @@ function Users({
               <FormField label="Full name">
                 <input className="input" value={staffModal.displayName} onChange={(e) => setStaffModal({ ...staffModal, displayName: e.target.value })} required maxLength={120} />
               </FormField>
+              {user.assignments.some((entry) => entry.role === 'IT_CELL_ADMIN') &&
+                staffModal.loginId.toUpperCase() !== 'ADMIN01' && (
+                <FormField label="Login ID">
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <input
+                      className="input tabular-nums"
+                      value={staffModal.loginId}
+                      onChange={(e) => setStaffModal({ ...staffModal, loginId: e.target.value.toUpperCase() })}
+                      maxLength={40}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ flexShrink: 0, height: 'auto' }}
+                      disabled={profileBusy}
+                      onClick={async () => {
+                        setProfileBusy(true);
+                        setProfileError('');
+                        try {
+                          const res = await request<{ loginId: string }>(`/admin/users/${staffModal.id}/login-id`, csrf, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ newLoginId: staffModal.loginId }),
+                          });
+                          setStaffModal({ ...staffModal, loginId: res.loginId });
+                          await load();
+                          onChanged(`Updated Login ID to ${res.loginId}.`);
+                        } catch (err) {
+                          setProfileError(err instanceof Error ? err.message : 'Unable to rename Login ID.');
+                        } finally {
+                          setProfileBusy(false);
+                        }
+                      }}
+                    >
+                      Save ID
+                    </button>
+                  </div>
+                </FormField>
+              )}
               <FormField label="Email (optional)">
                 <input className="input" type="email" value={staffModal.email} onChange={(e) => setStaffModal({ ...staffModal, email: e.target.value })} maxLength={254} />
               </FormField>
@@ -1913,7 +1998,7 @@ function Users({
                   className="btn btn-sm"
                   style={{ flexShrink: 0, height: 'auto' }}
                   onClick={() => {
-                    void navigator.clipboard?.writeText(credentials.loginId);
+                    void navigator.clipboard?.writeText(credentials.loginId).catch(() => undefined);
                     setCopiedField('id');
                   }}
                 >
@@ -1929,7 +2014,7 @@ function Users({
                   className="btn btn-sm"
                   style={{ flexShrink: 0, height: 'auto' }}
                   onClick={() => {
-                    void navigator.clipboard?.writeText(credentials.initialPassword);
+                    void navigator.clipboard?.writeText(credentials.initialPassword).catch(() => undefined);
                     setCopiedField('password');
                   }}
                 >
@@ -1944,7 +2029,7 @@ function Users({
               type="button"
               className="btn btn-primary"
               onClick={() => {
-                void navigator.clipboard?.writeText(`Login ID: ${credentials.loginId}\nTemporary password: ${credentials.initialPassword}`);
+                void navigator.clipboard?.writeText(`Login ID: ${credentials.loginId}\nTemporary password: ${credentials.initialPassword}`).catch(() => undefined);
                 setCredentials(null);
                 onChanged(`Copied credentials for ${credentials.loginId}. Login ID will auto-fill on sign in.`);
               }}

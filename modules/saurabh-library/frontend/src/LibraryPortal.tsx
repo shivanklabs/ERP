@@ -71,6 +71,7 @@ export default function LibraryPortal({
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
 
   const [section, setSection] = useState<LibrarySection>('Catalog');
   const [activeDeptId, setActiveDeptId] = useState('');
@@ -167,6 +168,8 @@ export default function LibraryPortal({
    */
   async function handleLogin(event: FormEvent) {
     event.preventDefault();
+    if (loginBusy) return;
+    setLoginBusy(true);
     setLoginError('');
     try {
       const freshToken = await libraryRequest<{ token: string }>('/auth/csrf', '');
@@ -180,6 +183,8 @@ export default function LibraryPortal({
       window.dispatchEvent(new Event('campusos:auth-changed'));
     } catch (cause) {
       setLoginError(cause instanceof Error ? cause.message : 'Sign in failed.');
+    } finally {
+      setLoginBusy(false);
     }
   }
 
@@ -274,8 +279,8 @@ export default function LibraryPortal({
               {loginError}
             </div>
           )}
-          <button className="btn btn-primary" type="submit">
-            Sign in securely
+          <button className="btn btn-primary" type="submit" disabled={loginBusy}>
+            {loginBusy ? 'Signing in…' : 'Sign in securely'}
           </button>
           {onSwitchToAdmin && (
             <button type="button" className="btn" onClick={onSwitchToAdmin}>
