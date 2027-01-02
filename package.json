@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "workspaces": ["apps/web", "apps/api", "modules/shivank-admin", "modules/shivank-faculty", "modules/shivank-parent", "modules/dev-student", "modules/saurabh-library", "modules/nishta-exam", "modules/yash-finance", "modules/communication", "shared/auth", "shared/academics-core"],
   "scripts": {
     "dev": "node tools/dev-all.mjs",

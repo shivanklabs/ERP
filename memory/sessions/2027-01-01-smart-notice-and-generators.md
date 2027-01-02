@@ -210,3 +210,9 @@
 - `AdminRoleDetailsAndReplacements.tsx` & `DynamicCustomModuleView.tsx`: fixed destructive Cancel bug where cancelling `window.prompt` still submitted approve/reject decisions; added `busy` double-submit guard to `decide()`.
 - `LibrarianDeskViews.tsx` & `HodControlPanel.tsx`: added strict integer/range validation (`1–14` renew days, `1–30` loan days, `1–12` semester, non-empty class/roll) before API submission.
 - `AdminPortal.tsx`, `FacultyRequestsView.tsx`, `GuardianLinkManager.tsx`: added `.catch(() => undefined)` on all `navigator.clipboard?.writeText(...)` calls to prevent unhandled promise rejections.
+
+## Checkpoint: Surgical Pre-Azure Hardening
+- Switched `ALLOW_TEST_HARD_DELETE` to strict fail-closed `=== 'true'` in [auth.ts](file:///f:/ERP/apps/api/src/routes/auth.ts) and [routes.ts](file:///f:/ERP/modules/shivank-admin/backend/src/routes.ts); updated [testPurgeGuard.test.mjs](file:///f:/ERP/modules/shivank-admin/backend/test/testPurgeGuard.test.mjs).
+- Appended `*.pem`, `*.key`, `*.dump`, `*.bak` to [.gitignore](file:///f:/ERP/.gitignore).
+- Added `"engines": { "node": ">=22.0.0" }` to root [package.json](file:///f:/ERP/package.json).
+- Persisted **Strict Local-Folder-Only Installation Rule** in [AGENTS.md](file:///f:/ERP/AGENTS.md) and added `.tools/`, `.local-cache/`, `.secrets/` to [.gitignore](file:///f:/ERP/.gitignore).

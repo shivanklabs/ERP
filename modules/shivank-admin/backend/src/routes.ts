@@ -2267,7 +2267,7 @@ adminRouter.put('/users/:id/details', requireAnyRole(...adminRoles, 'CLASS_MENTO
 adminRouter.delete('/users/:userId/test-purge', requireAnyRole('IT_CELL_ADMIN'), async (req, res, next) => {
   try {
     const actor = actorFrom(res);
-    const flagEnabled = process.env.ALLOW_TEST_HARD_DELETE !== 'false';
+    const flagEnabled = process.env.ALLOW_TEST_HARD_DELETE === 'true';
     if (!flagEnabled) {
       res.status(403).json({ error: 'Account hard delete is disabled in this environment.' });
       return;
