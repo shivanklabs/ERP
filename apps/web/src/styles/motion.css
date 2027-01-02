@@ -176,6 +176,11 @@
   50% { opacity: 1; }
 }
 
+/* Ensure KeepAliveTab hidden inactive panels stay hidden regardless of inner grid/flex styles */
+[hidden] {
+  display: none !important;
+}
+
 /* Portal entry (180ms) & active tab/view switch (170ms) */
 .erp-view-enter {
   animation: erp-view-in 180ms var(--ease-water) both;

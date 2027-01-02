@@ -6,6 +6,7 @@ import {
   FilterToolbar,
   FormField,
   InlineNotice,
+  KeepAliveTab,
   PageHeader,
   PaginationBar,
   PortalShell,
@@ -13,6 +14,8 @@ import {
   StatusBadge,
   SwissAuthCard,
   SwissIcon,
+  clearErpNavState,
+  usePersistedPortalNav,
   type NavGroupSpec,
   type PortalSwitchOption,
   type SearchSuggestionItem,
@@ -75,6 +78,8 @@ const menu: { section: Section; icon: SwissIconName; group: 'overview' | 'manage
 ];
 
 
+const ALL_ADMIN_SECTIONS: readonly Section[] = menu.map((item) => item.section);
+
 export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: PortalSwitchOption[] }) {
   const [csrf, setCsrf] = useState('');
   const [user, setUser] = useState<CurrentUser | null>(() => {
@@ -85,7 +90,12 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
       return null;
     }
   });
-  const [section, setSection] = useState<Section>('Dashboard');
+  const {
+    activeTab: section,
+    setActiveTab: setSection,
+    isVisited: isSectionVisited,
+    resetNav: resetSectionNav,
+  } = usePersistedPortalNav<Section>('administration', 'Dashboard', ALL_ADMIN_SECTIONS, 6);
   const [showAdvancedSystem, setShowAdvancedSystem] = useState(false);
   const [loadingSession, setLoadingSession] = useState(() => {
     try {
@@ -244,7 +254,8 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
       await request('/auth/logout', activeCsrf, { method: 'POST' });
     } finally {
       setUser(null);
-      setSection('Dashboard');
+      resetSectionNav();
+      clearErpNavState();
       try {
         window.sessionStorage.removeItem('campusos:admin-user-hint');
         window.sessionStorage.removeItem('campusos:last-portal-hint');
@@ -393,8 +404,10 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
       onSignOut={() => void handleLogout()}
       toast={toast}
     >
-      {section === 'Dashboard' && canUseAdminPortal && <Dashboard csrf={csrf} refresh={dataRefresh} onNavigate={changeSection} />}
-      {section === 'Departments' && (
+      <KeepAliveTab active={section === 'Dashboard'} visited={isSectionVisited('Dashboard')}>
+        {canUseAdminPortal && <Dashboard csrf={csrf} refresh={dataRefresh} onNavigate={changeSection} />}
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Departments'} visited={isSectionVisited('Departments')}>
         <Departments
           csrf={csrf}
           query={query}
@@ -406,59 +419,103 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
           allowTestHardDelete={Boolean(isItCellAdmin && user.allowTestHardDelete)}
           actorId={user.id}
         />
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Users & Roles'} visited={isSectionVisited('Users & Roles')}>
+        <Users csrf={csrf} query={query} refresh={dataRefresh} section="Users & Roles" user={user} onChanged={afterChange} portalSwitcher={portalSwitcher} />
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Students'} visited={isSectionVisited('Students')}>
+        <Users csrf={csrf} query={query} refresh={dataRefresh} section="Students" user={user} onChanged={afterChange} portalSwitcher={portalSwitcher} />
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Faculty'} visited={isSectionVisited('Faculty')}>
+        <Users csrf={csrf} query={query} refresh={dataRefresh} section="Faculty" user={user} onChanged={afterChange} portalSwitcher={portalSwitcher} />
+      </KeepAliveTab>
+      {canUseAdminPortal && (
+        <KeepAliveTab active={section === 'Faculty requests'} visited={isSectionVisited('Faculty requests')}>
+          <FacultyRequestsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />
+        </KeepAliveTab>
       )}
-      {(section === 'Users & Roles' || section === 'Students' || section === 'Faculty') && (
-        <Users csrf={csrf} query={query} refresh={dataRefresh} section={section} user={user} onChanged={afterChange} portalSwitcher={portalSwitcher} />
+      <KeepAliveTab active={section === 'Audit logs'} visited={isSectionVisited('Audit logs')}>
+        <AuditLogs csrf={csrf} query={query} refresh={dataRefresh} />
+      </KeepAliveTab>
+      {isItCellAdmin && (
+        <KeepAliveTab active={section === 'System health'} visited={isSectionVisited('System health')}>
+          <SystemHealthView csrf={csrf} refresh={dataRefresh} portalSwitcher={portalSwitcher} />
+        </KeepAliveTab>
       )}
-      {section === 'Faculty requests' && canUseAdminPortal && (
-        <FacultyRequestsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />
+      {isItCellAdmin && (
+        <KeepAliveTab active={section === 'Data Control'} visited={isSectionVisited('Data Control')}>
+          <Suspense fallback={<EmptyState message="Loading Data Control Center…" />}>
+            <SuperAdminDataCenter csrf={csrf} onChanged={afterChange} />
+          </Suspense>
+        </KeepAliveTab>
       )}
-      {section === 'Audit logs' && <AuditLogs csrf={csrf} query={query} refresh={dataRefresh} />}
-      {section === 'System health' && isItCellAdmin && (
-        <SystemHealthView csrf={csrf} refresh={dataRefresh} portalSwitcher={portalSwitcher} />
+      {isItCellAdmin && (
+        <KeepAliveTab active={section === 'Finance overview'} visited={isSectionVisited('Finance overview')}>
+          <Suspense fallback={<EmptyState message="Loading Finance Invoices…" />}>
+            <SuperAdminDataCenter csrf={csrf} initialTab="finance" onChanged={afterChange} />
+          </Suspense>
+        </KeepAliveTab>
       )}
-      {section === 'Data Control' && isItCellAdmin && (
-        <Suspense fallback={<EmptyState message="Loading Data Control Center…" />}>
-          <SuperAdminDataCenter csrf={csrf} onChanged={afterChange} />
-        </Suspense>
+      {isItCellAdmin && (
+        <KeepAliveTab active={section === 'Active sessions'} visited={isSectionVisited('Active sessions')}>
+          <ActiveSessionsView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+        </KeepAliveTab>
       )}
-      {section === 'Finance overview' && isItCellAdmin && (
-        <Suspense fallback={<EmptyState message="Loading Finance Invoices…" />}>
-          <SuperAdminDataCenter csrf={csrf} initialTab="finance" onChanged={afterChange} />
-        </Suspense>
+      {isItCellAdmin && (
+        <KeepAliveTab active={section === 'Error logs'} visited={isSectionVisited('Error logs')}>
+          <ErrorLogsView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+        </KeepAliveTab>
       )}
-      {section === 'Active sessions' && isItCellAdmin && (
-        <ActiveSessionsView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+      {isItCellAdmin && (
+        <KeepAliveTab active={section === 'Escalations'} visited={isSectionVisited('Escalations')}>
+          <EscalationsQueueView csrf={csrf} query={query} refresh={dataRefresh} portalSwitcher={portalSwitcher} />
+        </KeepAliveTab>
       )}
-      {section === 'Error logs' && isItCellAdmin && (
-        <ErrorLogsView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+      {isItCellAdmin && (
+        <KeepAliveTab active={section === 'Recovery vault'} visited={isSectionVisited('Recovery vault')}>
+          <RecoveryVaultView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+        </KeepAliveTab>
       )}
-      {section === 'Escalations' && isItCellAdmin && (
-        <EscalationsQueueView csrf={csrf} query={query} refresh={dataRefresh} portalSwitcher={portalSwitcher} />
+      {isItCellAdmin && (
+        <KeepAliveTab active={section === 'Website content'} visited={isSectionVisited('Website content')}>
+          <WebsiteContentEditor csrf={csrf} refresh={() => setDataRefresh((value) => value + 1)} />
+        </KeepAliveTab>
       )}
-      {section === 'Recovery vault' && isItCellAdmin && (
-        <RecoveryVaultView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+      {isItCellAdmin && (
+        <KeepAliveTab active={section === 'System settings'} visited={isSectionVisited('System settings')}>
+          <Settings csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />
+        </KeepAliveTab>
       )}
-      {section === 'Website content' && isItCellAdmin && (
-        <WebsiteContentEditor csrf={csrf} refresh={() => setDataRefresh((value) => value + 1)} />
+      {canUseAdminPortal && (
+        <KeepAliveTab active={section === 'Academics'} visited={isSectionVisited('Academics')}>
+          <AdminAcademicsView csrf={csrf} query={query} refresh={dataRefresh} canManage={canUseAdminPortal} onChanged={afterChange} />
+        </KeepAliveTab>
       )}
-      {section === 'System settings' && isItCellAdmin && <Settings csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
-      {section === 'Academics' && canUseAdminPortal && (
-        <AdminAcademicsView csrf={csrf} query={query} refresh={dataRefresh} canManage={canUseAdminPortal} onChanged={afterChange} />
-      )}
-      {section === 'Timetable' && (
+      <KeepAliveTab active={section === 'Timetable'} visited={isSectionVisited('Timetable')}>
         <AdminTimetableView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
-      )}
-      {section === 'Attendance' && (
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Attendance'} visited={isSectionVisited('Attendance')}>
         <AdminAttendanceView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+      </KeepAliveTab>
+      {canUseAdminPortal && (
+        <KeepAliveTab active={section === 'Examinations'} visited={isSectionVisited('Examinations')}>
+          <AdminExaminationsView query={query} refresh={dataRefresh} />
+        </KeepAliveTab>
       )}
-      {section === 'Examinations' && canUseAdminPortal && (
-        <AdminExaminationsView query={query} refresh={dataRefresh} />
+      <KeepAliveTab active={section === 'Gate passes'} visited={isSectionVisited('Gate passes')}>
+        <GatePassesView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Notifications'} visited={isSectionVisited('Notifications')}>
+        <AdminNotificationsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Communication'} visited={isSectionVisited('Communication')}>
+        <EmbeddedCommDesk mode="admin" title="Institutional Communication Desk" />
+      </KeepAliveTab>
+      {canUseAdminPortal && (
+        <KeepAliveTab active={section === 'Reports'} visited={isSectionVisited('Reports')}>
+          <AdminReportsView csrf={csrf} refresh={dataRefresh} />
+        </KeepAliveTab>
       )}
-      {section === 'Gate passes' && <GatePassesView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />}
-      {section === 'Notifications' && <AdminNotificationsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
-      {section === 'Communication' && <EmbeddedCommDesk mode="admin" title="Institutional Communication Desk" />}
-      {section === 'Reports' && canUseAdminPortal && <AdminReportsView csrf={csrf} refresh={dataRefresh} />}
       {section !== 'Dashboard' &&
         section !== 'Departments' &&
         section !== 'Users & Roles' &&

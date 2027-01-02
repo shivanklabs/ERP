@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
+  KeepAliveTab,
   PortalShell,
   StatStrip,
   SwissAuthCard,
+  clearErpNavState,
+  usePersistedPortalNav,
   type NavGroupSpec,
   type PortalSwitchOption,
   type SearchSuggestionItem,
@@ -49,6 +52,24 @@ type LibrarySection =
   | 'Faculty Subject Notes'
   | 'Department Librarians';
 
+const ALL_LIBRARY_SECTIONS: readonly LibrarySection[] = [
+  'Catalog',
+  'Online Resources',
+  'My Issued Books',
+  'My Requests',
+  'Alerts',
+  'Communication',
+  'No-Dues Clearance',
+  'Department Overview',
+  'Manage Books',
+  'Online Resources & Mapping',
+  'Circulation & Fines',
+  'Department Requests',
+  'Policy & Clearance',
+  'Faculty Subject Notes',
+  'Department Librarians',
+];
+
 /**
  * Purpose: Main Library Portal entry component providing borrower self-service, cross-department catalog, librarian desk, and Dean/Admin appointment views.
  * Inputs: optional onSwitchToAdmin callback to switch to Administration console when user has admin roles.
@@ -73,7 +94,12 @@ export default function LibraryPortal({
   const [loginError, setLoginError] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
 
-  const [section, setSection] = useState<LibrarySection>('Catalog');
+  const {
+    activeTab: section,
+    setActiveTab: setSection,
+    isVisited: isSectionVisited,
+    resetNav: resetLibraryNav,
+  } = usePersistedPortalNav<LibrarySection>('library-portal', 'Catalog', ALL_LIBRARY_SECTIONS, 6);
   const [activeDeptId, setActiveDeptId] = useState('');
   const [query, setQuery] = useState('');
   const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestionItem[]>([]);
@@ -207,6 +233,8 @@ export default function LibraryPortal({
       } catch {
         // Ignore storage errors.
       }
+      resetLibraryNav();
+      clearErpNavState();
       setUser(null);
       setContext(null);
       setSection('Catalog');
@@ -421,7 +449,7 @@ export default function LibraryPortal({
       onSignOut={() => void handleLogout()}
       toast={toast}
     >
-      {section === 'Catalog' && (
+      <KeepAliveTab active={section === 'Catalog'} visited={isSectionVisited('Catalog')}>
         <CatalogView
           csrf={csrf}
           context={context}
@@ -429,98 +457,122 @@ export default function LibraryPortal({
           refresh={dataRefresh}
           onRequested={afterChange}
         />
-      )}
-      {section === 'Online Resources' && (
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Online Resources'} visited={isSectionVisited('Online Resources')}>
         <OnlineResourcesBrowseView
           csrf={csrf}
           context={context}
           query={query}
           refresh={dataRefresh}
         />
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'My Issued Books'} visited={isSectionVisited('My Issued Books')}>
+        <MyIssuesView csrf={csrf} refresh={dataRefresh} />
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'My Requests'} visited={isSectionVisited('My Requests')}>
+        <MyRequestsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Alerts'} visited={isSectionVisited('Alerts')}>
+        <MyAlertsView csrf={csrf} refresh={dataRefresh} onUnreadChange={setUnreadAlerts} />
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'Communication'} visited={isSectionVisited('Communication')}>
+        <EmbeddedCommDesk mode="cell" cellTarget="LIBRARY" title="Library Communication Desk" />
+      </KeepAliveTab>
+      <KeepAliveTab active={section === 'No-Dues Clearance'} visited={isSectionVisited('No-Dues Clearance')}>
+        <MyClearanceView csrf={csrf} refresh={dataRefresh} />
+      </KeepAliveTab>
+      {activeDept && (
+        <KeepAliveTab active={section === 'Department Overview'} visited={isSectionVisited('Department Overview')}>
+          <LibrarianOverviewView
+            csrf={csrf}
+            departmentId={activeDept._id}
+            departmentName={activeDept.name}
+            refresh={dataRefresh}
+            onNavigate={(nextTab) => changeSection(nextTab)}
+          />
+        </KeepAliveTab>
       )}
-      {section === 'My Issued Books' && <MyIssuesView csrf={csrf} refresh={dataRefresh} />}
-      {section === 'My Requests' && <MyRequestsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
-      {section === 'Alerts' && <MyAlertsView csrf={csrf} refresh={dataRefresh} onUnreadChange={setUnreadAlerts} />}
-      {section === 'Communication' && <EmbeddedCommDesk mode="cell" cellTarget="LIBRARY" title="Library Communication Desk" />}
-      {section === 'No-Dues Clearance' && <MyClearanceView csrf={csrf} refresh={dataRefresh} />}
-      {section === 'Department Overview' && activeDept && (
-        <LibrarianOverviewView
-          csrf={csrf}
-          departmentId={activeDept._id}
-          departmentName={activeDept.name}
-          refresh={dataRefresh}
-          onNavigate={(nextTab) => changeSection(nextTab)}
-        />
+      {activeDept && (
+        <KeepAliveTab active={section === 'Manage Books'} visited={isSectionVisited('Manage Books')}>
+          <ManageBooksView
+            csrf={csrf}
+            departmentId={activeDept._id}
+            departmentName={activeDept.name}
+            query={query}
+            refresh={dataRefresh}
+            onChanged={afterChange}
+          />
+        </KeepAliveTab>
       )}
-      {section === 'Manage Books' && activeDept && (
-        <ManageBooksView
-          csrf={csrf}
-          departmentId={activeDept._id}
-          departmentName={activeDept.name}
-          query={query}
-          refresh={dataRefresh}
-          onChanged={afterChange}
-        />
+      {activeDept && (
+        <KeepAliveTab active={section === 'Online Resources & Mapping'} visited={isSectionVisited('Online Resources & Mapping')}>
+          <ManageOnlineResourcesView
+            csrf={csrf}
+            context={context}
+            departmentId={activeDept._id}
+            departmentName={activeDept.name}
+            query={query}
+            refresh={dataRefresh}
+            onChanged={afterChange}
+          />
+        </KeepAliveTab>
       )}
-      {section === 'Online Resources & Mapping' && activeDept && (
-        <ManageOnlineResourcesView
-          csrf={csrf}
-          context={context}
-          departmentId={activeDept._id}
-          departmentName={activeDept.name}
-          query={query}
-          refresh={dataRefresh}
-          onChanged={afterChange}
-        />
+      {activeDept && (
+        <KeepAliveTab active={section === 'Circulation & Fines'} visited={isSectionVisited('Circulation & Fines')}>
+          <CirculationDeskView
+            csrf={csrf}
+            departmentId={activeDept._id}
+            departmentName={activeDept.name}
+            query={query}
+            refresh={dataRefresh}
+            onChanged={afterChange}
+          />
+        </KeepAliveTab>
       )}
-      {section === 'Circulation & Fines' && activeDept && (
-        <CirculationDeskView
-          csrf={csrf}
-          departmentId={activeDept._id}
-          departmentName={activeDept.name}
-          query={query}
-          refresh={dataRefresh}
-          onChanged={afterChange}
-        />
+      {activeDept && (
+        <KeepAliveTab active={section === 'Department Requests'} visited={isSectionVisited('Department Requests')}>
+          <DepartmentRequestsView
+            csrf={csrf}
+            departmentId={activeDept._id}
+            departmentName={activeDept.name}
+            refresh={dataRefresh}
+            onChanged={afterChange}
+          />
+        </KeepAliveTab>
       )}
-      {section === 'Department Requests' && activeDept && (
-        <DepartmentRequestsView
-          csrf={csrf}
-          departmentId={activeDept._id}
-          departmentName={activeDept.name}
-          refresh={dataRefresh}
-          onChanged={afterChange}
-        />
+      {activeDept && (
+        <KeepAliveTab active={section === 'Policy & Clearance'} visited={isSectionVisited('Policy & Clearance')}>
+          <LibrarianPolicyClearanceView
+            csrf={csrf}
+            departmentId={activeDept._id}
+            departmentName={activeDept.name}
+            refresh={dataRefresh}
+            onChanged={afterChange}
+          />
+        </KeepAliveTab>
       )}
-      {section === 'Policy & Clearance' && activeDept && (
-        <LibrarianPolicyClearanceView
-          csrf={csrf}
-          departmentId={activeDept._id}
-          departmentName={activeDept.name}
-          refresh={dataRefresh}
-          onChanged={afterChange}
-        />
+      {activeFacultyDept && (
+        <KeepAliveTab active={section === 'Faculty Subject Notes'} visited={isSectionVisited('Faculty Subject Notes')}>
+          <ManageOnlineResourcesView
+            csrf={csrf}
+            context={context}
+            departmentId={activeFacultyDept._id}
+            departmentName={activeFacultyDept.name}
+            query={query}
+            refresh={dataRefresh}
+            onChanged={afterChange}
+            mode="faculty"
+          />
+        </KeepAliveTab>
       )}
-      {section === 'Faculty Subject Notes' && activeFacultyDept && (
-        <ManageOnlineResourcesView
-          csrf={csrf}
-          context={context}
-          departmentId={activeFacultyDept._id}
-          departmentName={activeFacultyDept.name}
-          query={query}
-          refresh={dataRefresh}
-          onChanged={afterChange}
-          mode="faculty"
-        />
-      )}
-      {section === 'Department Librarians' && (
+      <KeepAliveTab active={section === 'Department Librarians'} visited={isSectionVisited('Department Librarians')}>
         <DepartmentLibrariansView
           csrf={csrf}
           context={context}
           onReloadContext={() => loadContext(csrf)}
           onChanged={afterChange}
         />
-      )}
+      </KeepAliveTab>
     </PortalShell>
   );
 }

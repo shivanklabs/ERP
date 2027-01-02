@@ -19,6 +19,15 @@ export {
   type QuickSearchResultItem,
 } from './QuickSearchModal';
 export { ScrollReveal, type ScrollRevealProps } from './ScrollReveal';
+export { KeepAliveTab } from './KeepAliveTab';
+export { usePersistedPortalNav } from './usePersistedPortalNav';
+export {
+  saveActivePortal,
+  readActivePortal,
+  saveLastNavTab,
+  readLastNavTab,
+  clearErpNavState,
+} from './erpNavState';
 export {
   DialogModal,
   EmptyState,

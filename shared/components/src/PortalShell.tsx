@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { SwissIcon, type SwissIconName } from './Icons';
 import { SwissBrand } from './Primitives';
+import { saveLastNavTab } from './erpNavState';
 import { QuickSearchModal, type QuickSearchResultItem } from './QuickSearchModal';
 import { SearchSuggestInput, type SearchSuggestionItem } from './SearchSuggestInput';
 
@@ -96,34 +97,85 @@ export function PortalShell({
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
+  const resolvedPortalKey = portalLabel.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const validNavIds = useMemo(
+    () => new Set(navGroups.flatMap((group) => group.items.map((item) => item.id))),
+    [navGroups],
+  );
+  const firstNavId = useMemo(
+    () => navGroups.flatMap((group) => group.items)[0]?.id,
+    [navGroups],
+  );
   const navHistoryRef = useRef<string[]>([activeNavId]);
   const lastNavRef = useRef<string>(activeNavId);
+  const scrollByTabRef = useRef<Map<string, number>>(new Map());
+  const skipNextPushRef = useRef(false);
 
+  // Anchor the current portal tab into stealth /erp history once on mount (replaceState — never adds extra entry on load).
+  useEffect(() => {
+    saveLastNavTab(resolvedPortalKey, activeNavId);
+    const curState = window.history.state as { campusosErp?: boolean; portalKey?: string; navId?: string } | null;
+    if (window.location.pathname === '/erp' && (!curState?.campusosErp || curState.portalKey !== resolvedPortalKey || !curState.navId)) {
+      window.history.replaceState({ campusosErp: true, portalKey: resolvedPortalKey, navId: activeNavId }, '', '/erp');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedPortalKey]);
+
+  // Persist tab changes, save/restore scroll position per tab, and push stealth /erp feature history (URL never changes).
   useEffect(() => {
     if (lastNavRef.current !== activeNavId) {
-      navHistoryRef.current.push(lastNavRef.current);
-      if (navHistoryRef.current.length > 25) navHistoryRef.current.shift();
+      const prevId = lastNavRef.current;
+      scrollByTabRef.current.set(prevId, window.scrollY);
       lastNavRef.current = activeNavId;
-    }
-  }, [activeNavId]);
+      saveLastNavTab(resolvedPortalKey, activeNavId);
 
+      if (skipNextPushRef.current) {
+        skipNextPushRef.current = false;
+      } else {
+        navHistoryRef.current.push(prevId);
+        if (navHistoryRef.current.length > 25) navHistoryRef.current.shift();
+        if (window.location.pathname === '/erp') {
+          window.history.pushState({ campusosErp: true, portalKey: resolvedPortalKey, navId: activeNavId }, '', '/erp');
+        }
+      }
+
+      const savedY = scrollByTabRef.current.get(activeNavId) ?? 0;
+      window.requestAnimationFrame(() => window.scrollTo({ top: savedY }));
+    }
+  }, [activeNavId, resolvedPortalKey]);
+
+  // Support native Browser Back & Forward across features inside /erp without ejecting logged-in users to /.
   useEffect(() => {
-    const firstNavId = navGroups.flatMap((group) => group.items)[0]?.id;
-    const handleErpBack = () => {
-      const prev = navHistoryRef.current.pop();
-      if (prev && prev !== lastNavRef.current) {
-        lastNavRef.current = prev;
-        setMobileOpen(false);
-        onSelectNav(prev);
-      } else if (firstNavId && firstNavId !== lastNavRef.current) {
-        lastNavRef.current = firstNavId;
-        setMobileOpen(false);
-        onSelectNav(firstNavId);
+    const handlePopState = (event: PopStateEvent) => {
+      const state = event.state as { campusosErp?: boolean; portalKey?: string; navId?: string } | null;
+      if (state?.campusosErp && state.portalKey === resolvedPortalKey && state.navId && validNavIds.has(state.navId)) {
+        if (state.navId !== lastNavRef.current) {
+          skipNextPushRef.current = true;
+          setMobileOpen(false);
+          onSelectNav(state.navId);
+        }
       }
     };
+    const handleErpBack = () => {
+      const prev = navHistoryRef.current.pop();
+      const target = prev && prev !== lastNavRef.current && validNavIds.has(prev)
+        ? prev
+        : firstNavId && firstNavId !== lastNavRef.current
+          ? firstNavId
+          : null;
+      if (target) {
+        skipNextPushRef.current = true;
+        setMobileOpen(false);
+        onSelectNav(target);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
     window.addEventListener('campusos:erp-back', handleErpBack);
-    return () => window.removeEventListener('campusos:erp-back', handleErpBack);
-  }, [navGroups, onSelectNav]);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('campusos:erp-back', handleErpBack);
+    };
+  }, [resolvedPortalKey, validNavIds, firstNavId, onSelectNav]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -299,7 +351,7 @@ export function PortalShell({
         </header>
 
         <main className="content">
-          <div key={activeNavId} className="erp-tab-panel">
+          <div className="erp-tab-panel">
             {children}
           </div>
         </main>

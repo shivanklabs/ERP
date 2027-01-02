@@ -216,3 +216,11 @@
 - Appended `*.pem`, `*.key`, `*.dump`, `*.bak` to [.gitignore](file:///f:/ERP/.gitignore).
 - Added `"engines": { "node": ">=22.0.0" }` to root [package.json](file:///f:/ERP/package.json).
 - Persisted **Strict Local-Folder-Only Installation Rule** in [AGENTS.md](file:///f:/ERP/AGENTS.md) and added `.tools/`, `.local-cache/`, `.secrets/` to [.gitignore](file:///f:/ERP/.gitignore).
+
+## Checkpoint: Stealth `/erp` State Preservation, F5 Restore & Multi-Step Back/Forward (Option B)
+- Added [erpNavState.ts](file:///f:/ERP/shared/components/src/erpNavState.ts), [KeepAliveTab.tsx](file:///f:/ERP/shared/components/src/KeepAliveTab.tsx) (lazy mount + native `hidden`), and [usePersistedPortalNav.ts](file:///f:/ERP/shared/components/src/usePersistedPortalNav.ts) (allowlisted `sessionStorage` restore + bounded LRU `maxAlive = 6`), exported from [index.ts](file:///f:/ERP/shared/components/src/index.ts).
+- Added `[hidden] { display: none !important; }` safety rule in [motion.css](file:///f:/ERP/apps/web/src/styles/motion.css).
+- Updated [PortalShell.tsx](file:///f:/ERP/shared/components/src/PortalShell.tsx): removed `<div key={activeNavId}>` remounting, added flat `{ campusosErp: true, portalKey, navId }` `pushState`/`popstate` under `/erp` (never leaving `/erp`), and saved/restored per-tab `window.scrollY`.
+- Updated [App.tsx](file:///f:/ERP/apps/web/src/App.tsx) and [main.tsx](file:///f:/ERP/apps/web/src/main.tsx) to restore `readActivePortal()` (re-verified against `canAccessPortal`) on `F5` with zero `pushState(` in `App.tsx`.
+- Wired `usePersistedPortalNav`, `KeepAliveTab`, and `clearErpNavState()` on sign-out across all 8 portals (`AdminPortal`, `FacultyPortal`, `StudentPortal`, `ExamPortal`, `FinancePortal`, `LibraryPortal`, `ParentPortal`, `CommunicationPortal`).
+- Added regression guards in [coreIntegrity.test.mjs](file:///f:/ERP/shared/academics-core/test/coreIntegrity.test.mjs).

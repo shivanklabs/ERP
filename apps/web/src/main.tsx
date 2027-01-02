@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState, type FormEvent } from 'react';
 import ReactDOM from 'react-dom/client';
-import { LoadingState, SwissAuthCard } from '../../../shared/components/src';
-import App, { resolveDefaultPortal, type PortalMode } from './App';
+import { LoadingState, readActivePortal, saveActivePortal, SwissAuthCard } from '../../../shared/components/src';
+import App, { canAccessPortal, resolveDefaultPortal, type PortalMode } from './App';
 import './styles.css';
 
 const CollegeWebsite = lazy(() => import('./CollegeWebsite'));
@@ -154,7 +154,12 @@ function RootGateway({ onBackToWebsite }: { onRoute?: (path: string) => void; on
         return;
       }
       const userRoles = (meResult.value.assignments ?? []).map((entry) => entry.role);
-      const nextPortal = resolveDefaultPortal(userRoles);
+      const savedPortal = readActivePortal() as PortalMode | null;
+      const nextPortal =
+        savedPortal && canAccessPortal(savedPortal, userRoles)
+          ? savedPortal
+          : resolveDefaultPortal(userRoles);
+      saveActivePortal(nextPortal);
       writePortalHint('/erp');
       if (window.location.pathname !== '/erp' || window.location.hash) {
         window.history.replaceState(null, '', '/erp');
