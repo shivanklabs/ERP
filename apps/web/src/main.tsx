@@ -119,7 +119,16 @@ function writePortalHint(route: string | null): void {
 function RootGateway({ onBackToWebsite }: { onRoute?: (path: string) => void; onBackToWebsite?: () => void }) {
   const [checking, setChecking] = useState(false);
   const [authedSession, setAuthedSession] = useState<{ portal: PortalMode; roles: string[] } | null>(null);
-  const [loginId, setLoginId] = useState('');
+  const [loginId, setLoginId] = useState(() => {
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get('loginId')?.trim();
+      if (fromUrl) return fromUrl.toUpperCase().slice(0, 40);
+      const fromReset = window.sessionStorage.getItem('campusos:last-login-id')?.trim();
+      return fromReset ? fromReset.toUpperCase().slice(0, 40) : '';
+    } catch {
+      return '';
+    }
+  });
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -221,7 +230,7 @@ function RootGateway({ onBackToWebsite }: { onRoute?: (path: string) => void; on
             className="input"
             id="root-loginId"
             autoComplete="username"
-            placeholder="e.g. STU-2026-001 or FAC-NAME"
+            placeholder="e.g. SAURABH101"
             value={loginId}
             onChange={(e) => setLoginId(e.target.value)}
             required
@@ -301,7 +310,23 @@ function PortalRouter() {
   const [pathname, setPathname] = useState(() => window.location.pathname);
 
   useEffect(() => {
-    const onPopState = () => setPathname(window.location.pathname);
+    const onPopState = () => {
+      const nextPath = window.location.pathname;
+      const inErpSession = (() => {
+        try {
+          return window.sessionStorage.getItem('campusos:last-portal-hint') === '/erp';
+        } catch {
+          return false;
+        }
+      })();
+      if (inErpSession && !isErpGatewayPath(nextPath) && nextPath === '/') {
+        window.history.pushState({ campusosErp: true }, '', '/erp');
+        setPathname('/erp');
+        window.dispatchEvent(new CustomEvent('campusos:erp-back'));
+        return;
+      }
+      setPathname(nextPath);
+    };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);

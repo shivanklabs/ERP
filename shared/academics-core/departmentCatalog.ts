@@ -97,6 +97,16 @@ export interface CatalogTimetableItem {
   facultyName: string;
 }
 
+export interface CatalogStudentCourseRef {
+  courseOfferingId: string;
+  courseCode: string;
+  title: string;
+  semester: number;
+  credits: number;
+  facultyName: string;
+  source: 'enrolled' | 'class_offering';
+}
+
 export interface CatalogStudentItem {
   userId: string | null;
   studentId: string;
@@ -118,6 +128,7 @@ export interface CatalogStudentItem {
   attendedClasses: number;
   totalClasses: number;
   attendancePercent: number | null;
+  enrolledCourses: CatalogStudentCourseRef[];
   status: string;
 }
 
@@ -304,12 +315,17 @@ export async function getDepartmentCatalogDetail(
   if (allClassIds.length) timetableOr.push({ classId: { $in: allClassIds } });
   if (allCourseCodes.length) timetableOr.push({ courseCode: { $in: allCourseCodes } });
 
-  const [enrollmentCounts, rawTimetable, attendanceAgg] = await Promise.all([
+  const [enrollmentCounts, studentEnrollmentRows, rawTimetable, attendanceAgg] = await Promise.all([
     courseIds.length
       ? StudentEnrollment.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
           { $match: { courseOfferingId: { $in: courseIds }, status: 'enrolled', deletedAt: null } },
           { $group: { _id: '$courseOfferingId', count: { $sum: 1 } } },
         ])
+      : Promise.resolve([]),
+    studentIds.length
+      ? StudentEnrollment.find({ studentId: { $in: studentIds }, status: 'enrolled', deletedAt: null })
+          .select('studentId courseOfferingId courseCode semester')
+          .lean()
       : Promise.resolve([]),
     timetableOr.length
       ? TimetableSlot.find({ deletedAt: null, $or: timetableOr })
@@ -376,14 +392,63 @@ export async function getDepartmentCatalogDetail(
     }
   }
 
+  const courseById = new Map(courses.map((c) => [String(c._id), c]));
+  const coursesByClassSem = new Map<string, typeof courses>();
+  const coursesByClass = new Map<string, typeof courses>();
+  for (const c of courses) {
+    const normCls = c.classId.toUpperCase();
+    const keySem = `${normCls}::${c.semester}`;
+    const semList = coursesByClassSem.get(keySem) ?? [];
+    semList.push(c);
+    coursesByClassSem.set(keySem, semList);
+    const clsList = coursesByClass.get(normCls) ?? [];
+    clsList.push(c);
+    coursesByClass.set(normCls, clsList);
+  }
+  const enrollmentsByStudent = new Map<string, CatalogStudentCourseRef[]>();
+  for (const row of studentEnrollmentRows) {
+    const course = courseById.get(String(row.courseOfferingId));
+    const list = enrollmentsByStudent.get(row.studentId) ?? [];
+    list.push({
+      courseOfferingId: String(row.courseOfferingId),
+      courseCode: course?.courseCode ?? row.courseCode,
+      title: course?.title ?? row.courseCode,
+      semester: course?.semester ?? row.semester,
+      credits: course?.credits ?? 0,
+      facultyName: course?.facultyName ?? '',
+      source: 'enrolled',
+    });
+    enrollmentsByStudent.set(row.studentId, list);
+  }
+
   const mappedStudents: CatalogStudentItem[] = students.map((s) => {
     const att = attendanceMap.get(s.studentId) ?? { attended: 0, total: 0 };
+    const normCls = s.classId.toUpperCase();
+    const explicitCourses = enrollmentsByStudent.get(s.studentId) ?? [];
+    const fallbackOfferings =
+      explicitCourses.length === 0
+        ? (coursesByClassSem.get(`${normCls}::${s.semester}`) ?? coursesByClass.get(normCls) ?? [])
+        : [];
+    const enrolledCourses: CatalogStudentCourseRef[] =
+      explicitCourses.length > 0
+        ? explicitCourses.sort((a, b) => a.courseCode.localeCompare(b.courseCode))
+        : fallbackOfferings
+            .map((c) => ({
+              courseOfferingId: String(c._id),
+              courseCode: c.courseCode,
+              title: c.title,
+              semester: c.semester,
+              credits: c.credits,
+              facultyName: c.facultyName,
+              source: 'class_offering' as const,
+            }))
+            .sort((a, b) => a.courseCode.localeCompare(b.courseCode));
     return {
       userId: s.userId ? String(s.userId) : null,
       studentId: s.studentId,
       rollNumber: s.rollNumber,
       fullName: s.fullName,
-      classId: s.classId.toUpperCase(),
+      classId: normCls,
       semester: s.semester,
       program: s.program ?? '',
       programId: s.programId ? String(s.programId) : null,
@@ -399,6 +464,7 @@ export async function getDepartmentCatalogDetail(
       attendedClasses: att.attended,
       totalClasses: att.total,
       attendancePercent: att.total > 0 ? Math.round((att.attended / att.total) * 1000) / 10 : null,
+      enrolledCourses,
       status: s.status,
     };
   });

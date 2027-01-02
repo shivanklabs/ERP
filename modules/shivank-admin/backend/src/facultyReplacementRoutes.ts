@@ -1,11 +1,11 @@
-import { randomBytes, randomInt } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { actorFrom, deleteUserSessions, requireAnyRole, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { AuditLog } from '../../database/models/AuditLog.js';
-import { buildNameLoginIdSlug } from './securityPolicy.js';
+import { formatUsernameLoginId } from '../../../../shared/academics-core/index.js';
 import { Department } from '../../database/models/Department.js';
 import { FacultyReplacementRequest } from '../../database/models/FacultyReplacementRequest.js';
 import { User, type UserRole } from '../../database/models/User.js';
@@ -98,25 +98,21 @@ function generateSixCharPassword(): string {
 }
 
 /**
- * Purpose: Allocate a unique institutional loginId using the replacement faculty member's name (e.g. FAC-ANITA-SHARMA) with collision suffix and random fallback.
+ * Purpose: Allocate a readable username-style loginId (e.g. ANITA101) for a replacement faculty member.
  * Inputs: Target UserRole ('FACULTY' | 'CLASS_MENTOR') and optional displayName.
- * Outputs: Unique uppercase loginId string.
+ * Outputs: Unique uppercase username loginId string.
  * Side Effects: Queries User collection to guarantee uniqueness.
  */
 async function allocateLoginId(role: UserRole, displayName?: string): Promise<string> {
-  const prefix = role === 'CLASS_MENTOR' ? 'MEN' : 'FAC';
-  const slug = buildNameLoginIdSlug(displayName);
-  if (slug) {
-    const base = `${prefix}-${slug}`;
-    if (!(await User.exists({ loginId: base }))) return base;
-    for (let suffix = 2; suffix <= 999; suffix += 1) {
-      const candidate = `${base}-${suffix}`;
-      if (!(await User.exists({ loginId: candidate }))) return candidate;
-    }
-  }
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const candidate = `${prefix}-${randomBytes(4).toString('hex').toUpperCase()}`;
-    if (!(await User.exists({ loginId: candidate }))) return candidate;
+  const fallback = role === 'CLASS_MENTOR' ? 'MENTOR' : 'FACULTY';
+  const seed = formatUsernameLoginId(displayName, [], fallback);
+  const stem = seed.replace(/\d+$/, '');
+  const existing = await User.find({ loginId: { $regex: `^${stem}\\d+$` } }).select('loginId').lean();
+  const candidate = formatUsernameLoginId(displayName, existing.map((u) => u.loginId), fallback);
+  if (!(await User.exists({ loginId: candidate }))) return candidate;
+  for (let suffix = 101; suffix <= 9999; suffix += 1) {
+    const next = `${stem}${suffix}`;
+    if (!(await User.exists({ loginId: next }))) return next;
   }
   throw new Error('Could not allocate a unique login ID.');
 }

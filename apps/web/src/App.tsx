@@ -119,7 +119,7 @@ export default function App({
     }
   }, []);
 
-  // Keep the browser URL bar cleanly at /erp so internal portal paths are never exposed.
+  // Keep the browser URL bar cleanly at /erp so internal portal paths are never exposed (flat single-slot history).
   useEffect(() => {
     if (!authorized) return;
     if (window.location.pathname !== '/erp' || window.location.hash) {
