@@ -31,6 +31,11 @@
   - Keep one authoritative `package-lock.json` at the repository root. Team members use the same approved lockfile; do not create per-module lockfiles or install/update dependency trees independently.
   - If a dependency is used by multiple workspaces, keep its declared version compatible and consistent across them, and resolve one shared version in the root lockfile where possible. Check the resolved tree with `npm ls` before proposing the change.
   - Any dependency/version change still requires user approval, then must be committed with the root manifest and lockfile together on the owning branch.
+- **Strict Local-Folder-Only Installation Rule:**
+  - **ZERO Global / System Installs:** Never run `npm install -g`, `winget`, `choco`, `pip install --user`, or write tools/caches/configs into Windows system directories (`C:\Windows`, `C:\Program Files`, `%APPDATA%`, `%LOCALAPPDATA%`).
+  - **Project-Scoped Only:** Every package, CLI, runtime cache, or helper script MUST stay inside the active repository folder (`./node_modules`, `./.tools`, `./.local-cache`).
+  - **Git Hygiene:** Keep `./.tools/`, `./.local-cache/`, and `./.secrets/` listed in `.gitignore` so local tooling or keys are never committed.
+  - **No Unapproved Installs:** Always ask before adding any new npm package or binary, even locally.
 - Keep changes small; do not make unapproved destructive changes, refactors, renames, or deletions.
 - Enforce authorization in backend code when implementing features. Use synthetic data and never commit credentials or real student data.
 - **Direct cross-portal Admin (`IT_CELL_ADMIN`) access:** `IT_CELL_ADMIN` is authorized to log directly into and access every ERP portal (`/admin`, `/student`, `/library`, `/parent`, and upcoming `/exam`, `/finance`) using the common institutional login/session without requiring a separate `STUDENT`, `PARENT`, or departmental assignment. Portal backends must recognize `IT_CELL_ADMIN` on the server side (returning `200`/portal workspace or admin inspection view rather than `403` role-rejection) while keeping all non-admin roles strictly scoped and auditing sensitive cross-portal admin operations.
