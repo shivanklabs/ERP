@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type CSSProperties } from 'react';
 import {
   DialogModal,
   FormField,
@@ -1152,23 +1152,11 @@ export function SmartNoticeComposer({
 
       {pendingUndo && undoSecondsLeft > 0 && (
         <div
+          key={pendingUndo.expiresAt}
           role="status"
           aria-live="polite"
-          style={{
-            position: 'fixed',
-            top: 18,
-            right: 18,
-            zIndex: 90,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            padding: '10px 14px',
-            background: 'var(--ink-primary)',
-            color: '#fff',
-            borderRadius: 'var(--radius-xs)',
-            boxShadow: 'var(--shadow-soft)',
-            fontSize: 13,
-          }}
+          className="erp-undo-toast"
+          style={{ '--undo-dur': '15000ms' } as CSSProperties}
         >
           <span>
             Notice sent{pendingUndo.refNumber ? ` (${pendingUndo.refNumber})` : ''}
@@ -1182,6 +1170,7 @@ export function SmartNoticeComposer({
           >
             {busyUndo ? 'Undoing…' : `Undo (${undoSecondsLeft}s)`}
           </button>
+          <div className="erp-undo-progress" aria-hidden="true" />
         </div>
       )}
 

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { defaultWebsiteContent, type WebsiteContent } from '../../../modules/shivank-admin/shared/websiteContent';
-import { DialogModal, SwissIcon } from '../../../shared/components/src';
+import { DialogModal, ScrollReveal, SwissIcon } from '../../../shared/components/src';
 import type { CampusCategory, CampusFacilityItem, NoticeItem } from './data/collegeContent';
 
 interface CollegeWebsiteProps {
@@ -29,6 +29,32 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
   const [inquiryPhone, setInquiryPhone] = useState('');
   const [inquiryProgram, setInquiryProgram] = useState(defaultWebsiteContent.inquiry.programOptions[0]);
   const [inquirySubmitted, setInquirySubmitted] = useState(false);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+
+  // Razor-thin reading progress bar driven by rAF-throttled passive scroll (zero React re-renders).
+  useEffect(() => {
+    const bar = progressBarRef.current;
+    if (!bar || typeof window === 'undefined') return undefined;
+    let rafId: number | null = null;
+    const updateProgress = () => {
+      rafId = null;
+      const doc = document.documentElement;
+      const scrollable = Math.max(1, doc.scrollHeight - window.innerHeight);
+      const ratio = Math.max(0, Math.min(1, window.scrollY / scrollable));
+      bar.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    };
+    const onScroll = () => {
+      if (rafId === null) rafId = window.requestAnimationFrame(updateProgress);
+    };
+    updateProgress();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   const COLLEGE_INFO = content.identity;
   const UTILITY_LINKS = content.header.utilityLinks;
@@ -190,6 +216,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
 
   return (
     <div className="cw-page">
+      <div ref={progressBarRef} className="cw-scroll-progress" aria-hidden="true" />
       {/* Top Institutional Utility Strip */}
       <div className="cw-utility-bar">
         <div className="cw-container cw-utility-inner">
@@ -355,22 +382,22 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
           <div className="cw-container">
             <div className="cw-hero-grid">
               <div className="cw-hero-copy">
-                <div className="eyebrow">{content.hero.eyebrow}</div>
-                <h1 className="cw-hero-title">{content.hero.title}</h1>
-                <p className="cw-hero-lead">{content.hero.lead}</p>
+                <div className="eyebrow flow-hero-in flow-hero-1">{content.hero.eyebrow}</div>
+                <h1 className="cw-hero-title flow-hero-in flow-hero-2">{content.hero.title}</h1>
+                <p className="cw-hero-lead flow-hero-in flow-hero-3">{content.hero.lead}</p>
 
-                <div className="cw-hero-actions">
-                  <button type="button" className="btn btn-primary" onClick={openInquiryModal}>
+                <div className="cw-hero-actions flow-hero-in flow-hero-4">
+                  <button type="button" className="btn btn-primary press-feedback" onClick={openInquiryModal}>
                     <span>{content.hero.admissionCta}</span>
                     <SwissIcon name="arrowRight" size={14} />
                   </button>
-                  <button type="button" className="btn" onClick={() => onNavigate('/erp')}>
+                  <button type="button" className="btn press-feedback" onClick={() => onNavigate('/erp')}>
                     <SwissIcon name="gatepass" size={14} />
                     <span>{content.hero.erpCta}</span>
                   </button>
                   <a
                     href="#infrastructure"
-                    className="btn cw-btn-ghost"
+                    className="btn cw-btn-ghost press-feedback"
                     onClick={(e) => {
                       e.preventDefault();
                       handleAnchorJump('#infrastructure');
@@ -382,7 +409,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
               </div>
 
               {/* Right Column: Official Campus Photo Showcase */}
-              <div className="cw-hero-media">
+              <div className="cw-hero-media flow-hero-in flow-hero-2">
                 <div className="cw-media-frame">
                   <img
                     src={currentHero.image}
@@ -436,7 +463,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
             </div>
 
             {/* Key Metrics Hairline Strip */}
-            <section className="stat-strip cw-hero-strip" aria-label="Institutional highlights">
+            <ScrollReveal as="section" className="stat-strip cw-hero-strip" delayMs={60}>
               {HERO_METRICS.map((metric) => (
                 <article key={metric.label} className="stat-cell">
                   <div className="stat-label">{metric.label}</div>
@@ -446,13 +473,13 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                   </div>
                 </article>
               ))}
-            </section>
+            </ScrollReveal>
           </div>
         </section>
 
         {/* Welcome & Institutional Identity */}
         <section id="about" className="cw-section cw-section-surface" style={sectionStyle('about')}>
-          <div className="cw-container">
+          <ScrollReveal className="cw-container">
             <div className="cw-split-about">
               <div className="cw-about-photo-box">
                 <img
@@ -485,12 +512,12 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                 </div>
               </div>
             </div>
-          </div>
+          </ScrollReveal>
         </section>
 
         {/* Notices, Circulars & Latest News (Swiss 7 / 5 Split) */}
         <section id="notices" className="cw-section" style={sectionStyle('notices')}>
-          <div className="cw-container">
+          <ScrollReveal className="cw-container">
             <div className="cw-section-head">
               <div>
                 <div className="eyebrow">{content.notices.eyebrow}</div>
@@ -530,7 +557,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                       <button
                         key={notice.id}
                         type="button"
-                        className="cw-notice-row"
+                        className="cw-notice-row surface-lift"
                         onClick={() => setActiveNotice(notice)}
                       >
                         <div className="cw-notice-main">
@@ -597,12 +624,12 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                 </div>
               </div>
             </div>
-          </div>
+          </ScrollReveal>
         </section>
 
         {/* Admissions Process & Intake Guidelines */}
         <section id="admissions" className="cw-section" style={sectionStyle('admissions')}>
-          <div className="cw-container">
+          <ScrollReveal className="cw-container">
             <div className="cw-section-head">
               <div>
                 <div className="eyebrow">{ADMISSIONS_SECTION.eyebrow}</div>
@@ -616,7 +643,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
 
             <div className="cw-program-grid">
               {ADMISSIONS_SECTION.steps.map((item) => (
-                <article key={item.id} className="cw-program-card">
+                <article key={item.id} className="cw-program-card surface-lift">
                   <div className="cw-program-top">
                     <span className="cw-program-level">{item.step}</span>
                     <span className="cw-tag-pill cw-tag-accent tabular-nums">{item.timeline}</span>
@@ -634,12 +661,12 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                 </article>
               ))}
             </div>
-          </div>
+          </ScrollReveal>
         </section>
 
         {/* Academic Programmes & Departments */}
         <section id="academics" className="cw-section cw-section-surface" style={sectionStyle('academics')}>
-          <div className="cw-container">
+          <ScrollReveal className="cw-container">
             <div className="cw-section-head">
               <div>
                 <div className="eyebrow">{content.academics.eyebrow}</div>
@@ -659,7 +686,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
 
             <div className="cw-program-grid">
               {ACADEMIC_TRACKS.map((track) => (
-                <article key={track.id} className="cw-program-card">
+                <article key={track.id} className="cw-program-card surface-lift">
                   <div className="cw-program-top">
                     <span className="cw-program-level">{track.level}</span>
                     <span className="cw-tag-pill cw-tag-accent tabular-nums">{track.badge}</span>
@@ -678,12 +705,13 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                 </article>
               ))}
             </div>
-          </div>
+          </ScrollReveal>
         </section>
 
         {/* Campus & Infrastructure Showcase */}
         <section id="infrastructure" className="cw-section" style={sectionStyle('campus')}>
-          <div id="campus-life" className="cw-container">
+          <ScrollReveal className="cw-container">
+            <div id="campus-life">
             <div className="cw-section-head">
               <div>
                 <div className="eyebrow">{content.campus.eyebrow}</div>
@@ -707,7 +735,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
 
             <div className="cw-gallery-grid">
               {filteredFacilities.map((facility) => (
-                <article key={facility.id} className="cw-facility-card">
+                <article key={facility.id} className="cw-facility-card surface-lift">
                   <button
                     type="button"
                     className="cw-facility-img-btn"
@@ -738,12 +766,13 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                 </article>
               ))}
             </div>
-          </div>
+            </div>
+          </ScrollReveal>
         </section>
 
         {/* Integrated CampusOS ERP Gateway */}
         <section id="erp-portals" className="cw-section cw-section-ink" style={sectionStyle('portals')}>
-          <div className="cw-container">
+          <ScrollReveal className="cw-container">
             <div className="cw-section-head">
               <div>
                 <div className="eyebrow cw-eyebrow-light">{content.portals.eyebrow}</div>
@@ -770,7 +799,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                     ]
                   : []),
               ].map((entry) => (
-                <article key={entry.id} className="cw-erp-card">
+                <article key={entry.id} className="cw-erp-card surface-lift">
                   <div className="cw-erp-role">{entry.roleLabel}</div>
                   <h3 className="cw-erp-title">{entry.title}</h3>
                   <p className="cw-erp-desc">{entry.description}</p>
@@ -791,12 +820,12 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                 </article>
               ))}
             </div>
-          </div>
+          </ScrollReveal>
         </section>
 
         {/* Student Testimonials */}
         <section id="testimonials" className="cw-section cw-section-surface" style={sectionStyle('testimonials')}>
-          <div className="cw-container">
+          <ScrollReveal className="cw-container">
             <div className="cw-section-head">
               <div>
                 <div className="eyebrow">{content.testimonials.eyebrow}</div>
@@ -806,7 +835,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
 
             <div className="cw-testimonial-grid">
               {TESTIMONIALS.map((item) => (
-                <blockquote key={item.id} className="cw-quote-card">
+                <blockquote key={item.id} className="cw-quote-card surface-lift">
                   <div className="cw-quote-header">
                     <div className="cw-quote-avatar" aria-hidden="true">{item.initials}</div>
                     <div>
@@ -818,13 +847,13 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
                 </blockquote>
               ))}
             </div>
-          </div>
+          </ScrollReveal>
         </section>
       </main>
 
       {/* Institutional Footer */}
       <footer id="contact" className="cw-footer">
-        <div className="cw-container">
+        <ScrollReveal className="cw-container">
           <div className="cw-footer-grid">
             {/* Contact Us */}
             <div className="cw-footer-col">
@@ -929,7 +958,7 @@ export default function CollegeWebsite({ onNavigate }: CollegeWebsiteProps) {
             <span>{content.footer.copyright}</span>
             <span>Swiss Academic Design System • Integrated with CampusOS ERP</span>
           </div>
-        </div>
+        </ScrollReveal>
       </footer>
 
       {/* Facility Lightbox Modal */}

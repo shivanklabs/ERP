@@ -264,7 +264,7 @@ export default function App({
 
   return (
     <Suspense key={portal} fallback={<LoadingState message="Loading portal…" />}>
-      {content}
+      <div className="erp-view-enter">{content}</div>
     </Suspense>
   );
 }

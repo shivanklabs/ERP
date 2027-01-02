@@ -162,3 +162,19 @@
 - Per explicit user instruction, removed `dev` / `STU-71F87637` / `150499` from `PROTECTED_TEST_PURGE_LOGINS` (`securityPolicy.ts`) and UI guards (`AdminPortal.tsx`, `DepartmentCatalogPanel.tsx`).
 - Only `ADMIN01`, self, and last active `IT_CELL_ADMIN` remain permanently hard-locked (`403` + hidden button).
 - Updated `modules/shivank-admin/backend/test/testPurgeGuard.test.mjs`.
+
+
+## Zero-Dependency Water-Flow Motion Core + CollegeWebsite (`/`) (2027-01-02)
+- Added `apps/web/src/styles/motion.css` (imported in `apps/web/src/styles.css`): `--ease-water`, `--dur-micro/ui/sheet/flow`, `.flow-hero-in/.flow-hero-1..4`, `.flow-reveal/.is-visible`, `.flow-stagger-1..4` (capped <=240ms), `.surface-lift`, `.press-feedback`, `.cw-scroll-progress`, `overflow-x: clip` on `.cw-page`, and full `prefers-reduced-motion: reduce` fallback.
+- Added `shared/components/src/ScrollReveal.tsx` (exported from `shared/components/src/index.ts`): native `IntersectionObserver` (`threshold: 0.12`, `rootMargin: '0px 0px -40px 0px'`, `once: true` default, fails open if unavailable or reduced motion).
+- Wired `2px` rAF-throttled passive `scaleX(...)` reading progress hairline, instant-LCP Hero CSS entrance, `<ScrollReveal>` across all major `CollegeWebsite` bands, `.surface-lift` on cards, and `.press-feedback` on Hero CTAs.
+
+## Checkpoint: Categorized Users & Roles Directory
+- Added [userCategories.ts](file:///f:/ERP/modules/shivank-admin/frontend/src/admin/userCategories.ts) with deterministic role-priority grouping (`Leadership & Administration`, `Deans & HODs`, `Officers & Staff`, `Faculty & Mentors`, `Students`, `Parents & Guardians`, `Other Accounts`).
+- Updated `Users` view in [AdminPortal.tsx](file:///f:/ERP/modules/shivank-admin/frontend/src/AdminPortal.tsx) so `Users & Roles` loads up to `100` records per page, displays wrapping category filter pills with live counts, and groups accounts under collapsible category header rows inside the existing ledger table (with shared `renderUserRow` helper and zero changes to backend APIs or `Students`/`Faculty` flat tabs).
+- Added scoped Swiss Academic styles in [styles.css](file:///f:/ERP/apps/web/src/styles.css) for `.user-category-strip`, `.user-category-pill`, and `.user-group-*`.
+
+## Checkpoint: Motion Prompt 2 — Crisp Swiss Academic ERP Transitions
+- Extended [motion.css](file:///f:/ERP/apps/web/src/styles/motion.css) with `120ms–250ms` GPU-only internal ERP transitions (`.erp-view-enter`, `.erp-tab-panel`, `.modal`, `.modal--fast`, `.quick-search-modal`, `.profile-drawer` right slide / `<640px` sheet, `.toast`, `.erp-undo-toast` + `.erp-undo-progress`, `.erp-skeleton` shimmer, `.btn`/`.nav-item`/`.portal-tab`/`.summary-card` polish, reduced-motion overrides).
+- Wired `.erp-view-enter` in [App.tsx](file:///f:/ERP/apps/web/src/App.tsx) and `key={activeNavId}` `.erp-tab-panel` in [PortalShell.tsx](file:///f:/ERP/shared/components/src/PortalShell.tsx) (covers all 8 portals uniformly with zero list staggering).
+- Added optional `variant="fast"` (`<= 140ms`) to `DialogModal`, shimmer bars to `LoadingState`, and GPU `scaleX` progress bar to `UndoToast` in [Primitives.tsx](file:///f:/ERP/shared/components/src/Primitives.tsx); wired `variant="fast"` into [StudentQrAttendanceView.tsx](file:///f:/ERP/modules/qr-attendance/frontend/src/StudentQrAttendanceView.tsx) and [TeacherQrAttendanceView.tsx](file:///f:/ERP/modules/qr-attendance/frontend/src/TeacherQrAttendanceView.tsx); wired `.erp-undo-toast` into [SmartNoticeComposer.tsx](file:///f:/ERP/modules/communication/frontend/src/SmartNoticeComposer.tsx); guarded `scrollIntoView` in [DepartmentCatalogPanel.tsx](file:///f:/ERP/modules/shivank-admin/frontend/src/admin/DepartmentCatalogPanel.tsx).

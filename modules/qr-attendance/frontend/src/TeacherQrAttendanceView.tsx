@@ -1119,6 +1119,7 @@ export function TeacherQrAttendanceView({
 
       {confirmSubmitOpen && detail && (
         <DialogModal
+          variant="fast"
           title="Final Submit Attendance"
           subtitle={`${detail.session.courseCode} · ${detail.session.classId}-${detail.session.section} · ${detail.session.date}`}
           onClose={() => setConfirmSubmitOpen(false)}

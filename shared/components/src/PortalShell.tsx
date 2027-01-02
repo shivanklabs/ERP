@@ -270,7 +270,11 @@ export function PortalShell({
           </div>
         </header>
 
-        <main className="content">{children}</main>
+        <main className="content">
+          <div key={activeNavId} className="erp-tab-panel">
+            {children}
+          </div>
+        </main>
       </div>
 
       <QuickSearchModal

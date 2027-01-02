@@ -18,6 +18,7 @@ export {
   QuickSearchModal,
   type QuickSearchResultItem,
 } from './QuickSearchModal';
+export { ScrollReveal, type ScrollRevealProps } from './ScrollReveal';
 export {
   DialogModal,
   EmptyState,
