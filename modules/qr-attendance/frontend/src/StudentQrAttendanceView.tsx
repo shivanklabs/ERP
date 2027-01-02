@@ -461,6 +461,7 @@ export function StudentQrAttendanceView({
 
       {scannerOpen && (
         <DialogModal
+          variant="fast"
           title={scanTarget ? `${scanTarget.courseCode} — Mark Attendance` : 'Scan QR / Enter 6-Digit PIN'}
           subtitle="Live camera scanner or rotating classroom PIN. Gallery uploads are disabled."
           onClose={closeScanner}

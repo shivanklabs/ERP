@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { SwissIcon } from './Icons';
 
 type CampusSpotlightSlide = {
@@ -258,7 +258,7 @@ export function InlineNotice({
 
 /**
  * Purpose: Render a crisp Swiss modal dialog with backdrop dismissal and accessible labeling.
- * Inputs: title string, optional subtitle, children body, optional footer actions, and onClose callback.
+ * Inputs: title string, optional subtitle, children body, optional footer actions, optional variant ('default' | 'fast' for snappy attendance modals), and onClose callback.
  * Outputs: DialogModal JSX overlay.
  * Side Effects: Calls onClose when backdrop or close button is clicked.
  */
@@ -267,23 +267,26 @@ export function DialogModal({
   subtitle,
   children,
   actions,
+  variant = 'default',
   onClose,
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
   actions?: ReactNode;
+  variant?: 'default' | 'fast';
   onClose: () => void;
 }) {
+  const isFast = variant === 'fast';
   return (
     <div
-      className="modal-backdrop"
+      className={isFast ? 'modal-backdrop modal-backdrop--fast' : 'modal-backdrop'}
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <section className="modal" role="dialog" aria-modal="true" aria-label={title}>
+      <section className={isFast ? 'modal modal--fast' : 'modal'} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <div>
             <h3 className="modal-title">{title}</h3>
@@ -435,14 +438,18 @@ export function SwissAuthCard({
 }
 
 /**
- * Purpose: Render a standardized Swiss Academic loading placeholder state.
+ * Purpose: Render a standardized Swiss Academic loading placeholder state with calm paper shimmer bars.
  * Inputs: Optional message string.
- * Outputs: Accessible status container with loading message.
+ * Outputs: Accessible status container with loading message and subtle shimmer skeleton.
  * Side Effects: None.
  */
 export function LoadingState({ message = 'Loading…' }: { message?: string }) {
   return (
-    <div className="empty-state" role="status" aria-live="polite">
+    <div className="empty-state erp-skeleton" role="status" aria-live="polite">
+      <div className="erp-skeleton-bars" aria-hidden="true">
+        <div className="erp-skeleton-bar" />
+        <div className="erp-skeleton-bar erp-skeleton-bar--short" />
+      </div>
       <div className="empty-state-title">{message}</div>
     </div>
   );
@@ -451,7 +458,7 @@ export function LoadingState({ message = 'Loading…' }: { message?: string }) {
 /**
  * Purpose: Render a unified Soft Swiss countdown Undo toast for reversible soft-delete actions across all ERP portals.
  * Inputs: label (deleted item label), expiresAt (epoch ms), busy flag, onUndo callback, and onExpire callback.
- * Outputs: Fixed accessible toast bar or null once expired.
+ * Outputs: Fixed accessible toast bar with GPU scaleX countdown bar or null once expired.
  * Side Effects: Runs a lightweight 500ms interval updating remaining seconds and auto-clearing on expiry.
  */
 export function UndoToast({
@@ -468,6 +475,7 @@ export function UndoToast({
   onExpire: () => void;
 }) {
   const [secsLeft, setSecsLeft] = useState(() => Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)));
+  const [initialDurationMs] = useState(() => Math.max(1000, expiresAt - Date.now()));
 
   useEffect(() => {
     const tick = () => {
@@ -484,23 +492,11 @@ export function UndoToast({
 
   return (
     <div
+      key={expiresAt}
       role="status"
       aria-live="polite"
-      style={{
-        position: 'fixed',
-        top: 18,
-        right: 18,
-        zIndex: 90,
-        display: 'flex',
-        alignItems: 'center',
-        gap: 10,
-        padding: '10px 14px',
-        background: 'var(--ink-primary)',
-        color: '#fff',
-        borderRadius: 'var(--radius-xs)',
-        boxShadow: 'var(--shadow-soft)',
-        fontSize: 13,
-      }}
+      className="erp-undo-toast"
+      style={{ '--undo-dur': `${initialDurationMs}ms` } as CSSProperties}
     >
       <span>Deleted {label}</span>
       <button
@@ -512,6 +508,7 @@ export function UndoToast({
       >
         {busy ? 'Restoring…' : `Undo (${secsLeft}s)`}
       </button>
+      <div className="erp-undo-progress" aria-hidden="true" />
     </div>
   );
 }

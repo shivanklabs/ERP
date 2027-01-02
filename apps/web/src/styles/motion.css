@@ -1,0 +1,369 @@
+:root {
+  --ease-water: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-micro: 140ms;
+  --dur-ui: 200ms;
+  --dur-sheet: 250ms;
+  --dur-flow: 550ms;
+}
+
+.cw-page {
+  overflow-x: clip;
+}
+
+/* Razor-thin 2px reading progress hairline (GPU scaleX only, zero layout thrash) */
+.cw-scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent-red, #B23A3A);
+  transform-origin: left center;
+  transform: scaleX(0);
+  z-index: 120;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Above-the-fold Hero CSS-only entrance (instant LCP, zero IntersectionObserver wait) */
+@keyframes flow-hero-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.flow-hero-in {
+  animation: flow-hero-in 500ms var(--ease-water) both;
+}
+.flow-hero-1 { animation-delay: 0ms; }
+.flow-hero-2 { animation-delay: 60ms; }
+.flow-hero-3 { animation-delay: 120ms; }
+.flow-hero-4 { animation-delay: 180ms; }
+
+/* Scroll-triggered top-to-bottom "flow of water" reveal (GPU-only transform + opacity) */
+.flow-reveal {
+  opacity: 0;
+  transform: translate3d(0, 16px, 0);
+  transition:
+    opacity var(--dur-flow) var(--ease-water),
+    transform var(--dur-flow) var(--ease-water);
+  will-change: opacity, transform;
+}
+
+.flow-reveal.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  will-change: auto;
+}
+
+/* Capped staggers (max 240ms total so nothing feels sluggish) */
+.flow-stagger-1 { transition-delay: 60ms; }
+.flow-stagger-2 { transition-delay: 120ms; }
+.flow-stagger-3 { transition-delay: 180ms; }
+.flow-stagger-4 { transition-delay: 240ms; }
+
+/* Restrained Swiss card hover lift + subtle border darkening */
+.surface-lift {
+  transition:
+    transform var(--dur-ui) var(--ease-water),
+    border-color var(--dur-ui) var(--ease-water),
+    box-shadow var(--dur-ui) var(--ease-water);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .surface-lift:hover {
+    transform: translate3d(0, -2px, 0);
+    border-color: rgba(26, 26, 25, 0.28);
+  }
+}
+
+/* Crisp press feedback for CTA buttons */
+.press-feedback {
+  transition: transform var(--dur-micro) var(--ease-water);
+}
+.press-feedback:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* Smooth anchor scrolling only when motion is allowed */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+/* =====================================================================
+ * Motion Prompt 2 — Crisp Swiss Academic Transitions (Internal ERP)
+ * Strictly 120ms–250ms, GPU-only (transform + opacity), zero list stagger.
+ * ===================================================================== */
+@keyframes erp-view-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes erp-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes erp-modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes erp-modal-fast-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes erp-drawer-in {
+  from { transform: translate3d(100%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes erp-sheet-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 24px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes erp-toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes erp-undo-shrink {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@keyframes erp-skeleton-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+/* Portal entry (180ms) & active tab/view switch (170ms) */
+.erp-view-enter {
+  animation: erp-view-in 180ms var(--ease-water) both;
+}
+
+.erp-tab-panel {
+  animation: erp-view-in 170ms var(--ease-water) both;
+}
+
+/* Navigation & portal switcher smooth highlights (160ms) */
+.nav-item,
+.portal-tab {
+  transition:
+    background-color 160ms var(--ease-water),
+    color 160ms var(--ease-water),
+    border-color 160ms var(--ease-water);
+}
+
+/* Restrained tactile buttons (no scale on disabled/loading) */
+.btn {
+  transition:
+    background-color 150ms var(--ease-water),
+    border-color 150ms var(--ease-water),
+    color 150ms var(--ease-water),
+    transform 120ms var(--ease-water);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Summary cards & Today's Focus strip hover polish (150ms, no jittery shadows) */
+.summary-card,
+.todays-focus-strip {
+  transition:
+    border-color 150ms var(--ease-water),
+    background-color 150ms var(--ease-water),
+    transform 150ms var(--ease-water);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .summary-card:hover {
+    transform: translate3d(0, -1px, 0);
+  }
+}
+
+/* Modals & QuickSearch (180ms) */
+.modal-backdrop {
+  animation: erp-backdrop-in 180ms ease both;
+}
+
+.modal,
+.quick-search-modal {
+  animation: erp-modal-in 180ms var(--ease-water) both;
+}
+
+/* Ultra-snappy QR / PIN Scanner & Attendance modals (<= 140ms) */
+.modal-backdrop--fast {
+  animation: erp-backdrop-in 120ms ease both;
+}
+
+.modal--fast {
+  animation: erp-modal-fast-in 140ms var(--ease-water) both;
+}
+
+/* ProfileDetailDrawer: right slide-in on desktop (240ms), bottom sheet on <640px (220ms) */
+.profile-drawer-backdrop {
+  animation: erp-backdrop-in 180ms ease both;
+}
+
+.profile-drawer {
+  animation: erp-drawer-in 240ms var(--ease-water) both;
+}
+
+@media (max-width: 640px) {
+  .profile-drawer {
+    animation: erp-sheet-in 220ms var(--ease-water) both;
+  }
+}
+
+/* Toasts & Undo Countdown Toasts (200ms) */
+.toast {
+  animation: erp-toast-in var(--dur-ui) var(--ease-water) both;
+}
+
+.erp-undo-toast {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 12px;
+  background: var(--ink-primary);
+  color: #fff;
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-soft);
+  font-size: 13px;
+  overflow: hidden;
+  max-width: calc(100vw - 36px);
+  animation: erp-toast-in var(--dur-ui) var(--ease-water) both;
+}
+
+.erp-undo-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--accent-red, #B23A3A);
+  transform-origin: left center;
+  animation: erp-undo-shrink var(--undo-dur, 10000ms) linear forwards;
+  pointer-events: none;
+}
+
+/* Calm Swiss paper shimmer skeleton for lazy chunks & loading states */
+.erp-skeleton {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  padding: 28px 18px;
+}
+
+.erp-skeleton-bars {
+  width: min(320px, 100%);
+  display: grid;
+  gap: 8px;
+}
+
+.erp-skeleton-bar {
+  height: 10px;
+  border-radius: 6px;
+  background: #ECEAE2;
+  animation: erp-skeleton-pulse 1.6s ease-in-out infinite;
+}
+
+.erp-skeleton-bar--short {
+  width: 62%;
+}
+
+/* Accessibility: zero-movement instant visibility for reduced-motion users */
+@media (prefers-reduced-motion: reduce) {
+  .cw-scroll-progress {
+    display: none;
+  }
+  .flow-hero-in,
+  .erp-view-enter,
+  .erp-tab-panel,
+  .modal-backdrop,
+  .modal-backdrop--fast,
+  .modal,
+  .modal--fast,
+  .quick-search-modal,
+  .profile-drawer-backdrop,
+  .profile-drawer,
+  .toast,
+  .erp-undo-toast,
+  .erp-undo-progress,
+  .erp-skeleton-bar {
+    animation: none !important;
+  }
+  .flow-hero-in {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .flow-reveal,
+  .flow-reveal.is-visible {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+    will-change: auto !important;
+  }
+  .surface-lift,
+  .surface-lift:hover,
+  .summary-card,
+  .summary-card:hover,
+  .todays-focus-strip,
+  .nav-item,
+  .portal-tab,
+  .btn,
+  .btn:active:not(:disabled),
+  .press-feedback,
+  .press-feedback:active:not(:disabled) {
+    transition: none !important;
+    transform: none !important;
+  }
+  .erp-skeleton-bar {
+    opacity: 0.85 !important;
+  }
+}

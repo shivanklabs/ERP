@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   DialogModal,
@@ -44,6 +44,7 @@ import {
   type Section,
   type UserRecord,
 } from './admin/adminTypes';
+import { groupUsersByCategory, type UserCategoryKey } from './admin/userCategories';
 
 const SuperAdminDataCenter = lazy(() => import('./SuperAdminDataCenter'));
 const menu: { section: Section; icon: SwissIconName; group: 'overview' | 'management' | 'operations' | 'system'; advanced?: boolean; hidden?: boolean }[] = [
@@ -729,6 +730,8 @@ function Users({
   const [error, setError] = useState('');
   const [role, setRole] = useState('');
   const [status, setStatus] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<'all' | UserCategoryKey>('all');
+  const [collapsedCategories, setCollapsedCategories] = useState<Partial<Record<UserCategoryKey, boolean>>>({});
   const [modal, setModal] = useState(false);
   const [modalError, setModalError] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -795,7 +798,7 @@ function Users({
     const requestId = ++requestSequence.current;
     setLoading(true);
     try {
-      const params = new URLSearchParams({ limit: '25', page: String(page) });
+      const params = new URLSearchParams({ limit: section === 'Users & Roles' ? '100' : '25', page: String(page) });
       if (query.trim()) params.set('q', query.trim());
       if (role) params.set('role', role);
       if (status) params.set('status', status);
@@ -824,11 +827,14 @@ function Users({
   useEffect(() => {
     setPage(1);
     setRole('');
+    setSelectedCategory('all');
+    setCollapsedCategories({});
     setNewRole(section === 'Students' ? 'STUDENT' : 'FACULTY');
   }, [section]);
 
   useEffect(() => {
     setPage(1);
+    setSelectedCategory('all');
   }, [query, role, status]);
 
   const lockedRole = section === 'Students' ? 'STUDENT' : null;
@@ -859,6 +865,197 @@ function Users({
     () => items.filter((item) => !roleFilter || item.assignments.some((assignment) => assignment.role === roleFilter)),
     [items, roleFilter],
   );
+  const groupedCategories = useMemo(
+    () => (section === 'Users & Roles' ? groupUsersByCategory(visible) : []),
+    [section, visible],
+  );
+  const displayedCategories = useMemo(
+    () => (selectedCategory === 'all' ? groupedCategories : groupedCategories.filter((group) => group.key === selectedCategory)),
+    [groupedCategories, selectedCategory],
+  );
+  const displayedCount = useMemo(
+    () => (section === 'Users & Roles' ? displayedCategories.reduce((sum, group) => sum + group.items.length, 0) : visible.length),
+    [section, displayedCategories, visible.length],
+  );
+
+  /**
+   * Purpose: Toggle collapse/expand state for a user category header in the Users & Roles directory.
+   * Inputs: Category key to toggle.
+   * Outputs: None.
+   * Side Effects: Updates collapsedCategories local UI state.
+   */
+  function toggleCategoryGroup(categoryKey: UserCategoryKey) {
+    setCollapsedCategories((prev) => ({ ...prev, [categoryKey]: !prev[categoryKey] }));
+  }
+
+  /**
+   * Purpose: Render a single user account table row with shared actions for both flat and categorized views.
+   * Inputs: UserRecord item.
+   * Outputs: Table row JSX element.
+   * Side Effects: Dispatches profile, reset, status toggle, or purge actions on button clicks.
+   */
+  function renderUserRow(item: UserRecord) {
+    return (
+      <tr key={item._id}>
+        <td>
+          <div className="person-cell">
+            <span className="mini-avatar" aria-hidden="true">{initials(item.displayName)}</span>
+            <div>
+              <div className="primary-text" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span
+                  title={item.isOnline ? 'Live Online' : 'Offline'}
+                  aria-label={item.isOnline ? 'Online' : 'Offline'}
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    display: 'inline-block',
+                    flexShrink: 0,
+                    backgroundColor: item.isOnline ? '#16A34A' : '#DC2626',
+                  }}
+                />
+                <span>{item.displayName}</span>
+              </div>
+              <div className="secondary-text">
+                {item.studentId
+                  ? (item.email ? `${item.studentId} · ${item.email}` : `Student ID ${item.studentId}`)
+                  : item.email || 'No email'}
+              </div>
+            </div>
+          </div>
+        </td>
+        <td className="tabular-nums">{item.loginId}</td>
+        <td>{item.assignments.map((entry) => entry.role.replaceAll('_', ' ')).join(', ')}</td>
+        <td>
+          {item.assignments
+            .map((entry) =>
+              entry.classId
+                ? `Class ${entry.classId}`
+                : entry.departmentId
+                  ? departments.find((dept) => dept._id === entry.departmentId)?.name ?? 'Department'
+                  : 'College',
+            )
+            .join(', ')}
+        </td>
+        <td><StatusBadge status={item.status} /></td>
+        <td>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {item.studentId ? (
+              <button
+                type="button"
+                className="table-action"
+                title="View or edit student details"
+                disabled={profileLoading}
+                onClick={() => void openStudentProfile(item)}
+              >
+                <SwissIcon name="student" size={13} />
+                Details
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="table-action"
+                title="View or edit role details and photo"
+                disabled={profileLoading}
+                onClick={() => {
+                  setProfileLoading(true);
+                  void request<{
+                    _id: string;
+                    loginId: string;
+                    displayName: string;
+                    email: string;
+                    avatarUrl: string;
+                    staffDetails: Partial<StaffDetailFormValues> & { experienceYears?: number };
+                  }>(`/admin/users/${item._id}/details`, csrf)
+                    .then((res) => {
+                      setStaffModal({
+                        id: res._id,
+                        loginId: res.loginId,
+                        displayName: res.displayName,
+                        email: res.email ?? '',
+                        avatarUrl: res.avatarUrl ?? '',
+                        details: {
+                          employeeCode: res.staffDetails?.employeeCode ?? '',
+                          designation: res.staffDetails?.designation ?? '',
+                          qualification: res.staffDetails?.qualification ?? '',
+                          specialization: res.staffDetails?.specialization ?? '',
+                          experienceYears: res.staffDetails?.experienceYears ? String(res.staffDetails.experienceYears) : '',
+                          joiningDate: res.staffDetails?.joiningDate ?? '',
+                          phone: res.staffDetails?.phone ?? '',
+                          alternateEmail: res.staffDetails?.alternateEmail ?? '',
+                          currentAddress: res.staffDetails?.currentAddress ?? '',
+                        },
+                      });
+                    })
+                    .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load details.'))
+                    .finally(() => setProfileLoading(false));
+                }}
+              >
+                <SwissIcon name="users" size={13} />
+                Details
+              </button>
+            )}
+            <button
+              type="button"
+              className="table-action"
+              title="Reset password"
+              disabled={rowBusyId === item._id}
+              onClick={() => void reset(item)}
+            >
+              <SwissIcon name="refresh" size={13} />
+              {rowBusyId === item._id ? 'Working…' : 'Reset'}
+            </button>
+            <button
+              type="button"
+              className="table-action"
+              title={item.status === 'active' ? 'Deactivate' : 'Activate'}
+              disabled={rowBusyId === item._id}
+              onClick={() => void toggle(item)}
+            >
+              <SwissIcon name="power" size={13} />
+              {item.status === 'active' ? 'Deactivate' : 'Activate'}
+            </button>
+            {canShowTestPurge(item) && (
+              confirmPurgeId === item._id ? (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent-red)' }}>
+                    Confirm Purge {item.loginId}?
+                  </span>
+                  <button
+                    type="button"
+                    className="table-action"
+                    style={{ color: '#fff', background: 'var(--accent-red)', borderColor: 'var(--accent-red)' }}
+                    disabled={purgeBusyId === item._id}
+                    onClick={() => void purgeTestUser(item)}
+                  >
+                    {purgeBusyId === item._id ? 'Purging…' : 'Confirm'}
+                  </button>
+                  <button
+                    type="button"
+                    className="table-action"
+                    disabled={purgeBusyId === item._id}
+                    onClick={() => setConfirmPurgeId(null)}
+                  >
+                    Cancel
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="table-action"
+                  style={{ color: 'var(--accent-red)', borderColor: 'rgba(178, 58, 58, 0.35)' }}
+                  title="Permanently delete this account and linked records"
+                  onClick={() => setConfirmPurgeId(item._id)}
+                >
+                  Delete User
+                </button>
+              )
+            )}
+          </div>
+        </td>
+      </tr>
+    );
+  }
 
   /**
    * Purpose: Submit account creation (including structured StudentProfile onboarding fields for STUDENT role).
@@ -1134,8 +1331,36 @@ function Users({
               </select>
             </>
           }
-          right={<span className="secondary-text tabular-nums">{visible.length} account(s)</span>}
+          right={<span className="secondary-text tabular-nums">{displayedCount} account(s)</span>}
         />
+
+        {section === 'Users & Roles' && !loading && groupedCategories.length > 0 && (
+          <div className="user-category-strip" role="tablist" aria-label="Account categories">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedCategory === 'all'}
+              className={`user-category-pill${selectedCategory === 'all' ? ' is-active' : ''}`}
+              onClick={() => setSelectedCategory('all')}
+            >
+              <span>All</span>
+              <span className="user-category-pill-count tabular-nums">{visible.length}</span>
+            </button>
+            {groupedCategories.map((group) => (
+              <button
+                key={group.key}
+                type="button"
+                role="tab"
+                aria-selected={selectedCategory === group.key}
+                className={`user-category-pill${selectedCategory === group.key ? ' is-active' : ''}`}
+                onClick={() => setSelectedCategory(group.key)}
+              >
+                <span>{group.label}</span>
+                <span className="user-category-pill-count tabular-nums">{group.items.length}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="table-wrap">
           <table className="data-table">
@@ -1150,174 +1375,58 @@ function Users({
               </tr>
             </thead>
             <tbody>
-              {visible.map((item) => (
-                <tr key={item._id}>
-                  <td>
-                    <div className="person-cell">
-                      <span className="mini-avatar" aria-hidden="true">{initials(item.displayName)}</span>
-                      <div>
-                        <div className="primary-text" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span
-                            title={item.isOnline ? 'Live Online' : 'Offline'}
-                            aria-label={item.isOnline ? 'Online' : 'Offline'}
-                            style={{
-                              width: 8,
-                              height: 8,
-                              borderRadius: '50%',
-                              display: 'inline-block',
-                              flexShrink: 0,
-                              backgroundColor: item.isOnline ? '#16A34A' : '#DC2626',
-                            }}
-                          />
-                          <span>{item.displayName}</span>
-                        </div>
-                        <div className="secondary-text">
-                          {item.studentId
-                            ? (item.email ? `${item.studentId} · ${item.email}` : `Student ID ${item.studentId}`)
-                            : item.email || 'No email'}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="tabular-nums">{item.loginId}</td>
-                  <td>{item.assignments.map((entry) => entry.role.replaceAll('_', ' ')).join(', ')}</td>
-                  <td>
-                    {item.assignments
-                      .map((entry) =>
-                        entry.classId
-                          ? `Class ${entry.classId}`
-                          : entry.departmentId
-                            ? departments.find((dept) => dept._id === entry.departmentId)?.name ?? 'Department'
-                            : 'College',
-                      )
-                      .join(', ')}
-                  </td>
-                  <td><StatusBadge status={item.status} /></td>
-                  <td>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {item.studentId ? (
-                        <button
-                          type="button"
-                          className="table-action"
-                          title="View or edit student details"
-                          disabled={profileLoading}
-                          onClick={() => void openStudentProfile(item)}
-                        >
-                          <SwissIcon name="student" size={13} />
-                          Details
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="table-action"
-                          title="View or edit role details and photo"
-                          disabled={profileLoading}
-                          onClick={() => {
-                            setProfileLoading(true);
-                            void request<{
-                              _id: string;
-                              loginId: string;
-                              displayName: string;
-                              email: string;
-                              avatarUrl: string;
-                              staffDetails: Partial<StaffDetailFormValues> & { experienceYears?: number };
-                            }>(`/admin/users/${item._id}/details`, csrf)
-                              .then((res) => {
-                                setStaffModal({
-                                  id: res._id,
-                                  loginId: res.loginId,
-                                  displayName: res.displayName,
-                                  email: res.email ?? '',
-                                  avatarUrl: res.avatarUrl ?? '',
-                                  details: {
-                                    employeeCode: res.staffDetails?.employeeCode ?? '',
-                                    designation: res.staffDetails?.designation ?? '',
-                                    qualification: res.staffDetails?.qualification ?? '',
-                                    specialization: res.staffDetails?.specialization ?? '',
-                                    experienceYears: res.staffDetails?.experienceYears ? String(res.staffDetails.experienceYears) : '',
-                                    joiningDate: res.staffDetails?.joiningDate ?? '',
-                                    phone: res.staffDetails?.phone ?? '',
-                                    alternateEmail: res.staffDetails?.alternateEmail ?? '',
-                                    currentAddress: res.staffDetails?.currentAddress ?? '',
-                                  },
-                                });
-                              })
-                              .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load details.'))
-                              .finally(() => setProfileLoading(false));
-                          }}
-                        >
-                          <SwissIcon name="users" size={13} />
-                          Details
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="table-action"
-                        title="Reset password"
-                        disabled={rowBusyId === item._id}
-                        onClick={() => void reset(item)}
-                      >
-                        <SwissIcon name="refresh" size={13} />
-                        {rowBusyId === item._id ? 'Working…' : 'Reset'}
-                      </button>
-                      <button
-                        type="button"
-                        className="table-action"
-                        title={item.status === 'active' ? 'Deactivate' : 'Activate'}
-                        disabled={rowBusyId === item._id}
-                        onClick={() => void toggle(item)}
-                      >
-                        <SwissIcon name="power" size={13} />
-                        {item.status === 'active' ? 'Deactivate' : 'Activate'}
-                      </button>
-                      {canShowTestPurge(item) && (
-                        confirmPurgeId === item._id ? (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent-red)' }}>
-                              Confirm Purge {item.loginId}?
-                            </span>
-                            <button
-                              type="button"
-                              className="table-action"
-                              style={{ color: '#fff', background: 'var(--accent-red)', borderColor: 'var(--accent-red)' }}
-                              disabled={purgeBusyId === item._id}
-                              onClick={() => void purgeTestUser(item)}
-                            >
-                              {purgeBusyId === item._id ? 'Purging…' : 'Confirm'}
-                            </button>
-                            <button
-                              type="button"
-                              className="table-action"
-                              disabled={purgeBusyId === item._id}
-                              onClick={() => setConfirmPurgeId(null)}
-                            >
-                              Cancel
-                            </button>
-                          </span>
-                        ) : (
+              {section === 'Users & Roles'
+                ? displayedCategories.map((group) => {
+                  const isCollapsed = Boolean(collapsedCategories[group.key]);
+                  return (
+                    <Fragment key={group.key}>
+                      <tr className="user-group-row">
+                        <td colSpan={6}>
                           <button
                             type="button"
-                            className="table-action"
-                            style={{ color: 'var(--accent-red)', borderColor: 'rgba(178, 58, 58, 0.35)' }}
-                            title="Permanently delete this account and linked records"
-                            onClick={() => setConfirmPurgeId(item._id)}
+                            className="user-group-toggle"
+                            aria-expanded={!isCollapsed}
+                            onClick={() => toggleCategoryGroup(group.key)}
                           >
-                            Delete User
+                            <svg
+                              className={`user-group-chevron${isCollapsed ? '' : ' is-open'}`}
+                              width={14}
+                              height={14}
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth={1.8}
+                              strokeLinecap="square"
+                              strokeLinejoin="miter"
+                              aria-hidden="true"
+                            >
+                              <path d="M9 6l6 6-6 6" />
+                            </svg>
+                            <span className="user-group-label">{group.label}</span>
+                            <span className="user-group-count tabular-nums">
+                              {group.items.length} {group.items.length === 1 ? 'account' : 'accounts'}
+                            </span>
+                            <span className="user-group-hint">{group.hint}</span>
                           </button>
-                        )
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                        </td>
+                      </tr>
+                      {!isCollapsed && group.items.map((item) => renderUserRow(item))}
+                    </Fragment>
+                  );
+                })
+                : visible.map((item) => renderUserRow(item))}
             </tbody>
           </table>
           {loading && <EmptyState message="Loading accounts…" />}
-          {!loading && !visible.length && <EmptyState message="No accounts found for these filters." />}
+          {!loading && !displayedCount && <EmptyState message="No accounts found for these filters." />}
         </div>
 
         <PaginationBar
-          summary={`Showing ${visible.length} of ${total} accounts`}
+          summary={
+            section === 'Users & Roles' && total > displayedCount && selectedCategory === 'all'
+              ? `Showing ${displayedCount} of ${total} accounts (grouped by category on this page)`
+              : `Showing ${displayedCount} of ${total} accounts`
+          }
           page={page}
           pages={pages}
           loading={loading}
