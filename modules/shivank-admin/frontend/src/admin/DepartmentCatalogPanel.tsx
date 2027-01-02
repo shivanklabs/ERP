@@ -77,6 +77,16 @@ interface CatalogCourse {
   enrolledCount: number;
 }
 
+interface CatalogStudentCourse {
+  courseOfferingId: string;
+  courseCode: string;
+  title: string;
+  semester: number;
+  credits: number;
+  facultyName: string;
+  source: 'enrolled' | 'class_offering';
+}
+
 interface CatalogStudent {
   userId?: string | null;
   studentId: string;
@@ -98,6 +108,7 @@ interface CatalogStudent {
   attendedClasses: number;
   totalClasses: number;
   attendancePercent: number | null;
+  enrolledCourses?: CatalogStudentCourse[];
   status: string;
 }
 
@@ -324,7 +335,11 @@ function StudentSummaryCard({
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 8, borderTop: '1px solid var(--border-grid)', fontSize: 12 }}>
         <span className="secondary-text tabular-nums">{student.studentId}</span>
-        <span style={{ fontWeight: 600, color: 'var(--ink-primary)' }}>View Profile →</span>
+        <span style={{ fontWeight: 600, color: 'var(--ink-primary)' }}>
+          {student.enrolledCourses && student.enrolledCourses.length > 0
+            ? `${student.enrolledCourses.length} course(s) · View →`
+            : 'View Profile →'}
+        </span>
       </div>
     </button>
   );
@@ -1335,39 +1350,89 @@ export function DepartmentCatalogPanel({
             : []
         }
         extra={
-          drawerStudent && canPurgeAccount(drawerStudent.userId, drawerStudent.studentId) ? (
-            <div style={{ paddingTop: 12, borderTop: '1px solid var(--border-grid)', display: 'grid', gap: 8 }}>
-              {purgeError && <InlineNotice tone="error">{purgeError}</InlineNotice>}
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              {confirmPurgeTarget === drawerStudent.userId ? (
-                <>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--accent-red)' }}>
-                    Confirm Purge {drawerStudent.studentId}?
+          drawerStudent ? (
+            <div style={{ display: 'grid', gap: 14 }}>
+              <div style={{ paddingTop: 12, borderTop: '1px solid var(--border-grid)', display: 'grid', gap: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--ink-muted)' }}>
+                    Enrolled Courses ({drawerStudent.enrolledCourses?.length ?? 0})
                   </span>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    style={{ background: 'var(--accent-red)', color: '#fff', borderColor: 'var(--accent-red)' }}
-                    disabled={purgeBusy}
-                    onClick={() => void purgeFromDrawer(drawerStudent.userId!, drawerStudent.studentId, drawerStudent.fullName)}
-                  >
-                    {purgeBusy ? 'Purging…' : 'Confirm'}
-                  </button>
-                  <button type="button" className="btn btn-sm" disabled={purgeBusy} onClick={() => { setConfirmPurgeTarget(null); setPurgeError(''); }}>
-                    Cancel
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  style={{ color: 'var(--accent-red)', borderColor: 'rgba(178, 58, 58, 0.35)' }}
-                  onClick={() => { setPurgeError(''); setConfirmPurgeTarget(drawerStudent.userId!); }}
-                >
-                  Delete User
-                </button>
-              )}
+                </div>
+                {drawerStudent.enrolledCourses && drawerStudent.enrolledCourses.length > 0 ? (
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    {drawerStudent.enrolledCourses.map((course) => (
+                      <div
+                        key={course.courseOfferingId}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                          gap: 8,
+                          padding: '8px 10px',
+                          borderRadius: 'var(--radius-xs)',
+                          border: '1px solid var(--border-grid)',
+                          background: 'var(--bg-paper)',
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink-primary)' }}>
+                            <span className="tabular-nums" style={{ color: 'var(--accent-red)', marginRight: 6 }}>{course.courseCode}</span>
+                            {course.title}
+                          </div>
+                          <div className="secondary-text" style={{ fontSize: 11.5 }}>
+                            Sem {course.semester}
+                            {course.credits > 0 ? ` · ${course.credits} cr` : ''}
+                            {course.facultyName ? ` · ${course.facultyName}` : ''}
+                          </div>
+                        </div>
+                        <StatusBadge tone={course.source === 'enrolled' ? 'ok' : 'info'}>
+                          {course.source === 'enrolled' ? 'Enrolled' : 'Class Course'}
+                        </StatusBadge>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="secondary-text" style={{ fontSize: 12 }}>
+                    No courses linked to {drawerStudent.classId} yet. Add courses under Courses &amp; Classes.
+                  </div>
+                )}
               </div>
+
+              {canPurgeAccount(drawerStudent.userId, drawerStudent.studentId) && (
+                <div style={{ paddingTop: 12, borderTop: '1px solid var(--border-grid)', display: 'grid', gap: 8 }}>
+                  {purgeError && <InlineNotice tone="error">{purgeError}</InlineNotice>}
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    {confirmPurgeTarget === drawerStudent.userId ? (
+                      <>
+                        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--accent-red)' }}>
+                          Confirm Purge {drawerStudent.studentId}?
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ background: 'var(--accent-red)', color: '#fff', borderColor: 'var(--accent-red)' }}
+                          disabled={purgeBusy}
+                          onClick={() => void purgeFromDrawer(drawerStudent.userId!, drawerStudent.studentId, drawerStudent.fullName)}
+                        >
+                          {purgeBusy ? 'Purging…' : 'Confirm'}
+                        </button>
+                        <button type="button" className="btn btn-sm" disabled={purgeBusy} onClick={() => { setConfirmPurgeTarget(null); setPurgeError(''); }}>
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ color: 'var(--accent-red)', borderColor: 'rgba(178, 58, 58, 0.35)' }}
+                        onClick={() => { setPurgeError(''); setConfirmPurgeTarget(drawerStudent.userId!); }}
+                      >
+                        Delete User
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           ) : undefined
         }

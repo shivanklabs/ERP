@@ -34,6 +34,7 @@ export {
   type CatalogProgramItem,
   type CatalogCourseItem,
   type CatalogTimetableItem,
+  type CatalogStudentCourseRef,
   type CatalogStudentItem,
   type CatalogClassItem,
   type CatalogFacultyItem,
@@ -44,4 +45,5 @@ export {
   formatClassId,
   formatNextStudentId,
   formatNextStaffId,
+  formatUsernameLoginId,
 } from './idGenerator.js';

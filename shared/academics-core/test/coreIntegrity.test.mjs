@@ -270,4 +270,29 @@ describe('Batch 1 & Batch 3 Security Regression Guards', () => {
     assert.equal(formatNextStaffId('FAC', 'CSE', ['FAC-CSE-01', 'FAC-CSE-03', 'FAC-LAW-09']), 'FAC-CSE-04');
     assert.equal(formatNextStaffId('STF', null, ['STF-002']), 'STF-003');
   });
+
+  it('generates readable username-style login IDs (e.g. SAURABH101) for students and faculty', async () => {
+    const { formatUsernameLoginId } = await import('../idGenerator.ts');
+    assert.equal(formatUsernameLoginId('Saurabh Sharma', []), 'SAURABH101');
+    assert.equal(formatUsernameLoginId('Saurabh Verma', ['SAURABH101', 'SAURABH105']), 'SAURABH106');
+    assert.equal(formatUsernameLoginId('Dr. Rajesh Kumar', []), 'RAJESH101');
+    assert.equal(formatUsernameLoginId('Prof. Anita Singh', ['RAJESH101']), 'ANITA101');
+    assert.equal(formatUsernameLoginId('   ', [], 'STUDENT'), 'STUDENT101');
+  });
+
+  it('wires per-student enrolledCourses in department catalog and auto-enroll/programId sync in admin student flows', () => {
+    const catalogSrc = readFileSync(new URL('../departmentCatalog.ts', import.meta.url), 'utf8');
+    assert.match(catalogSrc, /export interface CatalogStudentCourseRef/);
+    assert.match(catalogSrc, /StudentEnrollment\.find\(\{ studentId: \{ \$in: studentIds \}/);
+    assert.match(catalogSrc, /enrolledCourses,/);
+
+    const adminRoutesSrc = readFileSync(new URL('../../../modules/shivank-admin/backend/src/routes.ts', import.meta.url), 'utf8');
+    assert.match(adminRoutesSrc, /async function resolveDepartmentProgram/);
+    assert.match(adminRoutesSrc, /async function autoEnrollStudentInClassCourses/);
+    assert.match(adminRoutesSrc, /await autoEnrollStudentInClassCourses\(/);
+    assert.match(adminRoutesSrc, /enrolledCourseCount,/);
+
+    const panelSrc = readFileSync(new URL('../../../modules/shivank-admin/frontend/src/admin/DepartmentCatalogPanel.tsx', import.meta.url), 'utf8');
+    assert.match(panelSrc, /Enrolled Courses \(/);
+  });
 });

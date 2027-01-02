@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { SwissIcon, type SwissIconName } from './Icons';
 import { SwissBrand } from './Primitives';
 import { QuickSearchModal, type QuickSearchResultItem } from './QuickSearchModal';
@@ -96,6 +96,34 @@ export function PortalShell({
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
+  const navHistoryRef = useRef<string[]>([activeNavId]);
+  const lastNavRef = useRef<string>(activeNavId);
+
+  useEffect(() => {
+    if (lastNavRef.current !== activeNavId) {
+      navHistoryRef.current.push(lastNavRef.current);
+      if (navHistoryRef.current.length > 25) navHistoryRef.current.shift();
+      lastNavRef.current = activeNavId;
+    }
+  }, [activeNavId]);
+
+  useEffect(() => {
+    const firstNavId = navGroups.flatMap((group) => group.items)[0]?.id;
+    const handleErpBack = () => {
+      const prev = navHistoryRef.current.pop();
+      if (prev && prev !== lastNavRef.current) {
+        lastNavRef.current = prev;
+        setMobileOpen(false);
+        onSelectNav(prev);
+      } else if (firstNavId && firstNavId !== lastNavRef.current) {
+        lastNavRef.current = firstNavId;
+        setMobileOpen(false);
+        onSelectNav(firstNavId);
+      }
+    };
+    window.addEventListener('campusos:erp-back', handleErpBack);
+    return () => window.removeEventListener('campusos:erp-back', handleErpBack);
+  }, [navGroups, onSelectNav]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

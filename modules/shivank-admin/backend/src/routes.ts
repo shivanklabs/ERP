@@ -20,10 +20,11 @@ import { disconnectUserSockets } from '../../../communication/backend/src/wsHub.
 import {
   AttendanceRecord,
   CourseOffering,
+  Program,
+  StudentEnrollment,
   StudentProfile,
   TimetableSlot,
-  formatNextStaffId,
-  formatNextStudentId,
+  formatUsernameLoginId,
   getDepartmentCatalogCounts,
   getDepartmentCatalogDetail,
 } from '../../../../shared/academics-core/index.js';
@@ -44,13 +45,11 @@ import { controlPlaneRouter } from './controlPlaneRoutes.js';
 import {
   adminRequestHasValidCsrf,
   buildDefaultAcademicWindow,
-  buildNameLoginIdSlug,
   canAccessStudentScope,
   canManageTarget as canManageAssignments,
   canPublishAnnouncementScope,
   evaluateTestPurgeGuard,
   isDeliverableEmailDomain,
-  shouldUseNameBasedLoginId,
   studentDetailsAllowedForRole,
   studentIdAllowedForRole,
 } from './securityPolicy.js';
@@ -104,6 +103,7 @@ const staffDetailsSchema = z.object({
 });
 const studentProfileDetailsSchema = z.object({
   rollNumber: z.string().trim().min(1).max(60).optional(),
+  programId: idSchema.optional().or(z.literal('')),
   program: z.string().trim().min(1).max(80).optional(),
   semester: z.coerce.number().int().min(1).max(12).optional(),
   academicYear: z.string().trim().min(4).max(32).optional(),
@@ -122,6 +122,7 @@ const studentProfileUpsertSchema = z.object({
   rollNumber: z.string().trim().min(1).max(60),
   departmentId: idSchema,
   classId: z.string().trim().min(1).max(80),
+  programId: idSchema.optional().or(z.literal('')),
   program: z.string().trim().min(1).max(80).default('B.Tech'),
   avatarUrl: safeAvatarSchema.optional().default(''),
   semester: z.coerce.number().int().min(1).max(12),
@@ -231,69 +232,41 @@ async function audit(actor: Actor, action: string, summary: string, targetId?: s
   await AuditLog.create({ action, actorId: actor.id, actorLabel: actor.loginId, targetId, targetLabel, summary, metadata });
 }
 /**
- * Purpose: Allocate a deterministic sequential institutional loginId from live DB records (zero random hex suffixes).
- * Students receive <YY><PROGRAM><3-digit-seq> (e.g. 25BCAFSD006); staff/faculty receive <ROLE>-<DEPT>-<2-digit-seq> (e.g. FAC-CSE-04).
- * Inputs: Target UserRole, optional displayName, optional context ({ departmentId, programCode, admissionYear }).
- * Outputs: Unique uppercase deterministic loginId string.
- * Side Effects: Queries Department and User collections to find the highest existing sequence.
+ * Purpose: Allocate a readable, unique username-style loginId (e.g. SAURABH101, RAJESH101) for students, faculty, and staff.
+ * Inputs: Target UserRole, optional displayName, and optional context (unused legacy signature preserved).
+ * Outputs: Unique uppercase username loginId string (case-insensitive at login, so Saurabh101 / saurabh101 both work).
+ * Side Effects: Queries User collection to find the next available numeric suffix starting at 101.
  */
 async function uniqueLoginId(
   role: UserRole,
   displayName?: string,
-  context?: { departmentId?: string; programCode?: string; admissionYear?: number },
+  _context?: { departmentId?: string; programCode?: string; admissionYear?: number },
 ): Promise<string> {
-  const prefix: Record<UserRole, string> = {
-    IT_CELL_ADMIN: 'IT',
-    PRINCIPAL: 'PRIN',
+  const fallbackByRole: Record<UserRole, string> = {
+    IT_CELL_ADMIN: 'ADMIN',
+    PRINCIPAL: 'PRINCIPAL',
     DEAN: 'DEAN',
     HOD: 'HOD',
     EXAM_ADMIN: 'EXAM',
-    FACULTY: 'FAC',
-    CLASS_MENTOR: 'MNT',
-    STUDENT: 'STU',
-    PARENT: 'PAR',
-    STAFF: 'STF',
+    FACULTY: 'FACULTY',
+    CLASS_MENTOR: 'MENTOR',
+    STUDENT: 'STUDENT',
+    PARENT: 'PARENT',
+    STAFF: 'STAFF',
   };
-  const rolePrefix = prefix[role];
+  const fallback = fallbackByRole[role] ?? 'USER';
+  const seed = formatUsernameLoginId(displayName, [], fallback);
+  const stem = seed.replace(/\d+$/, '');
+  const existing = await User.find({ loginId: { $regex: `^${stem}\\d+$` } }).select('loginId').lean();
+  const existingIds = existing.map((u) => u.loginId);
+  const candidate = formatUsernameLoginId(displayName, existingIds, fallback);
+  if (!(await User.exists({ loginId: candidate }))) return candidate;
 
-  if (role === 'STUDENT' && context?.programCode) {
-    const year = context.admissionYear ?? new Date().getFullYear();
-    const progCompact = context.programCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    const idPrefix = `${String(year).slice(-2)}${progCompact}`;
-    const existing = await User.find({ loginId: { $regex: `^${idPrefix}\\d+$` } }).select('loginId').lean();
-    const candidate = formatNextStudentId(year, context.programCode, existing.map((u) => u.loginId));
-    if (!(await User.exists({ loginId: candidate }))) return candidate;
+  for (let suffix = 101; suffix <= 9999; suffix += 1) {
+    const next = `${stem}${suffix}`;
+    if (!(await User.exists({ loginId: next }))) return next;
   }
-
-  let deptCode = '';
-  if (context?.departmentId && mongoose.isValidObjectId(context.departmentId)) {
-    const dept = await Department.findById(context.departmentId).select('code').lean();
-    deptCode = dept?.code ?? '';
-  }
-
-  if (deptCode && ['DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR', 'STAFF'].includes(role)) {
-    const basePrefix = `${rolePrefix}-${deptCode.toUpperCase().replace(/[^A-Z0-9]/g, '')}-`;
-    const existing = await User.find({ loginId: { $regex: `^${basePrefix}\\d+$` } }).select('loginId').lean();
-    const candidate = formatNextStaffId(rolePrefix, deptCode, existing.map((u) => u.loginId));
-    if (!(await User.exists({ loginId: candidate }))) return candidate;
-  }
-
-  if (shouldUseNameBasedLoginId(role)) {
-    const slug = buildNameLoginIdSlug(displayName);
-    if (slug) {
-      const base = `${rolePrefix}-${slug}`;
-      if (!(await User.exists({ loginId: base }))) return base;
-      for (let suffix = 2; suffix <= 999; suffix += 1) {
-        const candidate = `${base}-${suffix}`;
-        if (!(await User.exists({ loginId: candidate }))) return candidate;
-      }
-    }
-  }
-
-  const existingRoleIds = await User.find({ loginId: { $regex: `^${rolePrefix}-\\d+$` } }).select('loginId').lean();
-  const fallback = formatNextStaffId(rolePrefix, null, existingRoleIds.map((u) => u.loginId));
-  if (!(await User.exists({ loginId: fallback }))) return fallback;
-  throw new Error('Could not allocate a unique sequential login ID.');
+  throw new Error('Could not allocate a unique username login ID.');
 }
 /**
  * Purpose: Build a MongoDB filter that preserves department scope constraints when querying a specific department ID.
@@ -1002,17 +975,111 @@ adminRouter.get('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (
 });
 
 /**
+ * Purpose: Resolve a student's canonical Program ref strictly within their department from explicit programId or program text.
+ * Inputs: department ObjectId, optional explicit programId string, optional legacy program label string, optional txSession.
+ * Outputs: Object containing matched programId (or null) and canonical program label string.
+ * Side Effects: Read-only query on Program collection.
+ */
+async function resolveDepartmentProgram(params: {
+  departmentId: mongoose.Types.ObjectId;
+  programId?: string;
+  programLabel?: string;
+}): Promise<{ programId: mongoose.Types.ObjectId | null; programName: string }> {
+  const explicitId = params.programId?.trim();
+  if (explicitId && mongoose.Types.ObjectId.isValid(explicitId)) {
+    const matched = await Program.findOne({
+      _id: new mongoose.Types.ObjectId(explicitId),
+      departmentId: params.departmentId,
+      deletedAt: null,
+    })
+      .select('_id code name')
+      .lean();
+    if (matched) {
+      return { programId: new mongoose.Types.ObjectId(String(matched._id)), programName: matched.name };
+    }
+  }
+  const label = params.programLabel?.trim();
+  if (label) {
+    const safeLabel = escapeRegex(label);
+    const byText = await Program.findOne({
+      departmentId: params.departmentId,
+      deletedAt: null,
+      $or: [
+        { code: new RegExp(`^${safeLabel}$`, 'i') },
+        { name: new RegExp(`^${safeLabel}$`, 'i') },
+      ],
+    })
+      .select('_id code name')
+      .lean();
+    if (byText) {
+      return { programId: new mongoose.Types.ObjectId(String(byText._id)), programName: byText.name };
+    }
+    return { programId: null, programName: label };
+  }
+  return { programId: null, programName: 'B.Tech' };
+}
+
+/**
+ * Purpose: Idempotently auto-enroll a student into all active CourseOffering rows matching their classId and semester.
+ * Inputs: studentId, departmentId, optional programId, normalized classId, semester, optional Mongoose ClientSession.
+ * Outputs: Count of active matched CourseOffering rows synced into StudentEnrollment.
+ * Side Effects: Performs bulkWrite $setOnInsert upserts on StudentEnrollment collection.
+ */
+async function autoEnrollStudentInClassCourses(params: {
+  studentId: string;
+  departmentId: mongoose.Types.ObjectId;
+  programId: mongoose.Types.ObjectId | null;
+  classId: string;
+  semester: number;
+  txSession?: mongoose.ClientSession | null;
+}): Promise<number> {
+  const offerings = await CourseOffering.find({
+    classId: params.classId,
+    semester: params.semester,
+    deletedAt: null,
+    $or: [{ departmentId: params.departmentId }, { departmentId: null }],
+  })
+    .select('_id courseCode semester')
+    .session(params.txSession ?? null)
+    .lean();
+  if (!offerings.length) return 0;
+
+  await StudentEnrollment.bulkWrite(
+    offerings.map((offering) => ({
+      updateOne: {
+        filter: { studentId: params.studentId, courseOfferingId: offering._id },
+        update: {
+          $setOnInsert: {
+            studentId: params.studentId,
+            departmentId: params.departmentId,
+            programId: params.programId,
+            courseOfferingId: offering._id,
+            courseCode: offering.courseCode,
+            semester: offering.semester,
+            status: 'enrolled',
+            deletedAt: null,
+          },
+        },
+        upsert: true,
+      },
+    })),
+    params.txSession ? { session: params.txSession } : undefined,
+  );
+  return offerings.length;
+}
+
+/**
  * Purpose: Provision a user account (and canonical StudentProfile when creating a STUDENT with a department).
  * Inputs: HTTP request containing userSchema fields and optional studentDetails.
  * Outputs: HTTP 201 JSON with generated loginId and one-time temporary password.
- * Side Effects: Creates User, optionally creates/links StudentProfile, and writes ACCOUNT_CREATED audit log.
+ * Side Effects: Creates User, optionally creates/links StudentProfile, auto-enrolls matching courses, and writes ACCOUNT_CREATED audit log.
  */
 adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
   try {
     const input = userSchema.parse(req.body); const actor = actorFrom(res);
     if (!studentIdAllowedForRole(input.role, input.studentId)) { res.status(400).json({ error: 'Student ID may only be set on a student account.' }); return; }
     if (!studentDetailsAllowedForRole(input.role, input.studentDetails)) { res.status(400).json({ error: 'Student profile details may only be set on a student account.' }); return; }
-    if (input.role === 'STUDENT' && (!input.studentId || !input.classId)) { res.status(400).json({ error: 'Student ID and assigned class are required.' }); return; }
+    if (input.role === 'STUDENT' && !input.classId) { res.status(400).json({ error: 'Assigned class is required for a student account.' }); return; }
     if (input.role === 'CLASS_MENTOR' && !input.classId) { res.status(400).json({ error: 'An assigned class is required for a Class Mentor account.' }); return; }
     if (input.role === 'PARENT') { res.status(400).json({ error: 'Parent accounts must be provisioned with a verified guardian-student link via the Guardian Links desk (/parent).' }); return; }
     if (input.role === 'IT_CELL_ADMIN') { res.status(403).json({ error: 'IT Cell administrator role assignment must use a separately approved system provisioning process.' }); return; }
@@ -1031,15 +1098,23 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
       return;
     }
 
-    const normalizedStudentId = input.studentId ? input.studentId.trim().toUpperCase() : undefined;
+    const loginId = await uniqueLoginId(input.role, input.displayName, {
+      departmentId: input.departmentId,
+      programCode: input.studentDetails?.program,
+    });
+    const isStudent = input.role === 'STUDENT';
+    // Unify Student ID & Login ID when no explicit legacy studentId is supplied.
+    const normalizedStudentId = isStudent
+      ? (input.studentId ? input.studentId.trim().toUpperCase() : loginId)
+      : undefined;
     const normalizedClassId = input.classId ? input.classId.trim().toUpperCase() : undefined;
-    const existingStudentProfile = input.role === 'STUDENT' && normalizedStudentId
+    const existingStudentProfile = isStudent && normalizedStudentId
       ? await StudentProfile.findOne({ studentId: normalizedStudentId, deletedAt: null }).lean()
       : null;
     const requestedRoll = input.studentDetails?.rollNumber?.trim().toUpperCase();
     const effectiveRoll = requestedRoll ?? existingStudentProfile?.rollNumber ?? normalizedStudentId;
 
-    if (input.role === 'STUDENT' && department && normalizedStudentId && effectiveRoll) {
+    if (isStudent && department && normalizedStudentId && effectiveRoll) {
       const rollConflict = await StudentProfile.exists({
         rollNumber: effectiveRoll,
         studentId: { $ne: normalizedStudentId },
@@ -1051,13 +1126,8 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
       }
     }
 
-    const loginId = await uniqueLoginId(input.role, input.displayName, {
-      departmentId: input.departmentId,
-      programCode: input.studentDetails?.program,
-    });
     const temporaryPassword = generateSixCharPassword();
     const passwordHash = await bcrypt.hash(temporaryPassword, 12);
-    const isStudent = input.role === 'STUDENT';
     let account!: InstanceType<typeof User>;
     let createdProfileId: mongoose.Types.ObjectId | null = null;
 
@@ -1095,6 +1165,13 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
       if (input.role === 'STUDENT' && department && normalizedStudentId && normalizedClassId && effectiveRoll) {
         const academicWindow = buildDefaultAcademicWindow();
         const details = input.studentDetails;
+        const deptObjId = new mongoose.Types.ObjectId(String(department._id));
+        const resolvedProgram = await resolveDepartmentProgram({
+          departmentId: deptObjId,
+          programId: details?.programId || undefined,
+          programLabel: details?.program || existingStudentProfile?.program || undefined,
+        });
+        const effectiveSemester = details?.semester ?? existingStudentProfile?.semester ?? 1;
         try {
           if (!existingStudentProfile) {
             const [createdProfile] = await StudentProfile.create(
@@ -1103,14 +1180,15 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
                 userId: account._id,
                 rollNumber: effectiveRoll,
                 fullName: input.displayName,
-                departmentId: new mongoose.Types.ObjectId(String(department._id)),
+                departmentId: deptObjId,
+                programId: resolvedProgram.programId,
                 departmentCode: department.code,
                 departmentName: department.name,
                 classId: normalizedClassId,
-                semester: details?.semester ?? 1,
+                semester: effectiveSemester,
                 academicYear: details?.academicYear || academicWindow.academicYear,
                 admissionBatch: details?.admissionBatch || academicWindow.admissionBatch,
-                program: details?.program || 'B.Tech',
+                program: resolvedProgram.programName,
                 avatarUrl: details?.avatarUrl || input.avatarUrl || '',
                 mentorName: details?.mentorName ?? '',
                 collegeEmail: input.email ?? '',
@@ -1129,14 +1207,15 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
             const profileUpdates: Record<string, unknown> = {
               userId: account._id,
               fullName: input.displayName,
-              departmentId: new mongoose.Types.ObjectId(String(department._id)),
+              departmentId: deptObjId,
               departmentCode: department.code,
               departmentName: department.name,
               classId: normalizedClassId,
             };
+            if (resolvedProgram.programId) profileUpdates.programId = resolvedProgram.programId;
+            if (details?.program || resolvedProgram.programId) profileUpdates.program = resolvedProgram.programName;
             if (input.email) profileUpdates.collegeEmail = input.email;
             if (details?.rollNumber) profileUpdates.rollNumber = details.rollNumber.trim().toUpperCase();
-            if (details?.program) profileUpdates.program = details.program;
             if (details?.avatarUrl !== undefined || input.avatarUrl) profileUpdates.avatarUrl = details?.avatarUrl || input.avatarUrl;
             if (details?.semester !== undefined) profileUpdates.semester = details.semester;
             if (details?.academicYear) profileUpdates.academicYear = details.academicYear;
@@ -1153,6 +1232,16 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
               { $set: profileUpdates },
               { runValidators: true, ...sessionOpt(txSession) },
             );
+          }
+          if ((details?.status ?? existingStudentProfile?.status ?? 'active') === 'active') {
+            await autoEnrollStudentInClassCourses({
+              studentId: normalizedStudentId,
+              departmentId: deptObjId,
+              programId: resolvedProgram.programId,
+              classId: normalizedClassId,
+              semester: effectiveSemester,
+              txSession,
+            });
           }
         } catch (error) {
           if (!txSession) await User.deleteOne({ _id: account._id });
@@ -1263,6 +1352,7 @@ adminRouter.get('/students/:studentId/profile', requireAnyRole(...adminRoles, 'C
           departmentCode: profile.departmentCode,
           departmentName: profile.departmentName,
           classId: profile.classId,
+          programId: profile.programId ? String(profile.programId) : '',
           program: profile.program,
           semester: profile.semester,
           academicYear: profile.academicYear,
@@ -1307,6 +1397,7 @@ adminRouter.get('/students/:studentId/profile', requireAnyRole(...adminRoles, 'C
         departmentCode: department?.code ?? '',
         departmentName: department?.name ?? '',
         classId: (primaryAssignment?.classId ?? '').toUpperCase(),
+        programId: '',
         program: 'B.Tech',
         semester: 1,
         academicYear: academicWindow.academicYear,
@@ -1399,6 +1490,13 @@ adminRouter.put('/students/:studentId/profile', requireAnyRole(...adminRoles, 'C
       }
     }
 
+    const deptObjId = new mongoose.Types.ObjectId(String(department._id));
+    const resolvedProgram = await resolveDepartmentProgram({
+      departmentId: deptObjId,
+      programId: input.programId || undefined,
+      programLabel: input.program,
+    });
+
     const saved = await StudentProfile.findOneAndUpdate(
       { studentId, deletedAt: null },
       {
@@ -1407,11 +1505,12 @@ adminRouter.put('/students/:studentId/profile', requireAnyRole(...adminRoles, 'C
           userId: existingProfile?.userId ?? studentUser?._id,
           rollNumber: normalizedRoll,
           fullName: input.fullName,
-          departmentId: new mongoose.Types.ObjectId(String(department._id)),
+          departmentId: deptObjId,
+          programId: resolvedProgram.programId,
           departmentCode: department.code,
           departmentName: department.name,
           classId: normalizedClassId,
-          program: input.program,
+          program: resolvedProgram.programName,
           avatarUrl: input.avatarUrl ?? '',
           semester: input.semester,
           academicYear: input.academicYear,
@@ -1429,6 +1528,16 @@ adminRouter.put('/students/:studentId/profile', requireAnyRole(...adminRoles, 'C
       },
       { upsert: true, new: true, runValidators: true },
     ).lean();
+
+    const enrolledCourseCount = input.status === 'active'
+      ? await autoEnrollStudentInClassCourses({
+          studentId,
+          departmentId: deptObjId,
+          programId: resolvedProgram.programId,
+          classId: normalizedClassId,
+          semester: input.semester,
+        })
+      : 0;
 
     if (studentUser) {
       studentUser.displayName = input.fullName;
@@ -1471,7 +1580,9 @@ adminRouter.put('/students/:studentId/profile', requireAnyRole(...adminRoles, 'C
         departmentCode: saved?.departmentCode ?? department.code,
         departmentName: saved?.departmentName ?? department.name,
         classId: saved?.classId ?? normalizedClassId,
-        program: saved?.program ?? input.program,
+        programId: saved?.programId ? String(saved.programId) : (resolvedProgram.programId ? String(resolvedProgram.programId) : ''),
+        program: saved?.program ?? resolvedProgram.programName,
+        enrolledCourseCount,
         avatarUrl: saved?.avatarUrl ?? input.avatarUrl ?? '',
         semester: saved?.semester ?? input.semester,
         academicYear: saved?.academicYear ?? input.academicYear,
@@ -1574,11 +1685,9 @@ adminRouter.post('/users/:id/reset-password', requireAnyRole(...adminRoles, 'CLA
       data: {
         loginId: account.loginId,
         initialPassword: temporaryPassword,
-        sessionPreserved: true,
+        sessionPreserved: false,
         dispatch,
-        message: (isStudent
-          ? 'Password reset. Active login session has been preserved.'
-          : 'Password reset. Active login session has been preserved, and the temporary password remains valid until the user signs in and updates it.') + dispatchSummary,
+        message: 'Password reset. Active sessions have been signed out; the user must change this temporary password on next sign-in.' + dispatchSummary,
       },
     });
   } catch (error) { next(error); }

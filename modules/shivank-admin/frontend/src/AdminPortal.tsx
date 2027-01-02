@@ -484,6 +484,7 @@ type StudentProfileStatus = 'active' | 'inactive' | 'graduated';
 
 type StudentDetailsForm = {
   rollNumber: string;
+  programId: string;
   program: string;
   semester: string;
   academicYear: string;
@@ -495,6 +496,12 @@ type StudentDetailsForm = {
   guardianPhone: string;
   currentAddress: string;
   status: StudentProfileStatus;
+};
+
+type DeptAcademicOptions = {
+  programs: Array<{ _id: string; code: string; name: string }>;
+  classes: Array<{ classId: string; semester: number; programName: string; mentors: Array<{ displayName: string }> }>;
+  courses: Array<{ _id: string; courseCode: string; title: string; classId: string; semester: number; programId: string | null }>;
 };
 
 type StudentProfileModalState = StudentDetailsForm & {
@@ -521,6 +528,7 @@ function createEmptyStudentDetails(): StudentDetailsForm {
   const admissionBatch = `${startYear}-${startYear + 4}`;
   return {
     rollNumber: '',
+    programId: '',
     program: 'B.Tech',
     semester: '1',
     academicYear,
@@ -536,8 +544,9 @@ function createEmptyStudentDetails(): StudentDetailsForm {
 }
 
 /**
- * Purpose: Render reusable academic, personal, and guardian detail inputs shared by student creation and profile editing modals.
- * Inputs: Current StudentDetailsForm values, state updater callback, and optional flag to show profile status selector.
+ * Purpose: Render reusable academic, personal, and guardian detail inputs shared by student creation and profile editing modals,
+ * with live DB-driven Program dropdown and auto-enroll Course preview when department options are loaded.
+ * Inputs: Current StudentDetailsForm values, state updater callback, optional classId, optional DeptAcademicOptions, and includeStatus flag.
  * Outputs: React fragment containing FormField controls inside a form-grid.
  * Side Effects: Invokes onChange when any input changes.
  */
@@ -545,11 +554,26 @@ function StudentDetailFields({
   values,
   onChange,
   includeStatus = false,
+  classId = '',
+  deptOptions = null,
 }: {
   values: StudentDetailsForm;
   onChange: (next: StudentDetailsForm) => void;
   includeStatus?: boolean;
+  classId?: string;
+  deptOptions?: DeptAcademicOptions | null;
 }) {
+  const livePrograms = deptOptions?.programs ?? [];
+  const normClass = classId.trim().toUpperCase();
+  const semNum = Number(values.semester) || 1;
+  const matchedCourses = useMemo(() => {
+    if (!deptOptions || !normClass) return [];
+    const exact = deptOptions.courses.filter(
+      (c) => c.classId.toUpperCase() === normClass && c.semester === semNum,
+    );
+    return exact.length > 0 ? exact : [];
+  }, [deptOptions, normClass, semNum]);
+
   return (
     <>
       <FormField label="Roll number">
@@ -562,15 +586,63 @@ function StudentDetailFields({
         />
       </FormField>
       <FormField label="Program / Course">
-        <input
-          className="input"
-          list="student-program-options"
-          value={values.program}
-          onChange={(e) => onChange({ ...values, program: e.target.value })}
-          maxLength={80}
-          placeholder="B.Tech, BCA, BBA…"
-        />
+        {livePrograms.length > 0 ? (
+          <select
+            className="input"
+            value={values.programId || livePrograms.find((p) => p.name.toLowerCase() === values.program.trim().toLowerCase() || p.code.toLowerCase() === values.program.trim().toLowerCase())?._id || ''}
+            onChange={(e) => {
+              const selected = livePrograms.find((p) => p._id === e.target.value);
+              onChange({
+                ...values,
+                programId: selected ? selected._id : '',
+                program: selected ? selected.name : values.program,
+              });
+            }}
+          >
+            <option value="">Select program…</option>
+            {livePrograms.map((p) => (
+              <option key={p._id} value={p._id}>{p.code} — {p.name}</option>
+            ))}
+          </select>
+        ) : (
+          <input
+            className="input"
+            list="student-program-options"
+            value={values.program}
+            onChange={(e) => onChange({ ...values, programId: '', program: e.target.value })}
+            maxLength={80}
+            placeholder="B.Tech, BCA, BBA…"
+          />
+        )}
       </FormField>
+      {deptOptions && normClass && (
+        <div className="field field-full" style={{ padding: '8px 10px', borderRadius: 'var(--radius-xs)', border: '1px solid var(--border-grid)', background: 'var(--bg-paper)' }}>
+          <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--ink-muted)', marginBottom: matchedCourses.length > 0 ? 6 : 2 }}>
+            {matchedCourses.length > 0
+              ? `Auto-enrolls in ${matchedCourses.length} course(s) for ${normClass} (Sem ${semNum})`
+              : `No active courses found for ${normClass} (Sem ${semNum}) yet`}
+          </div>
+          {matchedCourses.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+              {matchedCourses.map((c) => (
+                <span
+                  key={c._id}
+                  style={{
+                    fontSize: 11.5,
+                    padding: '2px 8px',
+                    borderRadius: 'var(--radius-pill)',
+                    border: '1px solid var(--border-grid)',
+                    background: 'var(--bg-surface)',
+                    color: 'var(--ink-primary)',
+                  }}
+                >
+                  <strong className="tabular-nums" style={{ color: 'var(--accent-red)' }}>{c.courseCode}</strong> · {c.title}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <FormField label="Semester">
         <input
           className="input"
@@ -744,12 +816,17 @@ function Users({
   const [staffDetails, setStaffDetails] = useState<StaffDetailFormValues>(EMPTY_STAFF_DETAILS);
   const [studentDetails, setStudentDetails] = useState<StudentDetailsForm>(() => createEmptyStudentDetails());
   const [departments, setDepartments] = useState<Department[]>([]);
+  const deptOptionsCacheRef = useRef<Map<string, DeptAcademicOptions>>(new Map());
+  const [createDeptOptions, setCreateDeptOptions] = useState<DeptAcademicOptions | null>(null);
+  const [profileDeptOptions, setProfileDeptOptions] = useState<DeptAcademicOptions | null>(null);
+  const [useCustomClassId, setUseCustomClassId] = useState(false);
   const [credentials, setCredentials] = useState<{
     loginId: string;
     initialPassword: string;
     dispatch?: Array<{ channel: string; status: string; detail?: string }>;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [copiedField, setCopiedField] = useState<'' | 'id' | 'password'>('');
   const [profileModal, setProfileModal] = useState<StudentProfileModalState | null>(null);
   const [staffModal, setStaffModal] = useState<{ id: string; loginId: string; displayName: string; email: string; avatarUrl: string; details: StaffDetailFormValues } | null>(null);
   const [profileBusy, setProfileBusy] = useState(false);
@@ -824,6 +901,58 @@ function Users({
       .catch(() => undefined);
   }, [load, refresh, csrf]);
 
+  /**
+   * Purpose: Fetch and cache live department Programs, Classes, Mentors, and Courses for cascading student form auto-fill.
+   * Inputs: Target department ObjectId string.
+   * Outputs: Promise resolving to DeptAcademicOptions or null when unavailable.
+   * Side Effects: Calls GET /api/admin/departments/:id/overview once per department and stores in deptOptionsCacheRef.
+   */
+  const fetchDeptAcademicOptions = useCallback(
+    async (deptId: string): Promise<DeptAcademicOptions | null> => {
+      if (!deptId) return null;
+      const cached = deptOptionsCacheRef.current.get(deptId);
+      if (cached) return cached;
+      try {
+        const res = await request<DeptAcademicOptions>(`/admin/departments/${encodeURIComponent(deptId)}/overview`, csrf);
+        const normalized: DeptAcademicOptions = {
+          programs: Array.isArray(res.programs) ? res.programs : [],
+          classes: Array.isArray(res.classes) ? res.classes : [],
+          courses: Array.isArray(res.courses) ? res.courses : [],
+        };
+        deptOptionsCacheRef.current.set(deptId, normalized);
+        return normalized;
+      } catch {
+        return null;
+      }
+    },
+    [csrf],
+  );
+
+  useEffect(() => {
+    if (!modal || !departmentId) {
+      setCreateDeptOptions(null);
+      return;
+    }
+    let active = true;
+    void fetchDeptAcademicOptions(departmentId).then((opts) => {
+      if (active) setCreateDeptOptions(opts);
+    });
+    return () => { active = false; };
+  }, [modal, departmentId, fetchDeptAcademicOptions]);
+
+  useEffect(() => {
+    const activeDeptId = profileModal?.departmentId ?? '';
+    if (!profileModal || !activeDeptId) {
+      setProfileDeptOptions(null);
+      return;
+    }
+    let active = true;
+    void fetchDeptAcademicOptions(activeDeptId).then((opts) => {
+      if (active) setProfileDeptOptions(opts);
+    });
+    return () => { active = false; };
+  }, [profileModal, fetchDeptAcademicOptions]);
+
   useEffect(() => {
     setPage(1);
     setRole('');
@@ -856,6 +985,7 @@ function Users({
     setAvatarUrl('');
     setStaffDetails(EMPTY_STAFF_DETAILS);
     setStudentDetails(createEmptyStudentDetails());
+    setUseCustomClassId(false);
     setNewRole(lockedRole ?? 'FACULTY');
     setModal(true);
   }
@@ -1080,6 +1210,7 @@ function Users({
       if (effectiveRole === 'STUDENT') {
         payload.studentDetails = {
           rollNumber: studentDetails.rollNumber.trim() || undefined,
+          programId: studentDetails.programId || undefined,
           program: studentDetails.program.trim() || undefined,
           semester: studentDetails.semester ? Number(studentDetails.semester) : undefined,
           academicYear: studentDetails.academicYear.trim() || undefined,
@@ -1113,6 +1244,12 @@ function Users({
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      try {
+        window.sessionStorage.setItem('campusos:last-login-id', result.loginId);
+      } catch {
+        // Ignore storage errors.
+      }
+      setCopiedField('');
       setCredentials(result);
       setModal(false);
       await load();
@@ -1143,6 +1280,7 @@ function Users({
         rollNumber: string;
         departmentId: string;
         classId: string;
+        programId?: string;
         program: string;
         avatarUrl?: string;
         semester: number;
@@ -1166,6 +1304,7 @@ function Users({
         rollNumber: result.rollNumber,
         departmentId: result.departmentId,
         classId: result.classId,
+        programId: result.programId ?? '',
         program: result.program,
         avatarUrl: result.avatarUrl ?? item.avatarUrl ?? '',
         semester: String(result.semester || 1),
@@ -1206,6 +1345,7 @@ function Users({
           rollNumber: profileModal.rollNumber.trim() || profileModal.studentId,
           departmentId: profileModal.departmentId,
           classId: profileModal.classId,
+          programId: profileModal.programId || undefined,
           program: profileModal.program.trim() || 'B.Tech',
           avatarUrl: profileModal.avatarUrl,
           semester: Number(profileModal.semester) || 1,
@@ -1261,6 +1401,12 @@ function Users({
         method: 'POST',
         body: '{}',
       });
+      try {
+        window.sessionStorage.setItem('campusos:last-login-id', result.loginId);
+      } catch {
+        // Ignore storage errors.
+      }
+      setCopiedField('');
       setCredentials(result);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to reset password.');
@@ -1474,7 +1620,17 @@ function Users({
                 )}
               </FormField>
               <FormField label="Department">
-                <select className="input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} required={effectiveRole === 'STUDENT' || effectiveRole === 'DEAN' || effectiveRole === 'HOD'}>
+                <select
+                  className="input"
+                  value={departmentId}
+                  onChange={(e) => {
+                    setDepartmentId(e.target.value);
+                    setClassId('');
+                    setUseCustomClassId(false);
+                    setStudentDetails((prev) => ({ ...prev, programId: '', mentorName: '' }));
+                  }}
+                  required={effectiveRole === 'STUDENT' || effectiveRole === 'DEAN' || effectiveRole === 'HOD'}
+                >
                   <option value="">{effectiveRole === 'STUDENT' || effectiveRole === 'DEAN' || effectiveRole === 'HOD' ? 'Select department' : 'College-wide / not set'}</option>
                   {departments.map((dept) => (
                     <option key={dept._id} value={dept._id}>{dept.name}</option>
@@ -1482,19 +1638,67 @@ function Users({
                 </select>
               </FormField>
               {effectiveRole === 'STUDENT' && (
-                <FormField label="Student ID">
-                  <input className="input" value={studentId} onChange={(e) => setStudentId(e.target.value)} required maxLength={80} placeholder="e.g. STU-2026-001" />
-                </FormField>
+                <div className="field field-full" style={{ padding: '8px 10px', borderRadius: 'var(--radius-xs)', border: '1px solid var(--border-grid)', background: 'var(--bg-paper)', fontSize: 12, color: 'var(--ink-secondary)' }}>
+                  System automatically generates <strong>one unified username ID</strong> (e.g. <span className="tabular-nums">SAURABH101</span>) used as Login ID, Student ID, and default Roll No.
+                </div>
               )}
               {(effectiveRole === 'CLASS_MENTOR' || effectiveRole === 'STUDENT') && (
                 <FormField label="Assigned class ID">
-                  <input className="input" value={classId} onChange={(e) => setClassId(e.target.value)} required maxLength={80} placeholder="e.g. BCA-1A" />
+                  {createDeptOptions && createDeptOptions.classes.length > 0 && !useCustomClassId ? (
+                    <select
+                      className="input"
+                      value={classId}
+                      required
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        if (nextVal === '__CUSTOM__') {
+                          setUseCustomClassId(true);
+                          setClassId('');
+                          return;
+                        }
+                        setClassId(nextVal);
+                        const matched = createDeptOptions.classes.find((c) => c.classId === nextVal);
+                        if (matched && effectiveRole === 'STUDENT') {
+                          const matchedProg = createDeptOptions.programs.find(
+                            (p) => p.name.toLowerCase() === matched.programName.toLowerCase() || p.code.toLowerCase() === matched.programName.toLowerCase(),
+                          );
+                          setStudentDetails((prev) => ({
+                            ...prev,
+                            semester: String(matched.semester || prev.semester),
+                            mentorName: matched.mentors?.[0]?.displayName || prev.mentorName,
+                            programId: matchedProg?._id || prev.programId,
+                            program: matchedProg?.name || matched.programName || prev.program,
+                          }));
+                        }
+                      }}
+                    >
+                      <option value="">Select class…</option>
+                      {createDeptOptions.classes.map((cls) => (
+                        <option key={cls.classId} value={cls.classId}>
+                          {cls.classId} · Sem {cls.semester}{cls.programName ? ` · ${cls.programName}` : ''}
+                        </option>
+                      ))}
+                      <option value="__CUSTOM__">+ Enter custom class ID…</option>
+                    </select>
+                  ) : (
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <input className="input" value={classId} onChange={(e) => setClassId(e.target.value)} required maxLength={80} placeholder="e.g. BCA-SEM-1" />
+                      {createDeptOptions && createDeptOptions.classes.length > 0 && (
+                        <button type="button" className="btn btn-sm" onClick={() => setUseCustomClassId(false)}>List</button>
+                      )}
+                    </div>
+                  )}
                 </FormField>
               )}
               {effectiveRole === 'STUDENT' ? (
                 <>
                   <div className="modal-section-label">Academic & personal details</div>
-                  <StudentDetailFields values={studentDetails} onChange={setStudentDetails} />
+                  <StudentDetailFields
+                    values={studentDetails}
+                    onChange={setStudentDetails}
+                    classId={classId}
+                    deptOptions={createDeptOptions}
+                  />
                 </>
               ) : (
                 <>
@@ -1504,7 +1708,7 @@ function Users({
               )}
             </div>
             <div className="helper">
-              The system generates a login ID and a 6-character password. Student accounts receive a permanent password directly; staff accounts must change it at first sign in.
+              The system generates one readable username Login ID (e.g. SAURABH101) and a 10-character temporary password. All new or reset accounts must change the temporary password at first sign in.
             </div>
             <div className="modal-actions">
               <button type="button" className="btn" onClick={() => setModal(false)}>Cancel</button>
@@ -1566,18 +1770,58 @@ function Users({
                 </select>
               </FormField>
               <FormField label="Assigned class ID">
-                <input
-                  className="input"
-                  value={profileModal.classId}
-                  onChange={(e) => setProfileModal({ ...profileModal, classId: e.target.value })}
-                  required
-                  maxLength={80}
-                />
+                {profileDeptOptions && profileDeptOptions.classes.length > 0 ? (
+                  <input
+                    className="input"
+                    list="edit-student-class-options"
+                    value={profileModal.classId}
+                    onChange={(e) => {
+                      const nextCls = e.target.value;
+                      const matched = profileDeptOptions.classes.find((c) => c.classId.toUpperCase() === nextCls.trim().toUpperCase());
+                      if (matched) {
+                        const matchedProg = profileDeptOptions.programs.find(
+                          (p) => p.name.toLowerCase() === matched.programName.toLowerCase() || p.code.toLowerCase() === matched.programName.toLowerCase(),
+                        );
+                        setProfileModal({
+                          ...profileModal,
+                          classId: matched.classId,
+                          semester: String(matched.semester || profileModal.semester),
+                          mentorName: matched.mentors?.[0]?.displayName || profileModal.mentorName,
+                          programId: matchedProg?._id || profileModal.programId,
+                          program: matchedProg?.name || matched.programName || profileModal.program,
+                        });
+                      } else {
+                        setProfileModal({ ...profileModal, classId: nextCls });
+                      }
+                    }}
+                    required
+                    maxLength={80}
+                  />
+                ) : (
+                  <input
+                    className="input"
+                    value={profileModal.classId}
+                    onChange={(e) => setProfileModal({ ...profileModal, classId: e.target.value })}
+                    required
+                    maxLength={80}
+                  />
+                )}
+                {profileDeptOptions && profileDeptOptions.classes.length > 0 && (
+                  <datalist id="edit-student-class-options">
+                    {profileDeptOptions.classes.map((cls) => (
+                      <option key={cls.classId} value={cls.classId}>
+                        Sem {cls.semester}{cls.programName ? ` · ${cls.programName}` : ''}
+                      </option>
+                    ))}
+                  </datalist>
+                )}
               </FormField>
               <div className="modal-section-label">Academic, personal & guardian record</div>
               <StudentDetailFields
                 values={profileModal}
                 includeStatus
+                classId={profileModal.classId}
+                deptOptions={profileDeptOptions}
                 onChange={(next) => setProfileModal({ ...profileModal, ...next })}
               />
             </div>
@@ -1661,24 +1905,51 @@ function Users({
                 </InlineNotice>
               );
             })()}
-            <FormField label="Login ID">
-              <input className="input tabular-nums" readOnly value={credentials.loginId} />
+            <FormField label="Login ID (auto-prefilled on login screen)">
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input className="input tabular-nums" readOnly value={credentials.loginId} />
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ flexShrink: 0, height: 'auto' }}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(credentials.loginId);
+                    setCopiedField('id');
+                  }}
+                >
+                  {copiedField === 'id' ? 'Copied' : 'Copy ID'}
+                </button>
+              </div>
             </FormField>
-            <FormField label="Temporary password">
-              <input className="input tabular-nums" readOnly value={credentials.initialPassword} />
+            <FormField label="Temporary password (10 characters)">
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input className="input tabular-nums" readOnly value={credentials.initialPassword} />
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ flexShrink: 0, height: 'auto' }}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(credentials.initialPassword);
+                    setCopiedField('password');
+                  }}
+                >
+                  {copiedField === 'password' ? 'Copied' : 'Copy Password'}
+                </button>
+              </div>
             </FormField>
           </div>
           <div className="modal-actions">
+            <button type="button" className="btn" onClick={() => setCredentials(null)}>Close</button>
             <button
               type="button"
               className="btn btn-primary"
               onClick={() => {
                 void navigator.clipboard?.writeText(`Login ID: ${credentials.loginId}\nTemporary password: ${credentials.initialPassword}`);
                 setCredentials(null);
-                onChanged('Temporary credentials copied.');
+                onChanged(`Copied credentials for ${credentials.loginId}. Login ID will auto-fill on sign in.`);
               }}
             >
-              Copy and close
+              Copy both &amp; close
             </button>
           </div>
         </DialogModal>
