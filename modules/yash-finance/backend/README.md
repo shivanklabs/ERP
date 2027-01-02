@@ -9,11 +9,20 @@ Mounted under /api/finance. All routes require an active session, completed pass
 | POST /invoices | Active studentId, code, scholarshipPaise and optional award name |
 | POST /void | invoiceNo and reason, only before any receipt |
 | GET /ledger | Exact ID search q, status, code and page. Totals across matched rows and 20 invoices per page |
+| POST /batch | Preview or issue a fee for up to 100 IDs. Recheck the list after an interruption. Each invoice is independent and unique by student and fee. |
+| POST /receipts | Record an already received payment with a unique slip or deposit reference. The atomic update checks current balance and invoice state. |
+| POST /reversals | IT Cell correction with reason. The original stays in history. It cannot be reversed twice. |
+| POST /vouchers, /decisions, /settlements | Submit vendor bill, review by another authorized user, then record full settlement |
+| POST /movements | Record other income or a cash to bank transfer in either direction |
+| POST /budgets | IT Cell sets a financial year limit per department and category |
+| GET /books | from and to as inclusive ISO dates in India, year as the April start year. Includes current payables and dues regardless of range. |
+| POST /matches | Check bank reference, direction and amount against one statement line |
+| POST /counts | Save cash on hand, expected closing and discrepancy explanation |
 | GET /fines | Current Library fines for studentId |
 | POST /reviews | Match or dispute an issueCode and amountPaise against the live source |
 | GET, POST /access | List grants or set enabled for a staff loginId |
 
-The Student and guardian views consume the existing read-only provider. Original synthetic snapshots are shown only before the first live invoice. Library remains authoritative for settlements. No payment capture or gateway is enabled.
+The Student and guardian views consume the existing read-only provider. Original synthetic snapshots are shown only before the first live invoice. Library remains authoritative for settlements. Offline recording only. No gateway, transfer or refund execution is enabled.
 
 ## Verification
 
